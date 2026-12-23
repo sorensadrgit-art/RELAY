@@ -1,5 +1,7 @@
-"""Task creation: one transaction, owner-scoped by RLS, serialized per owner."""
+"""Task creation and reads: owner-scoped by RLS, creation serialized per owner."""
 
+import base64
+from datetime import datetime
 from typing import cast
 from uuid import UUID
 
@@ -17,7 +19,7 @@ from relay_api.domain.idempotency import (
 )
 from relay_api.domain.states import LIVE_STATES, TaskState, transition
 from relay_api.errors import ApiError
-from relay_api.schemas import TaskCreate, TaskRead
+from relay_api.schemas import TaskCreate, TaskList, TaskRead
 
 _LIVE = ", ".join(f"'{s}'" for s in sorted(LIVE_STATES))
 
@@ -25,14 +27,56 @@ _LIVE = ", ".join(f"'{s}'" for s in sorted(LIVE_STATES))
 async def read_task(conn: AsyncConnection, task_id: UUID) -> TaskRead | None:
     row = (
         await conn.execute(
-            text(
-                "SELECT id, state, objective, revision, created_at, updated_at "
-                "FROM tasks WHERE id = :t"
-            ),
+            text(f"SELECT {_COLUMNS} FROM tasks WHERE id = :t"),  # noqa: S608
             {"t": task_id},
         )
     ).first()
     return None if row is None else TaskRead.model_validate(dict(row._mapping))
+
+
+_COLUMNS = "id, state, objective, revision, created_at, updated_at"
+
+
+def encode_cursor(created_at: datetime, task_id: UUID) -> str:
+    raw = f"{created_at.isoformat()}|{task_id}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        created_at, task_id = base64.urlsafe_b64decode(padded).decode().split("|", 1)
+        return datetime.fromisoformat(created_at), UUID(task_id)
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ApiError(422, "VALIDATION_ERROR", "cursor is invalid") from exc
+
+
+async def list_tasks(
+    conn: AsyncConnection,
+    owner_id: UUID,
+    state: TaskState | None,
+    cursor: str | None,
+    limit: int,
+) -> TaskList:
+    """Keyset pagination on (created_at DESC, id DESC); the index
+    tasks_owner_created_idx has exactly this order."""
+    where = ["owner_id = :o"]
+    params: dict[str, object] = {"o": owner_id, "n": limit + 1}
+    if state is not None:
+        where.append("state = :state")
+        params["state"] = state
+    if cursor is not None:
+        params["c_at"], params["c_id"] = decode_cursor(cursor)
+        where.append("(created_at, id) < (:c_at, :c_id)")
+    # Fragments are fixed strings; every value is a bound parameter.
+    sql = (
+        f"SELECT {_COLUMNS} FROM tasks WHERE {' AND '.join(where)} "  # noqa: S608
+        "ORDER BY created_at DESC, id DESC LIMIT :n"
+    )
+    rows = (await conn.execute(text(sql), params)).all()
+    items = [TaskRead.model_validate(dict(r._mapping)) for r in rows[:limit]]
+    next_cursor = encode_cursor(items[-1].created_at, items[-1].id) if len(rows) > limit else None
+    return TaskList(items=items, next_cursor=next_cursor)
 
 
 async def create_task(

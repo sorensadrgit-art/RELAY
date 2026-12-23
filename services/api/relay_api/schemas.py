@@ -26,6 +26,11 @@ class TaskRead(BaseModel):
     updated_at: datetime
 
 
+class TaskList(BaseModel):
+    items: list[TaskRead]
+    next_cursor: str | None = None
+
+
 class TaskEventRead(BaseModel):
     seq: int
     type: str
