@@ -350,3 +350,20 @@ async def test_unreachable_page_is_skipped_not_fatal(
 async def test_no_job_returns_false(worker_engine: AsyncEngine) -> None:
     await asyncio.sleep(0)
     assert await run_once(worker_engine, deps(), "idle") is False
+
+
+async def test_empty_search_candidates_yields_blocked_not_partial(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    # No context URL and search returns no matches: the receipt must be BLOCKED,
+    # not PARTIAL with every field "Not published" about pages never seen.
+    tid = await _seed(admin_engine)
+    d = deps(urls=[])
+    assert await run_once(worker_engine, d, "w-empty")
+    task = await _one(admin_engine, "SELECT state FROM tasks WHERE id = :t", tid)
+    assert task.state == "BLOCKED"
+    receipt = await _one(admin_engine, "SELECT status FROM receipts WHERE task_id = :t", tid)
+    assert receipt.status == "BLOCKED"
+    last = (await _events(admin_engine, tid))[-1]
+    assert last.type == "task.blocked"
+    assert last.payload["code"] == "NO_CANDIDATES"

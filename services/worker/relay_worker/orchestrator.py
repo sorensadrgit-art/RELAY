@@ -48,7 +48,7 @@ HEARTBEAT_S = 2.0
 POLL_S = 0.5  # revocation check interval while a job runs
 CANCEL_GRACE_S = 5.0  # bounded shutdown: an in-flight fetch gets this long, then is force-closed
 MAX_CANDIDATES = 3
-STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT"})
+STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT", "NO_CANDIDATES"})
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
 )
@@ -113,6 +113,12 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
                 await ledger.record(conn, job.task_id, est_cost_cents=cost)
 
     candidates = await _candidates(run, intent, deps)
+    if not candidates:
+        run.stop_code = "NO_CANDIDATES"
+        async with engine.begin() as conn:
+            await append_event(
+                conn, run.task_id, "task.step", {"text": "No pages found for this request"}
+            )
     for seq, url in enumerate(candidates, start=1):
         if cancel.is_set():
             break
@@ -182,7 +188,17 @@ async def _step(
     deps: Deps,
     cancel: asyncio.Event,
 ) -> None:
-    url_code = await _url_denial(url, deps)  # DNS outside the transaction: the lock stays short
+    try:
+        url_code = await asyncio.wait_for(
+            _url_denial(url, deps),
+            timeout=max((run.deadline_at - deps.clock()).total_seconds(), 0),
+        )
+    except TimeoutError:
+        url_code = "POLICY_DEADLINE"
+    except PolicyDenied as exc:
+        url_code = exc.code
+    if cancel.is_set():
+        url_code = "POLICY_DEADLINE"
     async with engine.begin() as conn:
         # The task row stays locked until this commits, so a cancel queues behind the
         # dispatch instead of landing between the check and the IN_FLIGHT write; the
@@ -264,6 +280,7 @@ async def _step(
     quality = classify_source(fetched.url_final, intent)
     drafts = await deps.model.extract_claims(run.objective, intent, extracted.text)
     async with engine.begin() as conn:
+        await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fence: lease lost during fetch?
         claims: list[Claim] = []
         evidence: dict[UUID, EvidenceRecord] = {}
         for draft in drafts:
@@ -336,12 +353,12 @@ async def _url_denial(url: str, deps: Deps) -> str | None:
 
 
 async def _finish(conn: AsyncConnection, job: Job, run: _Run, intent: Intent, deps: Deps) -> None:
-    await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # a stale worker writes no receipt
     task = (
         await conn.execute(
             text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": run.task_id}
         )
     ).one()
+    await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fenced after the task lock
     state = TaskState(task.state)
     if state == TaskState.CANCEL_REQUESTED:
         await mark_cancelled(conn, run.task_id, task.revision)

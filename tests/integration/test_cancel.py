@@ -399,3 +399,57 @@ async def _rows(admin_engine: AsyncEngine, sql: str, tid: uuid.UUID) -> list[Any
 async def _task(admin_engine: AsyncEngine, tid: uuid.UUID) -> Any:
     [row] = await _rows(admin_engine, "SELECT state FROM tasks WHERE id = :t", tid)
     return row
+
+
+async def test_dns_stall_bounded_by_task_deadline(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    # A slow DNS resolver must not hold the worker past the task deadline.
+    async def slow_resolver(host: str) -> list[str]:
+        await asyncio.sleep(30)  # never returns
+        return [PUBLIC]
+
+    d = deps(Slow(), ["https://fixture.example/"])
+    d.url_policy = UrlPolicy(resolver=slow_resolver)
+    d.settings = Settings(environment="test", task_deadline_s=2)
+    d.policy = PolicyController(d.settings)
+    tid = await _seed(admin_engine, uuid.uuid4())
+    t0 = asyncio.get_running_loop().time()
+    assert await asyncio.wait_for(run_once(worker_engine, d, "w-dns-stall"), 15)
+    elapsed = asyncio.get_running_loop().time() - t0
+    assert elapsed < 10  # bounded by the 2 s deadline, not the 30 s DNS stall
+    task = await _task(admin_engine, tid)
+    assert task.state == "BLOCKED"
+
+
+async def test_stale_worker_after_fetch_writes_nothing(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A worker whose lease expires during a fetch must not persist evidence or
+    # mark the action COMPLETED; the fresh worker owns the task.
+    from relay_worker.queue import LeaseLost
+
+    original = orchestrator.heartbeat
+    call_count = {"n": 0}
+
+    async def fail_second_heartbeat(*args: Any, **kwargs: Any) -> Any:
+        call_count["n"] += 1
+        if call_count["n"] >= 2:  # the post-fetch fence
+            raise LeaseLost("stale")
+        return await original(*args, **kwargs)
+
+    monkeypatch.setattr(orchestrator, "heartbeat", fail_second_heartbeat)
+    tid = await _seed(admin_engine, uuid.uuid4())
+    # The run survives the LeaseLost (run_once catches it), but no evidence is written.
+    assert await asyncio.wait_for(
+        run_once(
+            worker_engine,
+            deps(Slow(), ["https://fixture.example/"]),
+            "w-stale-fetch",
+        ),
+        15,
+    )
+    evidence = await _rows(admin_engine, "SELECT 1 FROM evidence WHERE task_id = :t", tid)
+    assert evidence == []
+    task = await _task(admin_engine, tid)
+    assert task.state == "RUNNING"  # still owned by the fresh worker
