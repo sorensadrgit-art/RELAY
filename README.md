@@ -1,6 +1,6 @@
 # RELAY
 
-Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Planning only; product implementation has not begun.**
+Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Plan 1 implementation in progress on branch `plan-1/foundation-first-slice`; nothing deployed.**
 
 ## Execution ownership
 **Claude Code is the sole implementation owner.** Hermes is not assigned and is not a prerequisite. The optional Hermes review prompt is retained for later owner-requested read-only review.
@@ -25,3 +25,20 @@ P0: public read-only FIND, NAVIGATE, COMPARE and EXTRACT, verified receipts, exp
 Dependency strategy: narrow upstream libraries and vetted adapters, not a whole-app fork. No package versions or actual forks approved yet. Research notes and scores are not live benchmarks. Placeholder CI is not evidence of working application tests.
 
 **Agent gate:** read the documents, inspect repository and available tools read-only, prepare the implementation-ready plan, stop. Separate explicit owner authorization required before writing code, installing dependencies, purchasing, deploying or consuming paid APIs.
+
+## Development
+
+Requirements: [uv](https://docs.astral.sh/uv/) 0.14+, Node 26+ (web app, from Task 16). Postgres 17 is only needed for integration tests; CI provides it as a service container. No Docker is required for unit tests.
+
+```bash
+uv sync --all-groups                 # install the workspace (services/api, services/worker) and dev tools
+uv run pytest tests/unit -q          # unit tests
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+RELAY_DATABASE_URL=postgresql+asyncpg://user:pw@localhost:5432/relay_test uv run pytest tests/integration -q  # needs Postgres 17
+uv run uvicorn relay_api.main:create_app --factory --reload   # local API on :8000
+```
+
+Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integration suite is not a pass; the CI job `integration` fails on any skip. The required status check is the `tests-ok` job, which aggregates every job explicitly.
+
+All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls.

@@ -1,0 +1,56 @@
+"""Public API contracts. Exported to packages/contracts/openapi.json."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+
+from relay_api.domain.states import TaskState
+
+
+class TaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    objective: str = Field(min_length=1, max_length=2000)
+    context_url: HttpUrl | None = None
+    context_artifact_ids: list[UUID] = Field(default_factory=list, max_length=5)
+
+
+class TaskInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    answer: str = Field(min_length=1, max_length=2000)
+
+
+class TaskRead(BaseModel):
+    id: UUID
+    state: TaskState
+    objective: str
+    revision: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class TaskList(BaseModel):
+    items: list[TaskRead]
+    next_cursor: str | None = None
+
+
+class TaskEventRead(BaseModel):
+    seq: int
+    type: str
+    at: datetime
+    payload: dict[str, Any]
+
+
+class TaskEventList(BaseModel):
+    items: list[TaskEventRead]
+    next_after: int
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    requestId: str  # noqa: N815 - wire format fixed by spec
+    details: dict[str, Any] = Field(default_factory=dict)

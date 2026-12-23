@@ -1,0 +1,74 @@
+"""JWT verification. The owner of every request is the token's `sub` and nothing
+else. Keys come from a JWKS URL, or from a dev public key that Settings refuses
+to accept in prod. Only asymmetric algorithms are allowed (no alg confusion)."""
+
+from dataclasses import dataclass
+from typing import Any, Literal
+from uuid import UUID
+
+import jwt
+from fastapi import Request
+
+from relay_api.errors import ApiError
+from relay_api.settings import Settings
+
+ALGORITHMS = ["RS256", "ES256"]
+REQUIRED_CLAIMS = ["sub", "iss", "exp", "aud"]
+Role = Literal["user", "admin"]
+_ROLES: frozenset[str] = frozenset({"user", "admin"})
+
+
+@dataclass(frozen=True)
+class Principal:
+    owner_id: UUID
+    role: Role
+
+
+class TokenVerifier:
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._jwks = jwt.PyJWKClient(settings.jwt_jwks_url) if settings.jwt_jwks_url else None
+
+    def _key(self, token: str) -> Any:
+        if self._jwks is not None:
+            return self._jwks.get_signing_key_from_jwt(token).key
+        if self._settings.jwt_dev_public_key_pem is not None:
+            return self._settings.jwt_dev_public_key_pem
+        raise jwt.InvalidTokenError("no verification key configured")
+
+    def verify(self, token: str) -> Principal:
+        try:
+            claims = jwt.decode(
+                token,
+                key=self._key(token),
+                algorithms=ALGORITHMS,
+                audience=self._settings.jwt_audience,
+                issuer=self._settings.jwt_issuer,
+                options={"require": REQUIRED_CLAIMS},
+            )
+            owner_id = UUID(str(claims["sub"]))
+        except (jwt.PyJWTError, ValueError) as exc:
+            raise _unauthenticated(type(exc).__name__) from None
+        role = claims.get("role", "user")
+        if role not in _ROLES:
+            raise _unauthenticated("InvalidRole")
+        return Principal(owner_id=owner_id, role=role)
+
+
+def _unauthenticated(reason: str) -> ApiError:
+    return ApiError(
+        401,
+        "UNAUTHENTICATED",
+        "A valid bearer token is required",
+        {"reason": reason},
+        {"WWW-Authenticate": 'Bearer realm="relay"'},
+    )
+
+
+async def current_principal(request: Request) -> Principal:
+    header = request.headers.get("authorization", "")
+    scheme, _, token = header.partition(" ")
+    if scheme.lower() != "bearer" or not token:
+        raise _unauthenticated("MissingToken")
+    verifier: TokenVerifier = request.app.state.verifier
+    return verifier.verify(token.strip())

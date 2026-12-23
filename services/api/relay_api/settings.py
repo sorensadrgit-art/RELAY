@@ -1,0 +1,34 @@
+"""All RELAY_* runtime flags. Defaults are the offline, mock-only posture."""
+
+from typing import Literal
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="RELAY_", extra="ignore")
+
+    environment: Literal["dev", "test", "prod"] = "dev"
+    # Admin (migrations). The API never connects with this.
+    database_url: str = "postgresql+asyncpg://relay:relay@127.0.0.1:5432/relay"
+    # relay_api role (RLS enforced). Unset => the API fails closed with 503.
+    api_database_url: str | None = None
+    jwt_issuer: str = "https://dev.relay.invalid"
+    jwt_audience: str = "relay"
+    jwt_jwks_url: str | None = None
+    jwt_dev_public_key_pem: str | None = None
+    model_provider: Literal["mock"] = "mock"
+    search_provider: Literal["fixture"] = "fixture"
+    browser_enabled: bool = False
+    max_tool_actions: int = 15
+    task_deadline_s: int = 90
+    cost_cap_cents: int = 10
+
+    @model_validator(mode="after")
+    def _dev_issuer_never_in_prod(self) -> "Settings":
+        if self.environment == "prod" and self.jwt_dev_public_key_pem is not None:
+            raise ValueError("RELAY_JWT_DEV_PUBLIC_KEY_PEM must not be set in prod")
+        if self.environment == "prod" and self.jwt_jwks_url is None:
+            raise ValueError("RELAY_JWT_JWKS_URL is required in prod")
+        return self

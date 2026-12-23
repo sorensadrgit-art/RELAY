@@ -1,0 +1,56 @@
+[project]
+name = "relay"
+version = "0.1.0"
+description = "RELAY monorepo root (uv workspace)"
+requires-python = ">=3.13"
+dependencies = ["relay-api", "relay-worker"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=1.0",
+  "httpx>=0.28",
+  "ruff>=0.9",
+  "mypy>=1.14",
+  "httpx2>=2.18.1",
+  "lxml-stubs>=0.5",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["services/api", "services/worker"]
+
+[tool.uv.sources]
+relay-api = { workspace = true }
+relay-worker = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+filterwarnings = ["error::DeprecationWarning:relay_.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = [".superpowers"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["relay_api", "relay_worker"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+"scripts/**" = ["S"]
+"services/api/relay_api/migrations/**" = ["S608"]  # DDL built from module constants only
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+packages = ["relay_api", "relay_worker"]
+plugins = ["pydantic.mypy"]

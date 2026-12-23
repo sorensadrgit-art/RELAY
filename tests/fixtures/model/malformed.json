@@ -1,0 +1,5 @@
+{
+  "match": ["[malformed]"],
+  "malformed": true,
+  "raw": "Sure! Here is the intent: {task_type: FIND, success_predicate: ..."
+}

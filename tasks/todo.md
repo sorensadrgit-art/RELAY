@@ -80,3 +80,25 @@ All tasks unchecked and unassigned. Initial release is a proposed read-only publ
 - [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval.
 - [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
 See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
+
+
+## Plan 1 execution log (actual state, updated per task)
+Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-relay-p0-plan-1-foundation-and-first-slice.md. Checked items have tests that ran and passed in this branch; CI links in docs/evidence/plan1/REPORT.md at the end.
+
+- [x] Task 1: uv workspace, FastAPI app factory + request id, real CI with explicit `tests-ok` aggregation (unit: 3 tests; integration: 1 DB connectivity test, CI only)
+- [x] Task 2: contracts (TaskCreate/TaskRead/TaskEventRead/ErrorResponse), 12-state machine with exact TRANSITIONS, OpenAPI export checked in with drift test (unit: 17 tests)
+- [x] Task 3: migration 0001 (11 tables), NOLOGIN roles relay_api/relay_worker, RLS fail-closed via relay_owner_id(), owner_transaction(); ADR 0002/0003 (integration: 15 tests, CI only)
+- [x] Task 4: JWT principal (RS256/ES256 only, iss/aud/exp/sub required, alg-confusion and alg=none rejected, sub must be UUID), uniform error envelope (unit: 12 tests)
+- [ ] Task 5: idempotent task creation and active-task limit
+- [ ] Task 6: owner-scoped read and list
+- [ ] Task 7: ordered events, JSON and SSE
+- [ ] Task 8: lease queue
+- [ ] Task 9: intent via mock model, clarification loop
+- [ ] Task 10: policy controller and SSRF URL policy
+- [ ] Task 11: safe fetch and extraction
+- [x] Task 12: Claim/EvidenceRecord/VerifiedClaim/Receipt, normalize(text|date|money), verify_claims (excerpt-in-doc provenance, 24h staleness), build_receipt (VERIFIED/PARTIAL/BLOCKED, conflicts -> uncertain, Not published), classify_source via official_hosts.json registry (unit: 27 tests)
+- [ ] Task 13: FIND orchestrator with crash recovery
+- [ ] Task 14: cancellation
+- [ ] Task 15: usage ledger and /v1/usage
+- [ ] Task 16: thin accessible web client
+- [ ] Task 17: verification gate and REPORT.md

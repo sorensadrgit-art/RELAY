@@ -1,0 +1,10 @@
+{
+  "match": ["program", "registration", "class"],
+  "intent": {
+    "task_type": "FIND",
+    "success_predicate": ["program_name", "age_range", "registration_period", "location"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  }
+}
