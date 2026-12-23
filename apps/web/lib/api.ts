@@ -5,6 +5,7 @@ import { getToken } from "./auth";
 
 export type TaskRead = components["schemas"]["TaskRead"];
 export type TaskEventRead = components["schemas"]["TaskEventRead"];
+export type TaskList = components["schemas"]["TaskList"];
 
 export const API_URL = process.env.NEXT_PUBLIC_RELAY_API_URL ?? "http://localhost:8000";
 
@@ -64,4 +65,10 @@ export async function answerTask(id: string, answer: string): Promise<void> {
     body: { answer },
   });
   if (error) throw new Error(message(error, response.status));
+}
+
+export async function listTasks(opts: { state?: TaskRead["state"]; cursor?: string } = {}): Promise<TaskList> {
+  const { data, error, response } = await client.GET("/v1/tasks", { params: { query: opts } });
+  if (!data) throw new Error(message(error, response.status));
+  return data;
 }
