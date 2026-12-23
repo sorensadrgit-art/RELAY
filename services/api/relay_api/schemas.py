@@ -23,6 +23,11 @@ class TaskInput(BaseModel):
     answer: str = Field(min_length=1, max_length=2000)
 
 
+class CancellationRead(BaseModel):
+    state: TaskState  # CANCEL_REQUESTED while a worker holds the task, else CANCELLED
+    acknowledged_at: datetime
+
+
 class TaskRead(BaseModel):
     id: UUID
     state: TaskState

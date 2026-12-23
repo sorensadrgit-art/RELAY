@@ -98,7 +98,7 @@ Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-
 - [ ] Task 11: safe fetch and extraction
 - [x] Task 12: Claim/EvidenceRecord/VerifiedClaim/Receipt, normalize(text|date|money), verify_claims (excerpt-in-doc provenance, 24h staleness), build_receipt (VERIFIED/PARTIAL/BLOCKED, conflicts -> uncertain, Not published), classify_source via official_hosts.json registry (unit: 27 tests)
 - [ ] Task 13: FIND orchestrator with crash recovery
-- [ ] Task 14: cancellation
+- [x] Task 14: POST /v1/tasks/{id}/cancellations (202 CancellationRead; idempotent; idle tasks finalised in-request; 409 NOT_CANCELLABLE; 404 other owner); worker: revocation check before every action and state write, 0.5 s watcher, grace-bounded fetch abort (CANCEL_GRACE_S=5), in-flight action CANCELLED, task.cancelled terminal event (integration: 7, CI only; RED commit 291df20)
 - [ ] Task 15: usage ledger and /v1/usage
 - [ ] Task 16: thin accessible web client
 - [ ] Task 17: verification gate and REPORT.md

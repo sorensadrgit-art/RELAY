@@ -11,6 +11,7 @@ user-facing text, codes and <=500-char excerpts."""
 import asyncio
 import json
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -23,10 +24,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from relay_api.domain.events import append_event
 from relay_api.domain.states import TaskState
-from relay_api.domain.tasks import set_state
+from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
 from relay_worker.adapters.extract import extract_text
-from relay_worker.adapters.fetch import FetchError, safe_public_fetch
+from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.intent import interpret
 from relay_worker.policy import PolicyController, PolicyDenied, ToolRequest, UrlPolicy, Usage
 from relay_worker.providers.model import Intent, ModelProvider
@@ -43,6 +44,8 @@ from relay_worker.verification.verifier import (
 )
 
 HEARTBEAT_S = 2.0
+POLL_S = 0.5  # revocation check interval while a job runs
+CANCEL_GRACE_S = 5.0  # bounded shutdown: an in-flight fetch gets this long, then is force-closed
 MAX_CANDIDATES = 3
 STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT"})
 BLOCKED_MESSAGE = (
@@ -80,11 +83,13 @@ class _Run:
 
 
 async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
-    beat = asyncio.create_task(_heartbeats(engine, job))
+    watch = asyncio.create_task(_watch(engine, job, cancel))
     try:
         await _run(engine, job, deps, cancel)
     finally:
-        beat.cancel()
+        watch.cancel()
+        with suppress(asyncio.CancelledError):
+            await watch
 
 
 async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
@@ -101,8 +106,8 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
     candidates = await _candidates(run, intent, deps)
     for seq, url in enumerate(candidates, start=1):
         if cancel.is_set():
-            return
-        await _step(engine, run, intent, seq, url, deps)
+            break
+        await _step(engine, run, intent, seq, url, deps, cancel)
         if run.stop_code is not None:
             break
 
@@ -123,6 +128,9 @@ async def _start(
     if state == TaskState.QUEUED:
         await set_state(conn, task_id, state, task.revision, TaskState.RUNNING)
         await append_event(conn, task_id, "task.running", {})
+    elif state == TaskState.CANCEL_REQUESTED:  # cancelled before any worker picked it up
+        await mark_cancelled(conn, task_id, task.revision)
+        return None
     elif state != TaskState.RUNNING:  # replay of a job whose task already moved on
         return None
     rows = (
@@ -156,9 +164,17 @@ async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
 
 
 async def _step(
-    engine: AsyncEngine, run: _Run, intent: Intent, seq: int, url: str, deps: Deps
+    engine: AsyncEngine,
+    run: _Run,
+    intent: Intent,
+    seq: int,
+    url: str,
+    deps: Deps,
+    cancel: asyncio.Event,
 ) -> None:
     async with engine.begin() as conn:
+        if await _revoked(conn, run.task_id, cancel):  # revocation check before every action
+            return
         existing = (
             await conn.execute(
                 text("SELECT id, state, result FROM tool_actions WHERE task_id = :t AND seq = :s"),
@@ -209,9 +225,7 @@ async def _step(
         run.dispatched += 1
 
     try:
-        fetched = await safe_public_fetch(
-            url, deps.url_policy, cancel=None, transport=deps.transport
-        )
+        fetched = await _fetch_or_cancel(url, deps, cancel)
     except (PolicyDenied, FetchError) as exc:
         async with engine.begin() as conn:
             await _set_action(conn, action_id, "FAILED", {"code": exc.code})
@@ -222,6 +236,11 @@ async def _step(
                 "task.step",
                 {"seq": seq, "text": "Could not read a page", "code": exc.code},
             )
+        return
+
+    if fetched is None:  # cancelled mid-flight
+        async with engine.begin() as conn:
+            await _set_action(conn, action_id, "CANCELLED", None)
         return
 
     extracted = extract_text(fetched)
@@ -298,6 +317,9 @@ async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) 
         )
     ).one()
     state = TaskState(task.state)
+    if state == TaskState.CANCEL_REQUESTED:
+        await mark_cancelled(conn, run.task_id, task.revision)
+        return
     if state != TaskState.RUNNING:
         return
     await set_state(conn, run.task_id, state, task.revision, TaskState.VERIFYING)
@@ -358,9 +380,50 @@ async def _set_action(
     )
 
 
-async def _heartbeats(engine: AsyncEngine, job: Job) -> None:
+async def _revoked(conn: AsyncConnection, task_id: UUID, cancel: asyncio.Event) -> bool:
+    if not cancel.is_set():
+        state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
+        if state == TaskState.CANCEL_REQUESTED:
+            cancel.set()
+    return cancel.is_set()
+
+
+async def _fetch_or_cancel(url: str, deps: Deps, cancel: asyncio.Event) -> FetchResult | None:
+    """Run the fetch until it ends or cancellation is requested; after a request the
+    fetch gets CANCEL_GRACE_S to finish on its own, then is force-closed."""
+    fetch = asyncio.ensure_future(
+        safe_public_fetch(url, deps.url_policy, cancel=cancel, transport=deps.transport)
+    )
+    waiter = asyncio.ensure_future(cancel.wait())
+    try:
+        await asyncio.wait({fetch, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        if not fetch.done():
+            await asyncio.wait({fetch}, timeout=CANCEL_GRACE_S)
+        if not fetch.done():
+            fetch.cancel()
+            with suppress(asyncio.CancelledError):
+                await fetch
+            return None
+        try:
+            result = fetch.result()
+        except FetchError as exc:
+            if exc.code == "FETCH_CANCELLED":
+                return None
+            raise
+        return None if cancel.is_set() else result
+    finally:
+        waiter.cancel()
+
+
+async def _watch(engine: AsyncEngine, job: Job, cancel: asyncio.Event) -> None:
+    """Every POLL_S: revocation check; every HEARTBEAT_S: lease + task.heartbeat."""
+    ticks_per_beat = max(1, int(HEARTBEAT_S / POLL_S))
+    tick = 0
     while True:
-        await asyncio.sleep(HEARTBEAT_S)
+        await asyncio.sleep(POLL_S)
+        tick += 1
         async with engine.begin() as conn:
-            await heartbeat(conn, job.id, job.leased_by, lease_s=30)
-            await append_event(conn, job.task_id, "task.heartbeat", {})
+            await _revoked(conn, job.task_id, cancel)
+            if tick % ticks_per_beat == 0:
+                await heartbeat(conn, job.id, job.leased_by, lease_s=30)
+                await append_event(conn, job.task_id, "task.heartbeat", {})
