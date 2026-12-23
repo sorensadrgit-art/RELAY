@@ -11,10 +11,11 @@ export type SavedList = components["schemas"]["SavedList"];
 export type UsageRead = components["schemas"]["UsageRead"];
 export type ExportRead = components["schemas"]["ExportRead"];
 export type DeletionRead = components["schemas"]["DeletionRead"];
+export type ContextArtifactRead = components["schemas"]["ContextArtifactRead"];
 
 export const API_URL = process.env.NEXT_PUBLIC_RELAY_API_URL ?? "http://localhost:8000";
 
-const client = createClient<paths>({ baseUrl: API_URL });
+const client = createClient<paths>({ baseUrl: API_URL, fetch: (req) => globalThis.fetch(req) });
 client.use({
   onRequest({ request }) {
     const token = getToken();
@@ -29,11 +30,15 @@ export function message(error: unknown, status: number): string {
   return e?.message ?? `Request failed (${status})`;
 }
 
-export async function createTask(objective: string, contextUrl?: string): Promise<TaskRead> {
+export async function createTask(
+  objective: string,
+  contextUrl?: string,
+  artifactIds: string[] = [],
+): Promise<TaskRead> {
   const { data, error, response } = await client.POST("/v1/tasks", {
     // One key per submit: a retry of the same submit never makes a second task.
     headers: { "Idempotency-Key": crypto.randomUUID() },
-    body: { objective, context_url: contextUrl || null },
+    body: { objective, context_url: contextUrl || null, context_artifact_ids: artifactIds },
   });
   if (!data) throw new Error(message(error, response.status));
   return data;
@@ -135,4 +140,23 @@ export async function requestDeletion(): Promise<DeletionRead> {
   const { data, error, response } = await client.POST("/v1/privacy/deletion-requests");
   if (!data) throw new Error(message(error, response.status));
   return data;
+}
+
+/** Raw-body upload: openapi-fetch has no typed path for a binary request body. */
+export async function uploadContext(file: File): Promise<ContextArtifactRead> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}/v1/contexts`, {
+    method: "POST",
+    headers: { "Content-Type": file.type, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: file,
+  });
+  if (!res.ok) throw new Error(message(await res.json().catch(() => undefined), res.status));
+  return (await res.json()) as ContextArtifactRead;
+}
+
+export async function deleteContext(id: string): Promise<void> {
+  const { error, response } = await client.DELETE("/v1/contexts/{artifact_id}", {
+    params: { path: { artifact_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
 }

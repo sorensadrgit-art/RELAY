@@ -2,17 +2,19 @@
 
 import { useState } from "react";
 
+import { ContextUpload, type Artifact } from "@/components/composer/ContextUpload";
 import { Alert } from "@/components/ui/Alert";
 import { BUTTON, INPUT, PANEL } from "@/lib/ui";
 
 interface Props {
-  onSubmit: (objective: string, url?: string) => Promise<void>;
+  onSubmit: (objective: string, url: string | undefined, artifactIds: string[]) => Promise<void>;
   disabled: boolean;
 }
 
 export function Composer({ onSubmit, disabled }: Props) {
   const [objective, setObjective] = useState("");
   const [url, setUrl] = useState("");
+  const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canSubmit = objective.trim().length > 0 && !disabled && !submitting;
@@ -22,7 +24,11 @@ export function Composer({ onSubmit, disabled }: Props) {
     setSubmitting(true);
     setError(null);
     try {
-      await onSubmit(objective.trim(), url.trim() || undefined);
+      await onSubmit(
+        objective.trim(),
+        url.trim() || undefined,
+        artifacts.map((a) => a.id),
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -66,6 +72,7 @@ export function Composer({ onSubmit, disabled }: Props) {
           placeholder="https://"
         />
       </label>
+      <ContextUpload artifacts={artifacts} onChange={setArtifacts} disabled={disabled || submitting} />
       {error && <Alert>{error}</Alert>}
       <button
         type="submit"

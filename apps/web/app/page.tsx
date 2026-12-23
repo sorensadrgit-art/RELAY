@@ -16,8 +16,8 @@ export default function Home() {
       </p>
       <Composer
         disabled={false}
-        onSubmit={async (objective, url) => {
-          const task = await createTask(objective, url);
+        onSubmit={async (objective, url, artifactIds) => {
+          const task = await createTask(objective, url, artifactIds);
           router.push(`/task/${task.id}`);
         }}
       />
