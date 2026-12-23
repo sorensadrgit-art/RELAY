@@ -87,7 +87,7 @@ Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-
 
 - [x] Task 1: uv workspace, FastAPI app factory + request id, real CI with explicit `tests-ok` aggregation (unit: 3 tests; integration: 1 DB connectivity test, CI only)
 - [x] Task 2: contracts (TaskCreate/TaskRead/TaskEventRead/ErrorResponse), 12-state machine with exact TRANSITIONS, OpenAPI export checked in with drift test (unit: 17 tests)
-- [ ] Task 3: database schema, roles and RLS
+- [x] Task 3: migration 0001 (11 tables), NOLOGIN roles relay_api/relay_worker, RLS fail-closed via relay_owner_id(), owner_transaction(); ADR 0002/0003 (integration: 15 tests, CI only)
 - [ ] Task 4: JWT principal dependency
 - [ ] Task 5: idempotent task creation and active-task limit
 - [ ] Task 6: owner-scoped read and list

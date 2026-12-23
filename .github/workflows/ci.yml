@@ -16,6 +16,18 @@ env:
   UV_FROZEN: "1"
 
 jobs:
+  detect:
+    # hashFiles() is not allowed in a job-level `if`, so detect staged
+    # components here and gate jobs on the outputs.
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.d.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: d
+        run: |
+          if [ -f apps/web/package.json ]; then echo "web=true" >> "$GITHUB_OUTPUT"; else echo "web=false" >> "$GITHUB_OUTPUT"; fi
+
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -89,7 +101,8 @@ jobs:
   web:
     # Staged: runs only once the web app exists (Task 16). tests-ok tolerates
     # "skipped" here only while apps/web/package.json is absent.
-    if: ${{ hashFiles('apps/web/package.json') != '' }}
+    needs: detect
+    if: ${{ needs.detect.outputs.web == 'true' }}
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -110,7 +123,7 @@ jobs:
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [lint, typecheck, audit, unit, integration, web]
+    needs: [detect, lint, typecheck, audit, unit, integration, web]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -118,7 +131,7 @@ jobs:
       - name: Require every needed job to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          WEB_PRESENT: ${{ hashFiles('apps/web/package.json') != '' }}
+          WEB_PRESENT: ${{ needs.detect.outputs.web }}
         run: |
           python3 - <<'PY'
           import json, os, sys
