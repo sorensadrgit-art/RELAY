@@ -28,7 +28,7 @@ def _auth(token: str) -> dict[str, str]:
 
 
 async def _seed_full(admin_engine: AsyncEngine, owner: uuid.UUID, state: str) -> uuid.UUID:
-    """A task with one row in each of the nine child tables."""
+    """A task with at least one row in each of the nine child tables (two task events)."""
     task_id = await seed_queued(admin_engine, owner)
     async with admin_engine.begin() as conn:
         await conn.execute(
@@ -94,7 +94,7 @@ async def test_delete_finished_task_removes_every_row(
     owner = uuid.uuid4()
     token = mint_token(owner)
     task_id = await _seed_full(admin_engine, owner, "PARTIAL")
-    assert all(n == 1 for n in (await _counts(admin_engine, task_id)).values())
+    assert all(n >= 1 for n in (await _counts(admin_engine, task_id)).values())
     r = await api_client.delete(f"/v1/tasks/{task_id}", headers=_auth(token))
     assert r.status_code == 204, r.text
     assert all(n == 0 for n in (await _counts(admin_engine, task_id)).values())
@@ -113,7 +113,7 @@ async def test_delete_live_task_is_refused(
     r = await api_client.delete(f"/v1/tasks/{task_id}", headers=_auth(mint_token(owner)))
     assert r.status_code == 409
     assert r.json()["code"] == "TASK_ACTIVE"
-    assert all(n == 1 for n in (await _counts(admin_engine, task_id)).values())
+    assert all(n >= 1 for n in (await _counts(admin_engine, task_id)).values())
 
 
 async def test_delete_other_owners_task_is_not_found(
@@ -122,5 +122,5 @@ async def test_delete_other_owners_task_is_not_found(
     task_id = await _seed_full(admin_engine, uuid.uuid4(), "VERIFIED")
     r = await api_client.delete(f"/v1/tasks/{task_id}", headers=_auth(mint_token()))
     assert r.status_code == 404
-    assert all(n == 1 for n in (await _counts(admin_engine, task_id)).values())
+    assert all(n >= 1 for n in (await _counts(admin_engine, task_id)).values())
     assert json.loads(r.text)["code"] == "NOT_FOUND"
