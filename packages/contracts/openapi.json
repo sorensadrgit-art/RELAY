@@ -84,6 +84,67 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "PreferencesPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "high_contrast": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High Contrast"
+          },
+          "large_text": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Large Text"
+          },
+          "reduced_motion": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduced Motion"
+          }
+        },
+        "title": "PreferencesPatch",
+        "type": "object"
+      },
+      "PreferencesRead": {
+        "properties": {
+          "high_contrast": {
+            "default": false,
+            "title": "High Contrast",
+            "type": "boolean"
+          },
+          "large_text": {
+            "default": false,
+            "title": "Large Text",
+            "type": "boolean"
+          },
+          "reduced_motion": {
+            "default": false,
+            "title": "Reduced Motion",
+            "type": "boolean"
+          }
+        },
+        "title": "PreferencesRead",
+        "type": "object"
+      },
       "ReceiptRead": {
         "description": "The stored receipt; claim shapes mirror relay_worker.verification.verifier.",
         "properties": {
@@ -708,6 +769,66 @@
         "summary": "Health",
         "tags": [
           "health"
+        ]
+      }
+    },
+    "/v1/preferences": {
+      "get": {
+        "operationId": "get_preferences_v1_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Preferences",
+        "tags": [
+          "preferences"
+        ]
+      },
+      "patch": {
+        "operationId": "patch_preferences_v1_preferences_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreferencesRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Patch Preferences",
+        "tags": [
+          "preferences"
         ]
       }
     },

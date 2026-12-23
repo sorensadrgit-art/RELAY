@@ -79,6 +79,22 @@ class SavedList(BaseModel):
     next_cursor: str | None = None
 
 
+class PreferencesRead(BaseModel):
+    model_config = ConfigDict(extra="ignore")  # unknown stored keys never break a read
+
+    reduced_motion: bool = False
+    high_contrast: bool = False
+    large_text: bool = False
+
+
+class PreferencesPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reduced_motion: bool | None = None
+    high_contrast: bool | None = None
+    large_text: bool | None = None
+
+
 class UsageLimits(BaseModel):
     active_tasks: int
     tool_actions: int
