@@ -35,7 +35,14 @@ export function Receipt({ receipt }: { receipt: ReceiptData }) {
   const s = STATUS[receipt.status];
   const rows = [
     ...receipt.confirmed.map((c) => ({ key: `c-${c.field}-${c.evidence_id}`, field: c.field, value: c.value, note: null, claim: c })),
-    ...receipt.uncertain.map((c) => ({ key: `u-${c.field}-${c.evidence_id}`, field: c.field, value: c.value, note: "Unconfirmed", claim: c })),
+    // A refused destination is never printed: the address itself is the problem.
+    ...receipt.uncertain.map((c) => ({
+      key: `u-${c.field}-${c.evidence_id}`,
+      field: c.field,
+      value: c.kind === "url" && c.reason === "destination not public" ? c.reason : c.value,
+      note: "Unconfirmed",
+      claim: c,
+    })),
     ...receipt.missing.map((m) => ({ key: `m-${m.field}`, field: m.field, value: m.value, note: null, claim: null })),
   ];
   return (

@@ -112,3 +112,10 @@ def test_context_url_with_userinfo_is_rejected(settings: Settings, mint_token: M
     assert r.status_code == 422
     assert r.json()["code"] == "SENSITIVE_CONTENT"
     assert "s3cret" not in r.text
+
+
+@pytest.mark.parametrize(
+    "text", ["https://example.org/forgot-password=1", "the password:is", "password: short"]
+)
+def test_password_pattern_needs_a_secret_shaped_value(text: str) -> None:
+    assert detect(text) == []

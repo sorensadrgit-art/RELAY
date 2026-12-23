@@ -375,3 +375,44 @@ def test_malformed_destination_does_not_abort_verification() -> None:
     # The bad URL claim is unsupported (value not in excerpt).
     url_claim = next(v for v in verified if v.claim.field == "destination_url")
     assert not url_claim.supported
+
+
+# Plan 3 Task 9: deferred minors from Plan 2
+
+
+def test_phone_claim_needs_a_phone_shaped_token_in_the_excerpt() -> None:
+    doc = "Rooms 215 and 5550100 are open"
+    ev = evidence(doc)
+    [v] = verify([claim("contact_phone", "(215) 555-0100", ev)], ev, docs={DOC_SHA: doc})
+    assert not v.supported and v.reason == "value not in excerpt"
+    doc = "Call (215) 555-0100 today"
+    ev = evidence(doc)
+    [v] = verify([claim("contact_phone", "(215) 555-0100", ev)], ev, docs={DOC_SHA: doc})
+    assert v.supported
+
+
+def test_url_claim_ignores_trailing_punctuation_in_the_excerpt() -> None:
+    doc = "Register at https://fixture.example/register."
+    ev = evidence(doc)
+    [v] = verify(
+        [claim("destination_url", "https://fixture.example/register", ev)], ev, docs={DOC_SHA: doc}
+    )
+    assert v.supported
+
+
+def test_receipt_uncertain_claim_carries_its_reason_and_confirmed_has_none() -> None:
+    intent = Intent(task_type="NAVIGATE", success_predicate=["destination_url"], allowed_origins=[])
+    link = "http://10.0.0.5/admin"
+    ev = evidence(link)
+    verified = verify_claims(
+        [claim("destination_url", link, ev)],
+        {ev.id: ev},
+        {DOC_SHA: link},
+        now=NOW,
+        denied_urls=frozenset({normalize(link, "url")}),
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.uncertain[0].reason == "destination not public"
+    supported = verify([claim("destination_url", link, ev)], ev, docs={DOC_SHA: link})
+    ok = build_receipt(intent, supported, None)
+    assert ok.confirmed[0].reason is None

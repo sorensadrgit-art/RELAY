@@ -5,9 +5,10 @@ export interface ReceiptClaim {
   field: string;
   value: string;
   evidence_id: string;
-  kind: "text" | "date" | "money";
+  kind: "text" | "date" | "money" | "url" | "phone";
   url: string | null;
   retrieved_at: string | null;
+  reason?: string | null;
 }
 
 export interface ReceiptData {
