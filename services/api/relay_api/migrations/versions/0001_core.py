@@ -89,12 +89,12 @@ SCHEMA: tuple[str, ...] = (
     CREATE INDEX tasks_owner_live_idx ON tasks (owner_id)
       WHERE state IN ('RECEIVED','NEEDS_INPUT','QUEUED','RUNNING','VERIFYING','CANCEL_REQUESTED')
     """,
-    f"""
+    """
     CREATE TABLE task_events (
       task_id uuid NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
       seq     integer NOT NULL CHECK (seq >= 1),
       type    text NOT NULL,
-      payload jsonb NOT NULL DEFAULT '{{}}'::jsonb,
+      payload jsonb NOT NULL DEFAULT '{}'::jsonb,
       at      timestamptz NOT NULL DEFAULT now(),
       PRIMARY KEY (task_id, seq)
     )
@@ -132,8 +132,8 @@ SCHEMA: tuple[str, ...] = (
       seq         integer NOT NULL CHECK (seq >= 1),
       tool        text NOT NULL,
       request     jsonb NOT NULL,
-      state       text NOT NULL
-                  CHECK (state IN ('PROPOSED','DENIED','IN_FLIGHT','COMPLETED','FAILED','CANCELLED')),
+      state       text NOT NULL CHECK (state IN
+                  ('PROPOSED','DENIED','IN_FLIGHT','COMPLETED','FAILED','CANCELLED')),
       result      jsonb,
       started_at  timestamptz,
       finished_at timestamptz,
@@ -150,7 +150,8 @@ SCHEMA: tuple[str, ...] = (
       retrieved_at   timestamptz NOT NULL,
       excerpt        text NOT NULL CHECK (char_length(excerpt) <= 500),
       doc_sha256     text NOT NULL CHECK (char_length(doc_sha256) = 64),
-      source_quality text NOT NULL CHECK (source_quality IN ('OFFICIAL','ORGANIZATION','THIRD_PARTY')),
+      source_quality text NOT NULL
+                     CHECK (source_quality IN ('OFFICIAL','ORGANIZATION','THIRD_PARTY')),
       created_at     timestamptz NOT NULL DEFAULT now()
     )
     """,
@@ -175,14 +176,14 @@ SCHEMA: tuple[str, ...] = (
       updated_at          timestamptz NOT NULL DEFAULT now()
     )
     """,
-    f"""
+    """
     CREATE TABLE audit_events (
       id     bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
       at     timestamptz NOT NULL DEFAULT now(),
       actor  text NOT NULL,
       action text NOT NULL,
       target text,
-      meta   jsonb NOT NULL DEFAULT '{{}}'::jsonb
+      meta   jsonb NOT NULL DEFAULT '{}'::jsonb
     )
     """,
     """
