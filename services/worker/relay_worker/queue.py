@@ -111,11 +111,8 @@ async def fail_task(conn: AsyncConnection, task_id: UUID, error: str) -> None:
 async def _fenced_update(
     conn: AsyncConnection, job_id: UUID, worker_id: str, assignments: str, params: dict[str, object]
 ) -> None:
-    result = await conn.execute(
-        text(
-            f"UPDATE jobs SET {assignments} WHERE id = :j AND leased_by = :w AND state = 'leased'"
-        ),  # noqa: S608
-        {**params, "j": job_id, "w": worker_id},
-    )
+    # assignments is one of the fixed strings above; values are bound parameters.
+    sql = f"UPDATE jobs SET {assignments} WHERE id = :j AND leased_by = :w AND state = 'leased'"  # noqa: S608
+    result = await conn.execute(text(sql), {**params, "j": job_id, "w": worker_id})
     if result.rowcount != 1:
         raise LeaseLost(str(job_id))
