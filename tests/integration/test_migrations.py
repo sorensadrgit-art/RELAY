@@ -15,6 +15,8 @@ EXPECTED_TABLES = {
     "usage_ledger",
     "audit_events",
     "feature_flags",
+    "context_artifacts",
+    "saved_receipts",
 }
 
 
@@ -55,7 +57,20 @@ async def test_rls_enabled_on_every_owner_table(admin_engine: AsyncEngine) -> No
         "evidence",
         "receipts",
         "usage_ledger",
+        "context_artifacts",
+        "saved_receipts",
     } <= rls
+
+
+async def test_profiles_have_a_preferences_column(admin_engine: AsyncEngine) -> None:
+    async with admin_engine.connect() as conn:
+        default = await conn.scalar(
+            text(
+                "SELECT column_default FROM information_schema.columns "
+                "WHERE table_name = 'profiles' AND column_name = 'preferences'"
+            )
+        )
+    assert default is not None and "jsonb" in str(default)
 
 
 async def test_app_roles_are_unprivileged(admin_engine: AsyncEngine) -> None:

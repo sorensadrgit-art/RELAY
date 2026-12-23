@@ -27,6 +27,8 @@ API_PASSWORD = "relay_api_test"
 WORKER_PASSWORD = "relay_worker_test"
 
 APP_TABLES = (
+    "saved_receipts",
+    "context_artifacts",
     "usage_ledger",
     "receipts",
     "evidence",
