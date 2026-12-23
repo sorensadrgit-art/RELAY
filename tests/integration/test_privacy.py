@@ -1,0 +1,125 @@
+"""POST /v1/privacy/exports and /v1/privacy/deletion-requests (spec §8 privacy):
+everything of one owner, and nothing of anyone else."""
+
+import uuid
+from typing import Any
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.conftest import MintToken
+from tests.integration.test_delete_task import CHILD_TABLES, _seed_full
+from tests.unit.test_images import png
+
+OWNER_TABLES = ("profiles", "tasks", "idempotency_records", "saved_receipts", "context_artifacts")
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _owner_counts(admin_engine: AsyncEngine, owner: uuid.UUID) -> dict[str, int]:
+    out: dict[str, int] = {}
+    async with admin_engine.connect() as conn:
+        for table in OWNER_TABLES:
+            sql = f"SELECT count(*) FROM {table} WHERE owner_id = :o"  # noqa: S608 - fixed names
+            out[table] = int((await conn.execute(text(sql), {"o": owner})).scalar_one())
+        for table in CHILD_TABLES:
+            if table in OWNER_TABLES:
+                continue
+            sql = (
+                f"SELECT count(*) FROM {table} WHERE task_id IN "  # noqa: S608 - fixed names
+                "(SELECT id FROM tasks WHERE owner_id = :o)"
+            )
+            out[table] = int((await conn.execute(text(sql), {"o": owner})).scalar_one())
+    return out
+
+
+async def _audit(admin_engine: AsyncEngine, owner: uuid.UUID, action: str) -> list[Any]:
+    async with admin_engine.connect() as conn:
+        return list(
+            (
+                await conn.execute(
+                    text("SELECT meta FROM audit_events WHERE actor = :a AND action = :x"),
+                    {"a": str(owner), "x": action},
+                )
+            ).all()
+        )
+
+
+async def _seed_owner(
+    api_client: httpx.AsyncClient, admin_engine: AsyncEngine, owner: uuid.UUID, token: str
+) -> list[uuid.UUID]:
+    """Two finished tasks (each with every child row) plus one pending screenshot."""
+    ids = [await _seed_full(admin_engine, owner, "PARTIAL") for _ in range(2)]
+    r = await api_client.post(
+        "/v1/contexts", content=png(), headers={**_auth(token), "Content-Type": "image/png"}
+    )
+    assert r.status_code == 201
+    return ids
+
+
+async def test_export_contains_exactly_the_owners_data(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    token_a, token_b = mint_token(a), mint_token(b)
+    a_ids = await _seed_owner(api_client, admin_engine, a, token_a)
+    b_ids = await _seed_owner(api_client, admin_engine, b, token_b)
+
+    r = await api_client.post("/v1/privacy/exports", headers=_auth(token_a))
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["profile"]["owner_id"] == str(a) and body["profile"]["preferences"] == {}
+    exported = {t["task"]["id"] for t in body["tasks"]}
+    assert exported == {str(i) for i in a_ids}
+    assert exported.isdisjoint({str(i) for i in b_ids})
+    one = body["tasks"][0]
+    assert one["receipt"]["status"] == "PARTIAL" and one["saved_at"]
+    assert one["usage"]["tool_actions"] == 0
+    assert [e["type"] for e in one["events"]][:2] == ["task.received", "task.queued"]
+    assert one["tool_actions"][0]["tool"] == "fetch"
+    assert one["evidence"][0]["url"] == "https://fixture.example/"
+    artifacts = [c for t in body["tasks"] for c in t["context_artifacts"]]
+    assert len(artifacts) == 2 and len(body["context_artifacts"]) == 1  # 2 attached, 1 pending
+    assert "bytes" not in r.text
+    (meta,) = [m for (m,) in await _audit(admin_engine, a, "privacy.export")]
+    assert meta["tasks"] == 2 and meta["context_artifacts"] == 3
+
+
+async def test_deletion_refused_while_a_task_is_live(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    a = uuid.uuid4()
+    token = mint_token(a)
+    await _seed_owner(api_client, admin_engine, a, token)
+    await _seed_full(admin_engine, a, "RUNNING")
+    before = await _owner_counts(admin_engine, a)
+    r = await api_client.post("/v1/privacy/deletion-requests", headers=_auth(token))
+    assert r.status_code == 409
+    assert r.json()["code"] == "TASK_ACTIVE"
+    assert await _owner_counts(admin_engine, a) == before
+    assert await _audit(admin_engine, a, "privacy.delete") == []
+
+
+async def test_deletion_removes_everything_of_one_owner_only(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    a, b = uuid.uuid4(), uuid.uuid4()
+    token_a, token_b = mint_token(a), mint_token(b)
+    await _seed_owner(api_client, admin_engine, a, token_a)
+    await _seed_owner(api_client, admin_engine, b, token_b)
+    b_before = await _owner_counts(admin_engine, b)
+
+    r = await api_client.post("/v1/privacy/deletion-requests", headers=_auth(token_a))
+    assert r.status_code == 202, r.text
+    assert r.json() == {
+        "status": "completed",
+        "deleted": {"tasks": 2, "context_artifacts": 3, "saved_receipts": 2},
+    }
+    assert all(n == 0 for n in (await _owner_counts(admin_engine, a)).values())
+    assert await _owner_counts(admin_engine, b) == b_before
+    assert (await api_client.get("/v1/tasks", headers=_auth(token_a))).json()["items"] == []
+    (meta,) = [m for (m,) in await _audit(admin_engine, a, "privacy.delete")]
+    assert meta == {"tasks": 2, "context_artifacts": 3, "saved_receipts": 2}
