@@ -343,7 +343,8 @@ async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) 
     await write_receipt(conn, run.task_id, receipt)
     target = _TERMINAL_FOR[receipt.status]
     await set_state(conn, run.task_id, TaskState.VERIFYING, task.revision + 1, target)
-    payload: dict[str, Any] = {"status": receipt.status}
+    # The stream carries the receipt so a client needs no second request to show it.
+    payload: dict[str, Any] = {"status": receipt.status, "receipt": receipt.model_dump(mode="json")}
     if run.stop_code is not None:
         payload["stop_code"] = run.stop_code
     if blocked_code is not None:

@@ -220,6 +220,18 @@ def test_non_official_source_cta_label() -> None:
     assert receipt.next_action == {"label": "Open source page", "url": ev.url}
 
 
+def test_receipt_claims_carry_source_url_for_links() -> None:
+    ev = evidence("Summer Soccer Skills Camp")
+    receipt = build_receipt(
+        INTENT, verify([claim("program_name", "Summer Soccer Skills Camp", ev)], ev), None
+    )
+    assert receipt.confirmed[0].url == ev.url
+    assert receipt.confirmed[0].retrieved_at == ev.retrieved_at
+    orphan = Claim(field="fee", value="$40", evidence_id=uuid.uuid4())
+    receipt = build_receipt(INTENT, verify([orphan]), None)
+    assert receipt.uncertain[0].url is None
+
+
 def test_receipt_never_says_registered() -> None:
     ev = evidence("Summer Soccer Skills Camp")
     receipt = build_receipt(

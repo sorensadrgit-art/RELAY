@@ -165,6 +165,8 @@ async def test_find_fixture_end_to_end_partial_receipt(
     ]
     assert events[3].payload["text"] == "Read source page: fixture.example"
     assert events[5].payload["status"] == "PARTIAL"
+    assert events[5].payload["receipt"]["missing"] == [{"field": "fee", "value": "Not published"}]
+    assert events[5].payload["receipt"]["confirmed"][0]["url"] == "https://fixture.example/"
     assert "six-week" not in json.dumps(
         [e.payload for e in events]
     )  # page text never enters events
@@ -293,7 +295,8 @@ async def test_deadline_exceeded_yields_partial_with_policy_deadline(
     ).state == "PARTIAL"
     last = (await _events(admin_engine, tid))[-1]
     assert last.type == "task.partial"
-    assert last.payload == {"status": "PARTIAL", "stop_code": "POLICY_DEADLINE"}
+    assert (last.payload["status"], last.payload["stop_code"]) == ("PARTIAL", "POLICY_DEADLINE")
+    assert last.payload["receipt"]["status"] == "PARTIAL"  # the stream carries the receipt
 
 
 async def test_no_job_returns_false(worker_engine: AsyncEngine) -> None:

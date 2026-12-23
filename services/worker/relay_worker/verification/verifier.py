@@ -85,10 +85,26 @@ class VerifiedClaim(BaseModel):
     evidence: EvidenceRecord | None = None
 
 
+class ReceiptClaim(Claim):
+    """A claim as shown on the receipt: its value plus where and when it was read."""
+
+    url: str | None = None
+    retrieved_at: datetime | None = None
+
+
+def _receipt_claim(v: VerifiedClaim) -> ReceiptClaim:
+    ev = v.evidence
+    return ReceiptClaim(
+        **v.claim.model_dump(),
+        url=ev.url if ev else None,
+        retrieved_at=ev.retrieved_at if ev else None,
+    )
+
+
 class Receipt(BaseModel):
     status: Literal["VERIFIED", "PARTIAL", "BLOCKED"]
-    confirmed: list[Claim]
-    uncertain: list[Claim]
+    confirmed: list[ReceiptClaim]
+    uncertain: list[ReceiptClaim]
     missing: list[dict[str, str]]
     next_action: dict[str, str] | None
     blocked_code: str | None = None
@@ -164,8 +180,8 @@ def verify_claims(
 def build_receipt(
     intent: Intent, verified: list[VerifiedClaim], blocked_code: str | None
 ) -> Receipt:
-    confirmed: list[Claim] = []
-    uncertain: list[Claim] = []
+    confirmed: list[ReceiptClaim] = []
+    uncertain: list[ReceiptClaim] = []
     by_field: dict[str, list[VerifiedClaim]] = {}
     for v in verified:
         by_field.setdefault(v.claim.field, []).append(v)
@@ -173,9 +189,9 @@ def build_receipt(
         supported = [v for v in items if v.supported]
         values = {normalize(v.claim.value, v.claim.kind) for v in supported}
         if len(values) == 1 and len(supported) == len(items):
-            confirmed.extend(v.claim for v in items)
+            confirmed.extend(_receipt_claim(v) for v in items)
         else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed
-            uncertain.extend(v.claim for v in items)
+            uncertain.extend(_receipt_claim(v) for v in items)
     confirmed_fields = {c.field for c in confirmed}
     claimed_fields = confirmed_fields | {c.field for c in uncertain}
     # A field with an uncertain claim is listed under uncertain, not as "Not published".
