@@ -206,6 +206,18 @@ async def cancel_task(conn: AsyncConnection, task_id: UUID) -> CancellationRead:
     return CancellationRead(state=state, acknowledged_at=cast(datetime, acknowledged_at))
 
 
+async def delete_task(conn: AsyncConnection, task_id: UUID) -> None:
+    """Remove a finished task; every child row goes with it by FK cascade."""
+    row = (
+        await conn.execute(text("SELECT state FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id})
+    ).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Task not found")
+    if TaskState(row.state) in LIVE_STATES:
+        raise ApiError(409, "TASK_ACTIVE", "Stop the task before deleting it")
+    await conn.execute(text("DELETE FROM tasks WHERE id = :t"), {"t": task_id})
+
+
 async def mark_cancelled(conn: AsyncConnection, task_id: UUID, revision: int) -> None:
     """CANCEL_REQUESTED -> CANCELLED with its terminal event. Shared by the API (idle
     tasks) and the worker (tasks it was running)."""

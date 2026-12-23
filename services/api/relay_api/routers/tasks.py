@@ -10,7 +10,14 @@ from relay_api.db import owner_transaction
 from relay_api.domain.events import event_stream, list_events
 from relay_api.domain.saved import read_receipt
 from relay_api.domain.states import TaskState
-from relay_api.domain.tasks import cancel_task, create_task, list_tasks, read_task, receive_input
+from relay_api.domain.tasks import (
+    cancel_task,
+    create_task,
+    delete_task,
+    list_tasks,
+    read_task,
+    receive_input,
+)
 from relay_api.errors import ApiError
 from relay_api.schemas import (
     CancellationRead,
@@ -62,6 +69,17 @@ async def get_task(
     if task is None:  # RLS hides other owners' rows, so this is also the "not yours" answer
         raise ApiError(404, "NOT_FOUND", "Task not found")
     return task
+
+
+@router.delete("/{task_id}", status_code=204, response_class=Response)
+async def remove_task(
+    task_id: UUID,
+    principal: Annotated[Principal, Depends(current_principal)],
+    eng: Annotated[AsyncEngine, Depends(engine)],
+) -> Response:
+    async with owner_transaction(eng, principal.owner_id) as conn:
+        await delete_task(conn, task_id)
+    return Response(status_code=204)
 
 
 @router.get("", response_model=TaskList)
