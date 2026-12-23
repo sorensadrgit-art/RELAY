@@ -1,10 +1,16 @@
 import createClient from "openapi-fetch";
 
 import type { components, paths } from "./api.d";
-import { getToken } from "./auth";
+import type { Preferences } from "./prefs";
+import { EXPIRED_MESSAGE, getToken } from "./auth";
 
 export type TaskRead = components["schemas"]["TaskRead"];
 export type TaskEventRead = components["schemas"]["TaskEventRead"];
+export type TaskList = components["schemas"]["TaskList"];
+export type SavedList = components["schemas"]["SavedList"];
+export type UsageRead = components["schemas"]["UsageRead"];
+export type ExportRead = components["schemas"]["ExportRead"];
+export type DeletionRead = components["schemas"]["DeletionRead"];
 
 export const API_URL = process.env.NEXT_PUBLIC_RELAY_API_URL ?? "http://localhost:8000";
 
@@ -19,7 +25,7 @@ client.use({
 
 export function message(error: unknown, status: number): string {
   const e = error as { message?: string } | undefined;
-  if (status === 401) return "Sign-in token missing or expired.";
+  if (status === 401) return EXPIRED_MESSAGE;
   return e?.message ?? `Request failed (${status})`;
 }
 
@@ -64,4 +70,69 @@ export async function answerTask(id: string, answer: string): Promise<void> {
     body: { answer },
   });
   if (error) throw new Error(message(error, response.status));
+}
+
+export async function listTasks(opts: { state?: TaskRead["state"]; cursor?: string } = {}): Promise<TaskList> {
+  const { data, error, response } = await client.GET("/v1/tasks", { params: { query: opts } });
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const { error, response } = await client.DELETE("/v1/tasks/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function listSaved(cursor?: string): Promise<SavedList> {
+  const { data, error, response } = await client.GET("/v1/saved", {
+    params: { query: cursor ? { cursor } : {} },
+  });
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function saveTask(id: string): Promise<void> {
+  const { error, response } = await client.PUT("/v1/saved/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function unsaveTask(id: string): Promise<void> {
+  const { error, response } = await client.DELETE("/v1/saved/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function getPreferences(): Promise<Preferences> {
+  const { data, error, response } = await client.GET("/v1/preferences");
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function patchPreferences(patch: Partial<Preferences>): Promise<Preferences> {
+  const { data, error, response } = await client.PATCH("/v1/preferences", { body: patch });
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function getUsage(): Promise<UsageRead> {
+  const { data, error, response } = await client.GET("/v1/usage");
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function exportData(): Promise<ExportRead> {
+  const { data, error, response } = await client.POST("/v1/privacy/exports");
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function requestDeletion(): Promise<DeletionRead> {
+  const { data, error, response } = await client.POST("/v1/privacy/deletion-requests");
+  if (!data) throw new Error(message(error, response.status));
+  return data;
 }

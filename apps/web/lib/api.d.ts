@@ -541,6 +541,11 @@ export interface components {
             objective: string;
             /** Revision */
             revision: number;
+            /**
+             * Saved
+             * @default false
+             */
+            saved: boolean;
             state: components["schemas"]["TaskState"];
             /**
              * Updated At

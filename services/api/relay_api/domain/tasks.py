@@ -41,7 +41,10 @@ async def read_task(conn: AsyncConnection, task_id: UUID) -> TaskRead | None:
     return None if row is None else TaskRead.model_validate(dict(row._mapping))
 
 
-_COLUMNS = "id, state, objective, revision, created_at, updated_at"
+_COLUMNS = (
+    "id, state, objective, revision, created_at, updated_at, "
+    "EXISTS (SELECT 1 FROM saved_receipts s WHERE s.task_id = tasks.id) AS saved"
+)
 
 
 def encode_cursor(created_at: datetime, task_id: UUID) -> str:

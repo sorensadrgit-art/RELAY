@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 
+import { Alert } from "@/components/ui/Alert";
+import { BUTTON, INPUT, PANEL } from "@/lib/ui";
+
 interface Props {
   onSubmit: (objective: string, url?: string) => Promise<void>;
   disabled: boolean;
@@ -29,7 +32,7 @@ export function Composer({ onSubmit, disabled }: Props) {
 
   return (
     <form
-      className="flex flex-col gap-4 rounded-xl bg-surface p-4 sm:p-5"
+      className={PANEL}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -38,7 +41,7 @@ export function Composer({ onSubmit, disabled }: Props) {
       <label className="flex flex-col gap-2">
         <span className="font-medium">What do you need to find?</span>
         <textarea
-          className="min-h-28 rounded-lg bg-elevated px-3 py-3 text-base placeholder:text-muted"
+          className={`${INPUT} min-h-28 py-3`}
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
           onKeyDown={(e) => {
@@ -55,7 +58,7 @@ export function Composer({ onSubmit, disabled }: Props) {
       <label className="flex flex-col gap-2">
         <span className="font-medium">Page address (optional)</span>
         <input
-          className="min-h-11 rounded-lg bg-elevated px-3 text-base placeholder:text-muted"
+          className={INPUT}
           type="url"
           inputMode="url"
           value={url}
@@ -63,15 +66,11 @@ export function Composer({ onSubmit, disabled }: Props) {
           placeholder="https://"
         />
       </label>
-      {error && (
-        <p role="alert" className="rounded-lg border border-danger/40 px-3 py-2 text-danger">
-          {error}
-        </p>
-      )}
+      {error && <Alert>{error}</Alert>}
       <button
         type="submit"
         disabled={!canSubmit}
-        className="min-h-11 rounded-lg bg-accent px-5 font-semibold text-background disabled:cursor-not-allowed disabled:bg-elevated disabled:text-muted"
+        className={BUTTON}
       >
         {submitting ? "Sending…" : "Find it"}
       </button>

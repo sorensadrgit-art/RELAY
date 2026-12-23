@@ -614,6 +614,11 @@
             "title": "Revision",
             "type": "integer"
           },
+          "saved": {
+            "default": false,
+            "title": "Saved",
+            "type": "boolean"
+          },
           "state": {
             "$ref": "#/components/schemas/TaskState"
           },

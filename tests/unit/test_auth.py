@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from relay_api.auth import Principal, current_principal
 from relay_api.main import create_app
 from relay_api.settings import Settings
-from tests.conftest import DevKeys, MintToken, forged_token, standard_claims
+from tests.conftest import AUDIENCE, ISSUER, DevKeys, MintToken, forged_token, standard_claims
 
 
 @pytest.fixture
@@ -98,3 +98,37 @@ def test_dev_mode_without_any_key_rejects_every_token(mint_token: MintToken) -> 
         return {"owner_id": str(principal.owner_id)}
 
     _assert_unauthenticated(_get(TestClient(app), mint_token()))
+
+
+def test_jwks_issuer_accepts_token_and_rejects_unknown_kid(
+    dev_keys: DevKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import jwt
+    from jwt.algorithms import ECAlgorithm
+
+    jwk = ECAlgorithm.to_jwk(dev_keys.private.public_key(), as_dict=True)
+    jwks = {"keys": [{**jwk, "kid": "k1", "alg": "ES256", "use": "sig"}]}
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda self: jwks)
+    settings = Settings(
+        environment="test",
+        jwt_issuer=ISSUER,
+        jwt_audience=AUDIENCE,
+        jwt_jwks_url="https://issuer.invalid/jwks",
+    )
+    app: FastAPI = create_app(settings)
+
+    @app.get("/whoami")
+    async def whoami(principal: Principal = Depends(current_principal)) -> dict[str, str]:  # noqa: B008
+        return {"owner_id": str(principal.owner_id)}
+
+    client = TestClient(app)
+    owner = uuid.uuid4()
+    good = jwt.encode(
+        standard_claims(str(owner)), dev_keys.private, algorithm="ES256", headers={"kid": "k1"}
+    )
+    assert _get(client, good).json() == {"owner_id": str(owner)}
+    unknown = jwt.encode(
+        standard_claims(str(owner)), dev_keys.private, algorithm="ES256", headers={"kid": "k2"}
+    )
+    _assert_unauthenticated(_get(client, unknown))
+    _assert_unauthenticated(_get(client, dev_keys.mint(owner)))  # no kid at all

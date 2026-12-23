@@ -1,4 +1,5 @@
 import { fieldLabel, type ReceiptClaim, type ReceiptData } from "@/lib/receipt";
+import { BUTTON, PANEL } from "@/lib/ui";
 
 const STATUS = {
   VERIFIED: { label: "Verified", meaning: "Every fact below was found on its source page.", tone: "text-success", icon: "✓" },
@@ -38,7 +39,7 @@ export function Receipt({ receipt }: { receipt: ReceiptData }) {
     ...receipt.missing.map((m) => ({ key: `m-${m.field}`, field: m.field, value: m.value, note: null, claim: null })),
   ];
   return (
-    <section aria-labelledby="receipt-heading" className="flex flex-col gap-4 rounded-xl bg-surface p-4 sm:p-5">
+    <section aria-labelledby="receipt-heading" className={PANEL}>
       <div>
         <p role="status" className={`flex items-center gap-2 text-2xl font-semibold ${s.tone}`}>
           <span aria-hidden="true">{s.icon}</span>
@@ -75,7 +76,7 @@ export function Receipt({ receipt }: { receipt: ReceiptData }) {
           href={receipt.next_action.url}
           target="_blank"
           rel="noopener noreferrer"
-          className="inline-flex min-h-11 items-center justify-center self-start rounded-lg bg-accent px-5 font-semibold text-background"
+          className={`${BUTTON} self-start`}
         >
           {receipt.next_action.label}
         </a>

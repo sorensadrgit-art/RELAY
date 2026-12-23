@@ -58,6 +58,7 @@ class TaskRead(BaseModel):
     revision: int
     created_at: datetime
     updated_at: datetime
+    saved: bool = False
 
 
 class ReceiptRead(BaseModel):
