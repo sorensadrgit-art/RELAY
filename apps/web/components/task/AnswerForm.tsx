@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 
+import { Alert } from "@/components/ui/Alert";
+import { BUTTON, INPUT, PANEL } from "@/lib/ui";
+
 interface Props {
   question: string;
   onSubmit: (answer: string) => Promise<void>;
@@ -28,7 +31,7 @@ export function AnswerForm({ question, onSubmit }: Props) {
 
   return (
     <form
-      className="flex flex-col gap-4 rounded-xl border border-warning/40 bg-surface p-4 sm:p-5"
+      className={`${PANEL} border border-warning/40`}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
@@ -38,7 +41,7 @@ export function AnswerForm({ question, onSubmit }: Props) {
       <label className="flex flex-col gap-2">
         <span className="font-medium">Your answer</span>
         <input
-          className="min-h-11 rounded-lg bg-elevated px-3 text-base placeholder:text-muted"
+          className={INPUT}
           type="text"
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
@@ -52,15 +55,11 @@ export function AnswerForm({ question, onSubmit }: Props) {
           required
         />
       </label>
-      {error && (
-        <p role="alert" className="rounded-lg border border-danger/40 px-3 py-2 text-danger">
-          {error}
-        </p>
-      )}
+      {error && <Alert>{error}</Alert>}
       <button
         type="submit"
         disabled={!canSubmit}
-        className="min-h-11 self-start rounded-lg bg-accent px-5 font-semibold text-background disabled:cursor-not-allowed disabled:bg-elevated disabled:text-muted"
+        className={`${BUTTON} self-start`}
       >
         {submitting ? "Sending…" : "Send answer"}
       </button>

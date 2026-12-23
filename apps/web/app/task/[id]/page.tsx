@@ -5,6 +5,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { Receipt } from "@/components/receipt/Receipt";
 import { AnswerForm } from "@/components/task/AnswerForm";
 import { EventList } from "@/components/task/EventList";
+import { Alert } from "@/components/ui/Alert";
 import {
   answerTask,
   cancelTask,
@@ -14,6 +15,7 @@ import {
   type TaskRead,
 } from "@/lib/api";
 import { TERMINAL_TYPES, type ReceiptData } from "@/lib/receipt";
+import { BUTTON_SECONDARY } from "@/lib/ui";
 
 const POLL_MS = 1000; // progress must reach the screen within 2 s
 
@@ -66,18 +68,14 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         {!terminal && (
           <button
             type="button"
-            className="min-h-11 rounded-lg border border-muted/40 px-4 font-medium"
+            className={BUTTON_SECONDARY}
             onClick={() => cancelTask(id).catch((e: Error) => setError(e.message))}
           >
             Stop
           </button>
         )}
       </div>
-      {error && (
-        <p role="alert" className="rounded-lg border border-danger/40 px-3 py-2 text-danger">
-          {error}
-        </p>
-      )}
+      {error && <Alert>{error}</Alert>}
       {typeof question === "string" && (
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}
