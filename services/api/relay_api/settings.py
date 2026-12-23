@@ -14,6 +14,13 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+asyncpg://relay:relay@127.0.0.1:5432/relay"
     # relay_api role (RLS enforced). Unset => the API fails closed with 503.
     api_database_url: str | None = None
+    worker_database_url: str | None = (
+        None  # relay_worker role; the worker refuses to start without it
+    )
+    fixture_dir: str = "tests/fixtures"  # mock model / fixture search inputs (P0 offline providers)
+    # e2e only: serve tests/fixtures/web for every host instead of the network (test env only)
+    fixture_web: bool = False
+    web_origins: list[str] = ["http://localhost:3000"]  # browsers allowed to call the API
     jwt_issuer: str = "https://dev.relay.invalid"
     jwt_audience: str = "relay"
     jwt_jwks_url: str | None = None

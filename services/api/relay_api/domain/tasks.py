@@ -17,9 +17,9 @@ from relay_api.domain.idempotency import (
     payload_sha256,
     record_idempotency,
 )
-from relay_api.domain.states import LIVE_STATES, TaskState, transition
+from relay_api.domain.states import CANCELLABLE_STATES, LIVE_STATES, TaskState, transition
 from relay_api.errors import ApiError
-from relay_api.schemas import TaskCreate, TaskInput, TaskList, TaskRead
+from relay_api.schemas import CancellationRead, TaskCreate, TaskInput, TaskList, TaskRead
 
 _LIVE = ", ".join(f"'{s}'" for s in sorted(LIVE_STATES))
 
@@ -151,6 +151,58 @@ async def receive_input(conn: AsyncConnection, task_id: UUID, body: TaskInput) -
         {"t": task_id},
     )
     return await _read_or_404(conn, task_id)
+
+
+async def cancel_task(conn: AsyncConnection, task_id: UUID) -> CancellationRead:
+    """Ask for cancellation. Idempotent while CANCEL_REQUESTED. When no worker holds
+    the job the task is finalised here; otherwise the worker finalises on its next
+    revocation check."""
+    row = (
+        await conn.execute(
+            text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
+        )
+    ).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Task not found")
+    current, revision = TaskState(row.state), int(row.revision)
+    if current is TaskState.CANCEL_REQUESTED:
+        at = await conn.scalar(
+            text(
+                "SELECT at FROM task_events WHERE task_id = :t AND type = 'task.cancel_requested' "
+                "ORDER BY seq DESC LIMIT 1"
+            ),
+            {"t": task_id},
+        )
+        return CancellationRead(state=current, acknowledged_at=cast(datetime, at))
+    if current not in CANCELLABLE_STATES:
+        raise ApiError(409, "NOT_CANCELLABLE", "The task has already finished")
+    await set_state(conn, task_id, current, revision, TaskState.CANCEL_REQUESTED)
+    seq = await append_event(conn, task_id, "task.cancel_requested", {})
+    acknowledged_at = await conn.scalar(
+        text("SELECT at FROM task_events WHERE task_id = :t AND seq = :s"), {"t": task_id, "s": seq}
+    )
+    job_states = (
+        await conn.execute(
+            text("SELECT state FROM jobs WHERE task_id = :t FOR UPDATE"), {"t": task_id}
+        )
+    ).scalars()
+    leased = "leased" in set(job_states)
+    state = TaskState.CANCEL_REQUESTED
+    if not leased:  # nobody is running it: finish here and retire the job
+        await mark_cancelled(conn, task_id, revision + 1)
+        await conn.execute(
+            text("UPDATE jobs SET state = 'done' WHERE task_id = :t AND state <> 'done'"),
+            {"t": task_id},
+        )
+        state = TaskState.CANCELLED
+    return CancellationRead(state=state, acknowledged_at=cast(datetime, acknowledged_at))
+
+
+async def mark_cancelled(conn: AsyncConnection, task_id: UUID, revision: int) -> None:
+    """CANCEL_REQUESTED -> CANCELLED with its terminal event. Shared by the API (idle
+    tasks) and the worker (tasks it was running)."""
+    await set_state(conn, task_id, TaskState.CANCEL_REQUESTED, revision, TaskState.CANCELLED)
+    await append_event(conn, task_id, "task.cancelled", {"status": "CANCELLED"})
 
 
 async def _read_or_404(conn: AsyncConnection, task_id: UUID) -> TaskRead:

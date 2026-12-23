@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from relay_api.domain.events import append_event
 from relay_api.domain.states import TERMINAL_STATES, TaskState
-from relay_api.domain.tasks import set_state
+from relay_api.domain.tasks import mark_cancelled, set_state
 
 MAX_ATTEMPTS = 3
 
@@ -103,6 +103,9 @@ async def fail_task(conn: AsyncConnection, task_id: UUID, error: str) -> None:
     ).one()
     current = TaskState(row.state)
     if current in TERMINAL_STATES:
+        return
+    if current == TaskState.CANCEL_REQUESTED:  # FAILED is not reachable from here
+        await mark_cancelled(conn, task_id, row.revision)
         return
     await set_state(conn, task_id, current, row.revision, TaskState.FAILED)
     await append_event(conn, task_id, "task.failed", {"code": "JOB_DEAD", "message": error})

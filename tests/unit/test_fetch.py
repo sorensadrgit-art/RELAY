@@ -178,3 +178,14 @@ async def test_extract_contains_program_fields_and_not_nav_boilerplate(
     assert "fee" not in text.lower()
     assert extracted.title is not None and "Summer Soccer Skills Camp" in extracted.title
     assert "https://fixture.example/programs/summer-soccer/faq" in extracted.links
+
+
+async def test_transport_error_is_a_fetch_error_not_a_crash(policy: UrlPolicy) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    with pytest.raises(FetchError) as exc:
+        await safe_public_fetch(
+            "https://fixture.example/", policy, transport=httpx.MockTransport(refuse)
+        )
+    assert exc.value.code == "FETCH_TRANSPORT"

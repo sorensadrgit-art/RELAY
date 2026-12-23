@@ -1,0 +1,54 @@
+import { render, screen } from "@testing-library/react";
+import { axe } from "jest-axe";
+import { describe, expect, it } from "vitest";
+
+import { Receipt } from "./Receipt";
+import type { ReceiptData } from "@/lib/receipt";
+
+const partial: ReceiptData = {
+  status: "PARTIAL",
+  confirmed: [
+    {
+      field: "program_name",
+      value: "Summer Soccer Skills Camp",
+      evidence_id: "3f1e0c2a-0000-4000-8000-000000000001",
+      kind: "text",
+      url: "https://fixture.example/",
+      retrieved_at: "2026-12-23T10:00:02Z",
+    },
+  ],
+  uncertain: [],
+  missing: [{ field: "fee", value: "Not published" }],
+  next_action: { label: "Open source page", url: "https://fixture.example/" },
+  blocked_code: null,
+};
+
+describe("Receipt", () => {
+  it("shows the Partial label with the warning token", () => {
+    render(<Receipt receipt={partial} />);
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Partial");
+    expect(status.className).toContain("text-warning");
+  });
+
+  it("lists confirmed facts with a source link and missing facts as Not published", () => {
+    render(<Receipt receipt={partial} />);
+    const link = screen.getByRole("link", { name: /fixture\.example/ });
+    expect(link).toHaveAttribute("href", "https://fixture.example/");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByRole("row", { name: /fee/i })).toHaveTextContent("Not published");
+    expect(document.body.textContent).not.toMatch(/registered/i);
+  });
+
+  it("renders the primary action with the exact label", () => {
+    render(<Receipt receipt={partial} />);
+    const cta = screen.getByRole("link", { name: "Open source page" });
+    expect(cta).toHaveAttribute("target", "_blank");
+    expect(cta).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("has no axe violations", async () => {
+    const { container } = render(<Receipt receipt={partial} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

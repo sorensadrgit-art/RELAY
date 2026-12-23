@@ -1,0 +1,11 @@
+[
+  {
+    "match": [
+      "soccer",
+      "program"
+    ],
+    "urls": [
+      "https://fixture.example/"
+    ]
+  }
+]

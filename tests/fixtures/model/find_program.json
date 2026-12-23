@@ -1,10 +1,42 @@
 {
-  "match": ["program", "registration", "class"],
+  "match": [
+    "program",
+    "registration",
+    "class"
+  ],
   "intent": {
     "task_type": "FIND",
-    "success_predicate": ["program_name", "age_range", "registration_period", "location"],
+    "success_predicate": [
+      "program_name",
+      "age_range",
+      "registration_period",
+      "location",
+      "fee"
+    ],
     "constraints": {},
     "allowed_origins": [],
     "clarification": null
-  }
+  },
+  "claims": [
+    {
+      "field": "program_name",
+      "value": "Summer Soccer Skills Camp",
+      "excerpt": "Summer Soccer Skills Camp"
+    },
+    {
+      "field": "age_range",
+      "value": "ages 7–9",
+      "excerpt": "for children ages 7–9, run by certified Parks & Recreation coaches"
+    },
+    {
+      "field": "registration_period",
+      "value": "March 1, 2026 – April 15, 2026",
+      "excerpt": "Registration opens March 1, 2026 and closes April 15, 2026."
+    },
+    {
+      "field": "location",
+      "value": "Fairmount Park, Field 3",
+      "excerpt": "Fairmount Park, Field 3, 4231 Avenue of the Republic, Philadelphia, PA 19131."
+    }
+  ]
 }

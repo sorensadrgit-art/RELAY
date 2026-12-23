@@ -111,6 +111,13 @@ def test_date_normalization_matches_variants() -> None:
     assert v.supported
 
 
+def test_date_range_supported_when_both_dates_in_excerpt() -> None:
+    ev = evidence("Registration opens March 1, 2026 and closes April 15, 2026.")
+    [ok] = verify([claim("registration_period", "March 1, 2026 – April 15, 2026", ev)], ev)
+    [bad] = verify([claim("registration_period", "March 1, 2026 – April 30, 2026", ev)], ev)
+    assert ok.supported and not bad.supported
+
+
 def test_missing_fee_yields_partial_with_not_published() -> None:
     ev = evidence("Summer Soccer Skills Camp")
     verified = verify(
@@ -213,6 +220,18 @@ def test_non_official_source_cta_label() -> None:
     assert receipt.next_action == {"label": "Open source page", "url": ev.url}
 
 
+def test_receipt_claims_carry_source_url_for_links() -> None:
+    ev = evidence("Summer Soccer Skills Camp")
+    receipt = build_receipt(
+        INTENT, verify([claim("program_name", "Summer Soccer Skills Camp", ev)], ev), None
+    )
+    assert receipt.confirmed[0].url == ev.url
+    assert receipt.confirmed[0].retrieved_at == ev.retrieved_at
+    orphan = Claim(field="fee", value="$40", evidence_id=uuid.uuid4())
+    receipt = build_receipt(INTENT, verify([orphan]), None)
+    assert receipt.uncertain[0].url is None
+
+
 def test_receipt_never_says_registered() -> None:
     ev = evidence("Summer Soccer Skills Camp")
     receipt = build_receipt(
@@ -241,3 +260,7 @@ def test_classify_source_aggregator_third_party() -> None:
 def test_excerpt_limited_to_500_chars() -> None:
     with pytest.raises(ValueError, match="500"):
         evidence("x" * 501)
+
+
+def test_classify_source_dot_us_is_not_official() -> None:
+    assert classify_source("https://summersoccer.us/camp", INTENT) != "OFFICIAL"

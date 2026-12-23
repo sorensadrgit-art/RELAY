@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+/* Spec §5 tokens. Every pair passes WCAG AA (audit 2026-12-23). */
+@theme {
+  --color-background: #090e17;
+  --color-surface: #121d2c;
+  --color-elevated: #19283a;
+  --color-foreground: #f2f6fc;
+  --color-muted: #a8b7c9;
+  --color-accent: #67dfd6;
+  --color-info: #75b6ff;
+  --color-warning: #f4b960;
+  --color-success: #58d6a4;
+  --color-danger: #ff8585;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html {
+  font-size: 16px;
+  color-scheme: dark;
+}
+
+body {
+  @apply bg-background text-foreground font-sans antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* No animation yet (orb is Plan 3); when it arrives it must respect this. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

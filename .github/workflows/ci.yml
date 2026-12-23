@@ -74,6 +74,7 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:17
@@ -126,14 +127,102 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
+      - name: Generated API types match packages/contracts/openapi.json
+        run: npm run gen && git diff --exit-code -- lib/api.d.ts
       - run: npm run lint --if-present
       - run: npm run typecheck --if-present
       - run: npm test
+      - run: npm run build
+
+  e2e:
+    # Real API + worker (fixture web mode) + Postgres; the browser talks only to localhost.
+    needs: detect
+    if: ${{ needs.detect.outputs.web == 'true' }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: relay_admin
+          POSTGRES_PASSWORD: relay_admin_ci
+          POSTGRES_DB: relay_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U relay_admin -d relay_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RELAY_ENVIRONMENT: test
+      RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:relay_admin_ci@localhost:5432/relay_test
+      PGURL: postgresql://relay_admin:relay_admin_ci@localhost:5432/relay_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+        working-directory: apps/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - name: Migrate and give the app roles ephemeral passwords
+        run: |
+          uv run python -m relay_api.migrate upgrade
+          psql "$PGURL" -c "ALTER ROLE relay_api WITH LOGIN PASSWORD 'relay_api_ci'"                         -c "ALTER ROLE relay_worker WITH LOGIN PASSWORD 'relay_worker_ci'"
+      - name: Start API and worker
+        run: |
+          uv run python scripts/dev_token.py > tok.json
+          export RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
+          RELAY_API_DATABASE_URL=postgresql+asyncpg://relay_api:relay_api_ci@localhost:5432/relay_test             nohup uv run uvicorn relay_api.main:create_app --factory --port 8000 > api.log 2>&1 &
+          RELAY_WORKER_DATABASE_URL=postgresql+asyncpg://relay_worker:relay_worker_ci@localhost:5432/relay_test           RELAY_FIXTURE_WEB=1 nohup uv run python -m relay_worker.main > worker.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs localhost:8000/v1/health && break; sleep 1; done
+          curl -fs localhost:8000/v1/health
+      - name: Build the web app and run Playwright
+        working-directory: apps/web
+        run: |
+          npm run build
+          E2E_TOKEN="$(jq -r .token ../../tok.json)" npx playwright test 2>&1 | tee e2e.log
+          status=${PIPESTATUS[0]}
+          # Logs need sign-in; annotations are public. Surface failures there.
+          if [ "$status" -ne 0 ]; then
+            grep -vE "^\s*$" e2e.log | tail -n 60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=e2e log tail::/'; echo
+            for f in ../../api.log ../../worker.log; do
+              tail -n 25 "$f" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed "s/^/::error title=$(basename "$f")::/"; echo
+            done
+          fi
+          exit "$status"
+      - name: Latency gates (first event, stop ack, p50 over 20 fixture runs)
+        run: |
+          E2E_TOKEN="$(jq -r .token tok.json)" uv run python scripts/measure_plan1.py | tee measure.md
+          status=${PIPESTATUS[0]}
+          cat measure.md >> "$GITHUB_STEP_SUMMARY"
+          sed 's/%/%25/g' measure.md | awk '{printf "%s%%0A", $0}' | sed 's/^/::notice title=plan1 latency::/'; echo
+          exit "$status"
+      - name: No page text or objectives in server logs
+        run: |
+          # The fixture page's facts and the request text must never reach a log line.
+          if grep -nE "Summer Soccer Skills Camp|Fairmount Park|summer soccer program" api.log worker.log; then
+            echo "::error title=log leak::page text or objective found in logs"; exit 1
+          fi
+          echo "api.log $(wc -l < api.log) lines, worker.log $(wc -l < worker.log) lines: clean"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: e2e-evidence
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+            docs/evidence/plan1
+          if-no-files-found: ignore
 
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, integration, web]
+    needs: [detect, lint, typecheck, audit, unit, integration, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -152,8 +241,8 @@ jobs:
               result = info.get("result")
               if result == "success":
                   continue
-              if job == "web" and result == "skipped" and not web_present:
-                  print("web: skipped (apps/web absent) - allowed")
+              if job in ("web", "e2e") and result == "skipped" and not web_present:
+                  print(f"{job}: skipped (apps/web absent) - allowed")
                   continue
               bad.append(f"{job}={result}")
           if bad:

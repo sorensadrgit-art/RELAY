@@ -23,6 +23,11 @@ class TaskInput(BaseModel):
     answer: str = Field(min_length=1, max_length=2000)
 
 
+class CancellationRead(BaseModel):
+    state: TaskState  # CANCEL_REQUESTED while a worker holds the task, else CANCELLED
+    acknowledged_at: datetime
+
+
 class TaskRead(BaseModel):
     id: UUID
     state: TaskState
@@ -30,6 +35,21 @@ class TaskRead(BaseModel):
     revision: int
     created_at: datetime
     updated_at: datetime
+
+
+class UsageLimits(BaseModel):
+    active_tasks: int
+    tool_actions: int
+    cost_cap_cents: int
+
+
+class UsageRead(BaseModel):
+    period_start: datetime
+    tasks_created: int
+    tasks_verified: int
+    tool_actions: int
+    est_cost_cents: int
+    limits: UsageLimits
 
 
 class TaskList(BaseModel):

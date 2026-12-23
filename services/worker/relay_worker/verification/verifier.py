@@ -6,6 +6,7 @@ document (provenance, not entailment). The receipt reports supported claims as
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -85,10 +86,26 @@ class VerifiedClaim(BaseModel):
     evidence: EvidenceRecord | None = None
 
 
+class ReceiptClaim(Claim):
+    """A claim as shown on the receipt: its value plus where and when it was read."""
+
+    url: str | None = None
+    retrieved_at: datetime | None = None
+
+
+def _receipt_claim(v: VerifiedClaim) -> ReceiptClaim:
+    ev = v.evidence
+    return ReceiptClaim(
+        **v.claim.model_dump(),
+        url=ev.url if ev else None,
+        retrieved_at=ev.retrieved_at if ev else None,
+    )
+
+
 class Receipt(BaseModel):
     status: Literal["VERIFIED", "PARTIAL", "BLOCKED"]
-    confirmed: list[Claim]
-    uncertain: list[Claim]
+    confirmed: list[ReceiptClaim]
+    uncertain: list[ReceiptClaim]
     missing: list[dict[str, str]]
     next_action: dict[str, str] | None
     blocked_code: str | None = None
@@ -122,8 +139,9 @@ def _dates_in(text: str) -> set[str]:
 
 
 def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
-    if claim.kind == "date":
-        return normalize(claim.value, "date") in _dates_in(excerpt)
+    if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
+        wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
+        return wanted <= _dates_in(excerpt)
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         return normalize(claim.value, "money") in amounts
@@ -163,8 +181,8 @@ def verify_claims(
 def build_receipt(
     intent: Intent, verified: list[VerifiedClaim], blocked_code: str | None
 ) -> Receipt:
-    confirmed: list[Claim] = []
-    uncertain: list[Claim] = []
+    confirmed: list[ReceiptClaim] = []
+    uncertain: list[ReceiptClaim] = []
     by_field: dict[str, list[VerifiedClaim]] = {}
     for v in verified:
         by_field.setdefault(v.claim.field, []).append(v)
@@ -172,9 +190,9 @@ def build_receipt(
         supported = [v for v in items if v.supported]
         values = {normalize(v.claim.value, v.claim.kind) for v in supported}
         if len(values) == 1 and len(supported) == len(items):
-            confirmed.extend(v.claim for v in items)
+            confirmed.extend(_receipt_claim(v) for v in items)
         else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed
-            uncertain.extend(v.claim for v in items)
+            uncertain.extend(_receipt_claim(v) for v in items)
     confirmed_fields = {c.field for c in confirmed}
     claimed_fields = confirmed_fields | {c.field for c in uncertain}
     # A field with an uncertain claim is listed under uncertain, not as "Not published".
@@ -199,7 +217,9 @@ def build_receipt(
     )
 
 
-def _next_action(verified: list[VerifiedClaim], confirmed: list[Claim]) -> dict[str, str] | None:
+def _next_action(
+    verified: list[VerifiedClaim], confirmed: Sequence[Claim]
+) -> dict[str, str] | None:
     confirmed_ids = {c.evidence_id for c in confirmed}
     ranked = sorted(
         (v.evidence for v in verified if v.evidence is not None),
@@ -214,7 +234,13 @@ def _next_action(verified: list[VerifiedClaim], confirmed: list[Claim]) -> dict[
 
 def classify_source(url: str, intent: Intent) -> SourceQuality:
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    if host in _REGISTRY["hosts"] or any(host.endswith(s) for s in _REGISTRY["suffixes"]):
+    # <locality>.<state>.us is a government namespace; second-level .us is open registration.
+    state_us = re.search(r"\.[a-z]{2}\.us$", host) is not None
+    if (
+        host in _REGISTRY["hosts"]
+        or state_us
+        or any(host.endswith(s) for s in _REGISTRY["suffixes"])
+    ):
         return "OFFICIAL"
     origins = {(urlsplit(o).hostname or "").lower() for o in intent.allowed_origins}
     if host in origins:

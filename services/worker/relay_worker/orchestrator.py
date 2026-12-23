@@ -1,0 +1,486 @@
+"""FIND vertical slice. One job run: QUEUED -> RUNNING -> intent -> up to three
+candidate pages, each a ToolAction gated by the policy controller -> evidence ->
+VERIFYING -> receipt -> terminal state.
+
+Replay safety: ToolActions have a deterministic seq per candidate; a re-run after
+a crash skips COMPLETED actions and rebuilds the receipt from their stored
+verification results, so no page is fetched twice and no evidence is duplicated.
+Page text lives only in memory for the run: events and tool_actions.result hold
+user-facing text, codes and <=500-char excerpts."""
+
+import asyncio
+import json
+from collections.abc import Callable
+from contextlib import suppress
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from relay_api.domain.events import append_event
+from relay_api.domain.states import TaskState
+from relay_api.domain.tasks import mark_cancelled, set_state
+from relay_api.settings import Settings
+from relay_worker.adapters.extract import extract_text
+from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
+from relay_worker.intent import interpret
+from relay_worker.policy import PolicyController, PolicyDenied, ToolRequest, UrlPolicy, Usage
+from relay_worker.providers.model import Intent, ModelProvider
+from relay_worker.providers.search import SearchProvider
+from relay_worker.queue import Job, heartbeat
+from relay_worker.usage import UsageLedger, UsageTotals
+from relay_worker.verification.verifier import (
+    Claim,
+    EvidenceRecord,
+    Receipt,
+    VerifiedClaim,
+    build_receipt,
+    classify_source,
+    verify_claims,
+)
+
+HEARTBEAT_S = 2.0
+POLL_S = 0.5  # revocation check interval while a job runs
+CANCEL_GRACE_S = 5.0  # bounded shutdown: an in-flight fetch gets this long, then is force-closed
+MAX_CANDIDATES = 3
+STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT", "NO_CANDIDATES"})
+BLOCKED_MESSAGE = (
+    "RELAY could not read any page for this request. Try again with a public web page address."
+)
+STOP_MESSAGES = {
+    "POLICY_DEADLINE": "RELAY ran out of time before it could read a page. Try a page address.",
+    "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
+    "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
+}
+ledger = UsageLedger()
+_TERMINAL_FOR = {
+    "VERIFIED": TaskState.VERIFIED,
+    "PARTIAL": TaskState.PARTIAL,
+    "BLOCKED": TaskState.BLOCKED,
+}
+
+
+@dataclass
+class Deps:
+    settings: Settings
+    model: ModelProvider
+    search: SearchProvider
+    policy: PolicyController
+    url_policy: UrlPolicy
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    transport: httpx.AsyncBaseTransport | None = None  # tests only; None means the network
+
+
+@dataclass
+class _Run:
+    task_id: UUID
+    objective: str
+    context_url: str | None
+    deadline_at: datetime
+    verified: list[VerifiedClaim] = field(default_factory=list)
+    denied: list[str] = field(default_factory=list)
+    stop_code: str | None = None
+    completed: int = 0
+
+
+async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
+    watch = asyncio.create_task(_watch(engine, job, cancel))
+    try:
+        await _run(engine, job, deps, cancel)
+    finally:
+        watch.cancel()
+        with suppress(asyncio.CancelledError):
+            await watch
+
+
+async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
+    async with engine.begin() as conn:
+        started = await _start(conn, job.task_id, deps)
+        if started is None:
+            return
+        run, intent = started
+        if intent is None:
+            intent = await interpret(conn, job.task_id, deps.model)
+            if intent is None:  # NEEDS_INPUT or BLOCKED: interpret() wrote the state and event
+                return
+            cost = deps.model.estimate_cost_cents(run.objective)
+            if cost:
+                await ledger.record(conn, job.task_id, est_cost_cents=cost)
+
+    candidates = await _candidates(run, intent, deps)
+    if not candidates:
+        run.stop_code = "NO_CANDIDATES"
+        async with engine.begin() as conn:
+            await append_event(
+                conn, run.task_id, "task.step", {"text": "No pages found for this request"}
+            )
+    for seq, url in enumerate(candidates, start=1):
+        if cancel.is_set():
+            break
+        await _step(engine, job, run, intent, seq, url, deps, cancel)
+        if run.stop_code is not None:
+            break
+
+    async with engine.begin() as conn:
+        await _finish(conn, job, run, intent, deps)
+
+
+async def _start(
+    conn: AsyncConnection, task_id: UUID, deps: Deps
+) -> tuple[_Run, Intent | None] | None:
+    task = (
+        await conn.execute(
+            text("SELECT state, revision, objective, intent FROM tasks WHERE id = :t FOR UPDATE"),
+            {"t": task_id},
+        )
+    ).one()
+    state = TaskState(task.state)
+    if state == TaskState.QUEUED:
+        await set_state(conn, task_id, state, task.revision, TaskState.RUNNING)
+        await append_event(conn, task_id, "task.running", {})
+    elif state == TaskState.CANCEL_REQUESTED:  # cancelled before any worker picked it up
+        await mark_cancelled(conn, task_id, task.revision)
+        return None
+    elif state != TaskState.RUNNING:  # replay of a job whose task already moved on
+        return None
+    rows = (
+        await conn.execute(
+            text(
+                "SELECT type, at, payload FROM task_events WHERE task_id = :t "
+                "AND type IN ('task.received', 'task.running') ORDER BY seq"
+            ),
+            {"t": task_id},
+        )
+    ).all()
+    context_url = next(
+        (r.payload.get("context_url") for r in rows if r.type == "task.received"), None
+    )
+    running_at = max(r.at for r in rows if r.type == "task.running")  # this run, not an earlier one
+    run = _Run(
+        task_id=task_id,
+        objective=task.objective,
+        context_url=context_url,
+        deadline_at=running_at + timedelta(seconds=deps.settings.task_deadline_s),
+    )
+    intent = Intent.model_validate(task.intent) if task.intent else None
+    return run, intent
+
+
+async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
+    urls = ([run.context_url] if run.context_url else []) + await deps.search.candidates(
+        run.objective, intent
+    )
+    return list(dict.fromkeys(urls))[:MAX_CANDIDATES]
+
+
+async def _step(
+    engine: AsyncEngine,
+    job: Job,
+    run: _Run,
+    intent: Intent,
+    seq: int,
+    url: str,
+    deps: Deps,
+    cancel: asyncio.Event,
+) -> None:
+    try:
+        url_code = await asyncio.wait_for(
+            _url_denial(url, deps),
+            timeout=max((run.deadline_at - deps.clock()).total_seconds(), 0),
+        )
+    except TimeoutError:
+        url_code = "POLICY_DEADLINE"
+    except PolicyDenied as exc:
+        url_code = exc.code
+    if cancel.is_set():
+        url_code = "POLICY_DEADLINE"
+    async with engine.begin() as conn:
+        # The task row stays locked until this commits, so a cancel queues behind the
+        # dispatch instead of landing between the check and the IN_FLIGHT write; the
+        # lease touch fails the transaction if another worker owns the job now.
+        if await _revoked(conn, run.task_id, cancel):
+            return
+        await heartbeat(conn, job.id, job.leased_by, lease_s=30)
+        existing = (
+            await conn.execute(
+                text("SELECT id, state, result FROM tool_actions WHERE task_id = :t AND seq = :s"),
+                {"t": run.task_id, "s": seq},
+            )
+        ).first()
+        if (
+            existing is not None and existing.state == "COMPLETED"
+        ):  # replay: reuse stored verification
+            run.verified.extend(
+                VerifiedClaim.model_validate(v) for v in existing.result["verified"]
+            )
+            run.completed += 1
+            return
+        if existing is not None and existing.state == "DENIED":
+            run.denied.append(existing.result["code"])
+            return
+        action_id = (
+            existing.id if existing is not None else await _propose(conn, run.task_id, seq, url)
+        )
+        decision = deps.policy.check(
+            ToolRequest(
+                task_id=run.task_id, tool="safe_public_fetch", input={"url": url}, step=seq
+            ),
+            _usage(await ledger.read(conn, run.task_id), run),
+            deps.clock(),
+        )
+        code = decision.code if not decision.allowed else url_code
+        if code is not None:
+            await _set_action(conn, action_id, "DENIED", {"code": code})
+            if code in STOP_CODES:
+                run.stop_code = code
+            else:
+                run.denied.append(code)
+                await append_event(
+                    conn,
+                    run.task_id,
+                    "task.step",
+                    {
+                        "seq": seq,
+                        "text": "Skipped a page the policy does not allow",
+                        "code": code,
+                    },
+                )
+            return
+        await _set_action(conn, action_id, "IN_FLIGHT", None)
+        await ledger.record(conn, run.task_id, tool_actions=1)
+
+    try:
+        remaining = (run.deadline_at - deps.clock()).total_seconds()
+        fetched = await _fetch_or_cancel(url, deps, cancel, remaining)
+    except (PolicyDenied, FetchError) as exc:
+        if exc.code == "FETCH_DEADLINE":
+            run.stop_code = "POLICY_DEADLINE"
+        async with engine.begin() as conn:
+            await _set_action(conn, action_id, "FAILED", {"code": exc.code})
+            run.denied.append(exc.code)
+            await append_event(
+                conn,
+                run.task_id,
+                "task.step",
+                {"seq": seq, "text": "Could not read a page", "code": exc.code},
+            )
+        return
+
+    if fetched is None:  # cancelled mid-flight
+        async with engine.begin() as conn:
+            await _set_action(conn, action_id, "CANCELLED", None)
+        return
+
+    extracted = extract_text(fetched)
+    quality = classify_source(fetched.url_final, intent)
+    drafts = await deps.model.extract_claims(run.objective, intent, extracted.text)
+    async with engine.begin() as conn:
+        await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fence: lease lost during fetch?
+        claims: list[Claim] = []
+        evidence: dict[UUID, EvidenceRecord] = {}
+        for draft in drafts:
+            ev_id = await conn.scalar(
+                text(
+                    "INSERT INTO evidence (task_id, tool_action_id, url, retrieved_at, excerpt, "
+                    "doc_sha256, source_quality) VALUES (:t, :a, :u, :r, :e, :d, :q) RETURNING id"
+                ),
+                {
+                    "t": run.task_id,
+                    "a": action_id,
+                    "u": fetched.url_final,
+                    "r": fetched.retrieved_at,
+                    "e": draft.excerpt,
+                    "d": fetched.sha256,
+                    "q": quality,
+                },
+            )
+            assert isinstance(ev_id, UUID)  # noqa: S101 - RETURNING id
+            evidence[ev_id] = EvidenceRecord(
+                id=ev_id,
+                url=fetched.url_final,
+                retrieved_at=fetched.retrieved_at,
+                excerpt=draft.excerpt,
+                doc_sha256=fetched.sha256,
+                source_quality=quality,
+            )
+            claims.append(Claim(field=draft.field, value=draft.value, evidence_id=ev_id))
+        verified = verify_claims(
+            claims, evidence, {fetched.sha256: extracted.text}, now=deps.clock()
+        )
+        run.verified.extend(verified)
+        run.completed += 1
+        await _set_action(
+            conn,
+            action_id,
+            "COMPLETED",
+            {
+                "url_final": fetched.url_final,
+                "sha256": fetched.sha256,
+                "status": fetched.status,
+                "verified": [v.model_dump(mode="json") for v in verified],
+            },
+        )
+        kind = "official" if quality == "OFFICIAL" else "source"
+        await append_event(
+            conn,
+            run.task_id,
+            "task.step",
+            {"seq": seq, "text": f"Read {kind} page: {urlsplit(fetched.url_final).hostname}"},
+        )
+
+
+def _usage(totals: UsageTotals, run: _Run) -> Usage:
+    return Usage(
+        tool_actions=totals.tool_actions,
+        est_cost_cents=totals.est_cost_cents,
+        deadline_at=run.deadline_at,
+    )
+
+
+async def _url_denial(url: str, deps: Deps) -> str | None:
+    """The URL policy is part of the dispatch gate: a denied address never becomes
+    IN_FLIGHT. The fetch re-checks every hop, including this one, before connecting."""
+    try:
+        await deps.url_policy.resolve_and_check(url)
+    except PolicyDenied as exc:
+        return exc.code
+    return None
+
+
+async def _finish(conn: AsyncConnection, job: Job, run: _Run, intent: Intent, deps: Deps) -> None:
+    task = (
+        await conn.execute(
+            text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": run.task_id}
+        )
+    ).one()
+    await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fenced after the task lock
+    state = TaskState(task.state)
+    if state == TaskState.CANCEL_REQUESTED:
+        await mark_cancelled(conn, run.task_id, task.revision)
+        return
+    if state != TaskState.RUNNING:
+        return
+    await set_state(conn, run.task_id, state, task.revision, TaskState.VERIFYING)
+    await append_event(conn, run.task_id, "task.verifying", {})
+    # Nothing was read: blocked with the reason, never a partial whose every field says
+    # "Not published" about pages that were never seen.
+    blocked_code = None
+    if run.completed == 0:
+        blocked_code = run.stop_code or (run.denied[0] if run.denied else None)
+    receipt = build_receipt(intent, run.verified, blocked_code)
+    await write_receipt(conn, run.task_id, receipt)
+    target = _TERMINAL_FOR[receipt.status]
+    await set_state(conn, run.task_id, TaskState.VERIFYING, task.revision + 1, target)
+    # The stream carries the receipt so a client needs no second request to show it.
+    payload: dict[str, Any] = {"status": receipt.status, "receipt": receipt.model_dump(mode="json")}
+    if run.stop_code is not None:
+        payload["stop_code"] = run.stop_code
+    if blocked_code is not None:
+        payload.update(code=blocked_code, message=STOP_MESSAGES.get(blocked_code, BLOCKED_MESSAGE))
+    await append_event(conn, run.task_id, f"task.{receipt.status.lower()}", payload)
+
+
+async def write_receipt(conn: AsyncConnection, task_id: UUID, receipt: Receipt) -> None:
+    await conn.execute(
+        text(
+            "INSERT INTO receipts (task_id, status, confirmed, uncertain, missing, next_action) "
+            "VALUES (:t, :s, CAST(:c AS jsonb), CAST(:u AS jsonb), CAST(:m AS jsonb), "
+            "CAST(:n AS jsonb)) "
+            "ON CONFLICT (task_id) DO NOTHING"
+        ),
+        {
+            "t": task_id,
+            "s": receipt.status,
+            "c": json.dumps([c.model_dump(mode="json") for c in receipt.confirmed]),
+            "u": json.dumps([c.model_dump(mode="json") for c in receipt.uncertain]),
+            "m": json.dumps(receipt.missing),
+            "n": json.dumps(receipt.next_action) if receipt.next_action is not None else None,
+        },
+    )
+
+
+async def _propose(conn: AsyncConnection, task_id: UUID, seq: int, url: str) -> UUID:
+    action_id = await conn.scalar(
+        text(
+            "INSERT INTO tool_actions (task_id, seq, tool, request, state) "
+            "VALUES (:t, :s, 'safe_public_fetch', CAST(:r AS jsonb), 'PROPOSED') RETURNING id"
+        ),
+        {"t": task_id, "s": seq, "r": json.dumps({"url": url})},
+    )
+    assert isinstance(action_id, UUID)  # noqa: S101 - RETURNING id
+    return action_id
+
+
+async def _set_action(
+    conn: AsyncConnection, action_id: UUID, state: str, result: dict[str, Any] | None
+) -> None:
+    await conn.execute(
+        text("UPDATE tool_actions SET state = :s, result = CAST(:r AS jsonb) WHERE id = :a"),
+        {"s": state, "r": json.dumps(result) if result is not None else None, "a": action_id},
+    )
+
+
+async def _revoked(conn: AsyncConnection, task_id: UUID, cancel: asyncio.Event) -> bool:
+    if not cancel.is_set():
+        state = await conn.scalar(
+            text("SELECT state FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
+        )
+        if state == TaskState.CANCEL_REQUESTED:
+            cancel.set()
+    return cancel.is_set()
+
+
+async def _fetch_or_cancel(
+    url: str, deps: Deps, cancel: asyncio.Event, deadline_s: float
+) -> FetchResult | None:
+    """Run the fetch until it ends, the task deadline passes, or cancellation is
+    requested; after a request the fetch gets CANCEL_GRACE_S to finish, then is
+    force-closed."""
+    fetch = asyncio.ensure_future(
+        safe_public_fetch(url, deps.url_policy, cancel=cancel, transport=deps.transport)
+    )
+    waiter = asyncio.ensure_future(cancel.wait())
+    try:
+        await asyncio.wait(
+            {fetch, waiter}, timeout=max(deadline_s, 0), return_when=asyncio.FIRST_COMPLETED
+        )
+        if not fetch.done() and not waiter.done():  # the task deadline passed mid-fetch
+            fetch.cancel()
+            with suppress(asyncio.CancelledError):
+                await fetch
+            raise FetchError("FETCH_DEADLINE", f"after {deadline_s:.0f}s")
+        if not fetch.done():
+            await asyncio.wait({fetch}, timeout=CANCEL_GRACE_S)
+        if not fetch.done():
+            fetch.cancel()
+            with suppress(asyncio.CancelledError):
+                await fetch
+            return None
+        try:
+            result = fetch.result()
+        except FetchError as exc:
+            if exc.code == "FETCH_CANCELLED":
+                return None
+            raise
+        return None if cancel.is_set() else result
+    finally:
+        waiter.cancel()
+
+
+async def _watch(engine: AsyncEngine, job: Job, cancel: asyncio.Event) -> None:
+    """Every POLL_S: revocation check; every HEARTBEAT_S: lease + task.heartbeat."""
+    ticks_per_beat = max(1, int(HEARTBEAT_S / POLL_S))
+    tick = 0
+    while True:
+        await asyncio.sleep(POLL_S)
+        tick += 1
+        async with engine.begin() as conn:
+            await _revoked(conn, job.task_id, cancel)
+            if tick % ticks_per_beat == 0:
+                await heartbeat(conn, job.id, job.leased_by, lease_s=30)
+                await append_event(conn, job.task_id, "task.heartbeat", {})
