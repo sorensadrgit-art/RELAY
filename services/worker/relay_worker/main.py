@@ -6,6 +6,7 @@ import os
 import socket
 from pathlib import Path
 
+import httpx
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.db import make_engine
@@ -45,12 +46,26 @@ def build_deps(settings: Settings) -> Deps:
             "P0 worker supports only RELAY_MODEL_PROVIDER=mock and RELAY_SEARCH_PROVIDER=fixture"
         )
     fixtures = Path(settings.fixture_dir)
+    url_policy, transport = UrlPolicy(), None
+    if settings.fixture_web:
+        if settings.environment != "test":
+            raise RuntimeError("RELAY_FIXTURE_WEB replaces DNS and HTTP; fixture_web is test-only")
+        page = (fixtures / "web" / "summer_soccer" / "index.html").read_bytes()
+
+        async def fixture_dns(host: str) -> list[str]:
+            return ["93.184.216.34"]  # public, so the SSRF policy still runs for real
+
+        def serve(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, headers={"content-type": "text/html"}, content=page)
+
+        url_policy, transport = UrlPolicy(resolver=fixture_dns), httpx.MockTransport(serve)
     return Deps(
         settings=settings,
         model=MockModelProvider(fixtures / "model"),
         search=FixtureSearchProvider(fixtures / "search" / "find.json"),
         policy=PolicyController(settings),
-        url_policy=UrlPolicy(),
+        url_policy=url_policy,
+        transport=transport,
     )
 
 

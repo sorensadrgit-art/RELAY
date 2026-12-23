@@ -3,6 +3,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 
 from relay_api.auth import TokenVerifier
 from relay_api.db import make_engine
@@ -20,6 +21,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.verifier = TokenVerifier(settings)
     app.state.engine = make_engine(settings.api_database_url) if settings.api_database_url else None
     install_error_handlers(app)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.web_origins,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["x-request-id"],
+    )
 
     @app.middleware("http")
     async def request_id(
