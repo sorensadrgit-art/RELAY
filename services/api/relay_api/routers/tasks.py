@@ -8,11 +8,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from relay_api.auth import Principal, current_principal
 from relay_api.db import owner_transaction
 from relay_api.domain.events import event_stream, list_events
+from relay_api.domain.saved import read_receipt
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import cancel_task, create_task, list_tasks, read_task, receive_input
 from relay_api.errors import ApiError
 from relay_api.schemas import (
     CancellationRead,
+    ReceiptRead,
     TaskCreate,
     TaskEventList,
     TaskInput,
@@ -104,6 +106,16 @@ async def get_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.get("/{task_id}/receipt", response_model=ReceiptRead)
+async def get_receipt(
+    task_id: UUID,
+    principal: Annotated[Principal, Depends(current_principal)],
+    eng: Annotated[AsyncEngine, Depends(engine)],
+) -> ReceiptRead:
+    async with owner_transaction(eng, principal.owner_id) as conn:
+        return await read_receipt(conn, task_id)
 
 
 @router.post("/{task_id}/inputs", status_code=202, response_model=TaskRead)

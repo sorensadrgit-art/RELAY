@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from relay_api.auth import TokenVerifier
 from relay_api.db import make_engine
 from relay_api.errors import install_error_handlers
-from relay_api.routers import contexts, health, tasks, usage
+from relay_api.routers import contexts, health, saved, tasks, usage
 from relay_api.settings import Settings
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -44,4 +44,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(usage.router)
     app.include_router(contexts.router)
+    app.include_router(saved.router)
     return app

@@ -55,6 +55,30 @@ class TaskRead(BaseModel):
     updated_at: datetime
 
 
+class ReceiptRead(BaseModel):
+    """The stored receipt; claim shapes mirror relay_worker.verification.verifier."""
+
+    task_id: UUID
+    status: Literal["VERIFIED", "PARTIAL", "BLOCKED"]
+    confirmed: list[dict[str, Any]]
+    uncertain: list[dict[str, Any]]
+    missing: list[dict[str, str]]
+    next_action: dict[str, str] | None
+    created_at: datetime
+
+
+class SavedRead(BaseModel):
+    task_id: UUID
+    objective: str
+    status: Literal["VERIFIED", "PARTIAL", "BLOCKED"]
+    saved_at: datetime
+
+
+class SavedList(BaseModel):
+    items: list[SavedRead]
+    next_cursor: str | None = None
+
+
 class UsageLimits(BaseModel):
     active_tasks: int
     tool_actions: int
