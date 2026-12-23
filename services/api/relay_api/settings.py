@@ -10,7 +10,10 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RELAY_", extra="ignore")
 
     environment: Literal["dev", "test", "prod"] = "dev"
+    # Admin (migrations). The API never connects with this.
     database_url: str = "postgresql+asyncpg://relay:relay@127.0.0.1:5432/relay"
+    # relay_api role (RLS enforced). Unset => the API fails closed with 503.
+    api_database_url: str | None = None
     jwt_issuer: str = "https://dev.relay.invalid"
     jwt_audience: str = "relay"
     jwt_jwks_url: str | None = None

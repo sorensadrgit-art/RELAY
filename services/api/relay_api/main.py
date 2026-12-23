@@ -5,8 +5,9 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 
 from relay_api.auth import TokenVerifier
+from relay_api.db import make_engine
 from relay_api.errors import install_error_handlers
-from relay_api.routers import health
+from relay_api.routers import health, tasks
 from relay_api.settings import Settings
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -17,6 +18,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     app.state.settings = settings
     app.state.verifier = TokenVerifier(settings)
+    app.state.engine = make_engine(settings.api_database_url) if settings.api_database_url else None
     install_error_handlers(app)
 
     @app.middleware("http")
@@ -31,4 +33,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return response
 
     app.include_router(health.router)
+    app.include_router(tasks.router)
     return app
