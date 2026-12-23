@@ -234,7 +234,13 @@ def _next_action(
 
 def classify_source(url: str, intent: Intent) -> SourceQuality:
     host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    if host in _REGISTRY["hosts"] or any(host.endswith(s) for s in _REGISTRY["suffixes"]):
+    # <locality>.<state>.us is a government namespace; second-level .us is open registration.
+    state_us = re.search(r"\.[a-z]{2}\.us$", host) is not None
+    if (
+        host in _REGISTRY["hosts"]
+        or state_us
+        or any(host.endswith(s) for s in _REGISTRY["suffixes"])
+    ):
         return "OFFICIAL"
     origins = {(urlsplit(o).hostname or "").lower() for o in intent.allowed_origins}
     if host in origins:

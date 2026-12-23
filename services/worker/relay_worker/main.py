@@ -15,7 +15,7 @@ from relay_worker.orchestrator import Deps, run_job
 from relay_worker.policy import PolicyController, UrlPolicy
 from relay_worker.providers.model import MockModelProvider
 from relay_worker.providers.search import FixtureSearchProvider
-from relay_worker.queue import complete, fail, lease_job
+from relay_worker.queue import LeaseLost, complete, fail, lease_job
 
 IDLE_S = 0.5
 RETRY_S = 5
@@ -28,15 +28,22 @@ async def run_once(engine: AsyncEngine, deps: Deps, worker_id: str, lease_s: int
     if job is None:
         return False
     try:
-        await run_job(engine, job, deps, asyncio.Event())
-    except Exception as exc:  # noqa: BLE001 - the job system owns retries
+        try:
+            await run_job(engine, job, deps, asyncio.Event())
+        except Exception as exc:  # noqa: BLE001 - the job system owns retries
+            async with engine.begin() as conn:
+                await fail(
+                    conn,
+                    job.id,
+                    worker_id,
+                    f"{type(exc).__name__}: {exc}"[:200],
+                    retry_in_s=RETRY_S,
+                )
+            return True
         async with engine.begin() as conn:
-            await fail(
-                conn, job.id, worker_id, f"{type(exc).__name__}: {exc}"[:200], retry_in_s=RETRY_S
-            )
-        return True
-    async with engine.begin() as conn:
-        await complete(conn, job.id, worker_id)
+            await complete(conn, job.id, worker_id)
+    except LeaseLost:
+        pass  # another worker holds the job now and will finish or retry the task
     return True
 
 

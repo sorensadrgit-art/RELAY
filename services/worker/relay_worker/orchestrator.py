@@ -52,6 +52,11 @@ STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT"}
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
 )
+STOP_MESSAGES = {
+    "POLICY_DEADLINE": "RELAY ran out of time before it could read a page. Try a page address.",
+    "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
+    "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
+}
 ledger = UsageLedger()
 _TERMINAL_FOR = {
     "VERIFIED": TaskState.VERIFIED,
@@ -111,12 +116,12 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
     for seq, url in enumerate(candidates, start=1):
         if cancel.is_set():
             break
-        await _step(engine, run, intent, seq, url, deps, cancel)
+        await _step(engine, job, run, intent, seq, url, deps, cancel)
         if run.stop_code is not None:
             break
 
     async with engine.begin() as conn:
-        await _finish(conn, run, intent, deps)
+        await _finish(conn, job, run, intent, deps)
 
 
 async def _start(
@@ -149,7 +154,7 @@ async def _start(
     context_url = next(
         (r.payload.get("context_url") for r in rows if r.type == "task.received"), None
     )
-    running_at = next(r.at for r in rows if r.type == "task.running")
+    running_at = max(r.at for r in rows if r.type == "task.running")  # this run, not an earlier one
     run = _Run(
         task_id=task_id,
         objective=task.objective,
@@ -169,6 +174,7 @@ async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
 
 async def _step(
     engine: AsyncEngine,
+    job: Job,
     run: _Run,
     intent: Intent,
     seq: int,
@@ -176,9 +182,14 @@ async def _step(
     deps: Deps,
     cancel: asyncio.Event,
 ) -> None:
+    url_code = await _url_denial(url, deps)  # DNS outside the transaction: the lock stays short
     async with engine.begin() as conn:
-        if await _revoked(conn, run.task_id, cancel):  # revocation check before every action
+        # The task row stays locked until this commits, so a cancel queues behind the
+        # dispatch instead of landing between the check and the IN_FLIGHT write; the
+        # lease touch fails the transaction if another worker owns the job now.
+        if await _revoked(conn, run.task_id, cancel):
             return
+        await heartbeat(conn, job.id, job.leased_by, lease_s=30)
         existing = (
             await conn.execute(
                 text("SELECT id, state, result FROM tool_actions WHERE task_id = :t AND seq = :s"),
@@ -206,7 +217,7 @@ async def _step(
             _usage(await ledger.read(conn, run.task_id), run),
             deps.clock(),
         )
-        code = decision.code if not decision.allowed else await _url_denial(url, deps)
+        code = decision.code if not decision.allowed else url_code
         if code is not None:
             await _set_action(conn, action_id, "DENIED", {"code": code})
             if code in STOP_CODES:
@@ -228,8 +239,11 @@ async def _step(
         await ledger.record(conn, run.task_id, tool_actions=1)
 
     try:
-        fetched = await _fetch_or_cancel(url, deps, cancel)
+        remaining = (run.deadline_at - deps.clock()).total_seconds()
+        fetched = await _fetch_or_cancel(url, deps, cancel, remaining)
     except (PolicyDenied, FetchError) as exc:
+        if exc.code == "FETCH_DEADLINE":
+            run.stop_code = "POLICY_DEADLINE"
         async with engine.begin() as conn:
             await _set_action(conn, action_id, "FAILED", {"code": exc.code})
             run.denied.append(exc.code)
@@ -321,7 +335,8 @@ async def _url_denial(url: str, deps: Deps) -> str | None:
     return None
 
 
-async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) -> None:
+async def _finish(conn: AsyncConnection, job: Job, run: _Run, intent: Intent, deps: Deps) -> None:
+    await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # a stale worker writes no receipt
     task = (
         await conn.execute(
             text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": run.task_id}
@@ -335,10 +350,11 @@ async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) 
         return
     await set_state(conn, run.task_id, state, task.revision, TaskState.VERIFYING)
     await append_event(conn, run.task_id, "task.verifying", {})
-    # Nothing was read and a page was denied or failed: blocked, not an empty partial.
-    blocked_code = (
-        run.denied[0] if run.completed == 0 and run.denied and run.stop_code is None else None
-    )
+    # Nothing was read: blocked with the reason, never a partial whose every field says
+    # "Not published" about pages that were never seen.
+    blocked_code = None
+    if run.completed == 0:
+        blocked_code = run.stop_code or (run.denied[0] if run.denied else None)
     receipt = build_receipt(intent, run.verified, blocked_code)
     await write_receipt(conn, run.task_id, receipt)
     target = _TERMINAL_FOR[receipt.status]
@@ -348,7 +364,7 @@ async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) 
     if run.stop_code is not None:
         payload["stop_code"] = run.stop_code
     if blocked_code is not None:
-        payload.update(code=blocked_code, message=BLOCKED_MESSAGE)
+        payload.update(code=blocked_code, message=STOP_MESSAGES.get(blocked_code, BLOCKED_MESSAGE))
     await append_event(conn, run.task_id, f"task.{receipt.status.lower()}", payload)
 
 
@@ -394,21 +410,33 @@ async def _set_action(
 
 async def _revoked(conn: AsyncConnection, task_id: UUID, cancel: asyncio.Event) -> bool:
     if not cancel.is_set():
-        state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
+        state = await conn.scalar(
+            text("SELECT state FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
+        )
         if state == TaskState.CANCEL_REQUESTED:
             cancel.set()
     return cancel.is_set()
 
 
-async def _fetch_or_cancel(url: str, deps: Deps, cancel: asyncio.Event) -> FetchResult | None:
-    """Run the fetch until it ends or cancellation is requested; after a request the
-    fetch gets CANCEL_GRACE_S to finish on its own, then is force-closed."""
+async def _fetch_or_cancel(
+    url: str, deps: Deps, cancel: asyncio.Event, deadline_s: float
+) -> FetchResult | None:
+    """Run the fetch until it ends, the task deadline passes, or cancellation is
+    requested; after a request the fetch gets CANCEL_GRACE_S to finish, then is
+    force-closed."""
     fetch = asyncio.ensure_future(
         safe_public_fetch(url, deps.url_policy, cancel=cancel, transport=deps.transport)
     )
     waiter = asyncio.ensure_future(cancel.wait())
     try:
-        await asyncio.wait({fetch, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        await asyncio.wait(
+            {fetch, waiter}, timeout=max(deadline_s, 0), return_when=asyncio.FIRST_COMPLETED
+        )
+        if not fetch.done() and not waiter.done():  # the task deadline passed mid-fetch
+            fetch.cancel()
+            with suppress(asyncio.CancelledError):
+                await fetch
+            raise FetchError("FETCH_DEADLINE", f"after {deadline_s:.0f}s")
         if not fetch.done():
             await asyncio.wait({fetch}, timeout=CANCEL_GRACE_S)
         if not fetch.done():
