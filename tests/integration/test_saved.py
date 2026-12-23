@@ -188,3 +188,20 @@ async def test_unsave_then_unsave_again(
     r = await api_client.delete(f"/v1/saved/{task_id}", headers=_auth(token))
     assert r.status_code == 404 and r.json()["code"] == "NOT_FOUND"
     assert await _saved_rows(admin_engine) == []
+
+
+async def test_task_read_reports_saved_flag(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    owner = uuid.uuid4()
+    token = mint_token(owner)
+    task_id = await _seed_finished(admin_engine, owner)
+    r = await api_client.get(f"/v1/tasks/{task_id}", headers=_auth(token))
+    assert r.status_code == 200 and r.json()["saved"] is False
+    assert (await api_client.put(f"/v1/saved/{task_id}", headers=_auth(token))).status_code == 204
+    r = await api_client.get(f"/v1/tasks/{task_id}", headers=_auth(token))
+    assert r.json()["saved"] is True
+    items = (await api_client.get("/v1/tasks", headers=_auth(token))).json()["items"]
+    assert [t["saved"] for t in items if t["id"] == str(task_id)] == [True]
+    other = _auth(mint_token(uuid.uuid4()))
+    assert (await api_client.get("/v1/tasks", headers=other)).json()["items"] == []
