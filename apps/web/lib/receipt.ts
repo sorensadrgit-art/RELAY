@@ -71,3 +71,9 @@ export const STATE_LABELS: Record<TaskState, string> = {
   CANCELLED: "Cancelled",
   OUTCOME_UNKNOWN: "Outcome unknown",
 };
+
+/** `task.<state>` → the state; null for events that are not state changes (step, heartbeat…). */
+export function stateFromEvent(type: string): TaskState | null {
+  const s = type.replace(/^task\./, "").toUpperCase();
+  return s in STATE_LABELS ? (s as TaskState) : null;
+}
