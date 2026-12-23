@@ -44,7 +44,10 @@ async def patch_preferences(
 ) -> PreferencesRead:
     async with owner_transaction(eng, principal.owner_id) as conn:
         current = await _read(conn, principal)
-        merged = current.model_copy(update=body.model_dump(exclude_unset=True))
+        patch_values = {
+            k: v for k, v in body.model_dump(exclude_unset=True).items() if v is not None
+        }
+        merged = current.model_copy(update=patch_values)
         await conn.execute(
             text("UPDATE profiles SET preferences = CAST(:p AS jsonb) WHERE owner_id = :o"),
             {"p": json.dumps(merged.model_dump()), "o": principal.owner_id},

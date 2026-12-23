@@ -196,13 +196,14 @@ def _webp_info(data: bytes) -> ImageInfo:
 
 
 def _webp_strip(data: bytes) -> bytes:
-    body = b"WEBP"
+    chunks: list[bytes] = [b"WEBP"]
     for fourcc, payload in _webp_chunks(data):
         if fourcc in _WEBP_DROP:
             continue
         if fourcc == b"VP8X":
             payload = bytes([payload[0] & ~_VP8X_META_FLAGS]) + payload[1:]
-        body += fourcc + struct.pack("<I", len(payload)) + payload
+        chunks.append(fourcc + struct.pack("<I", len(payload)) + payload)
         if len(payload) % 2:
-            body += b"\x00"
+            chunks.append(b"\x00")
+    body = b"".join(chunks)
     return b"RIFF" + struct.pack("<I", len(body)) + body

@@ -4,6 +4,7 @@ in P0 (mock model, fixture search); browser automation stays disabled."""
 import asyncio
 import os
 import socket
+import time
 from pathlib import Path
 
 import httpx
@@ -20,14 +21,28 @@ from relay_worker.queue import LeaseLost, complete, fail, lease_job
 
 IDLE_S = 0.5
 RETRY_S = 5
+SWEEP_INTERVAL_S = 300  # retention sweep every 5 min, independent of queue idleness
 
 
-async def run_once(engine: AsyncEngine, deps: Deps, worker_id: str, lease_s: int = 30) -> bool:
+_last_sweep = 0.0
+
+
+async def run_once(
+    engine: AsyncEngine,
+    deps: Deps,
+    worker_id: str,
+    lease_s: int = 30,
+    sweep_interval_s: int = SWEEP_INTERVAL_S,
+) -> bool:
     """Lease and run one job. Returns False when the queue was empty."""
+    global _last_sweep  # noqa: PLW0603 - module-level sweep timer
+    now = time.monotonic()
+    if now - _last_sweep >= sweep_interval_s:
+        async with engine.begin() as conn:
+            await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
+        _last_sweep = now
     async with engine.begin() as conn:
         job = await lease_job(conn, worker_id, lease_s)
-        if job is None:  # idle tick: retention for owners who never come back (G-6)
-            await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
     if job is None:
         return False
     try:

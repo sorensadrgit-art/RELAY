@@ -41,6 +41,10 @@ async def store(
     await conn.execute(
         text("INSERT INTO profiles (owner_id) VALUES (:o) ON CONFLICT DO NOTHING"), {"o": owner_id}
     )
+    # Lock the owner's profile row to serialize the limit check and the insert.
+    await conn.execute(
+        text("SELECT 1 FROM profiles WHERE owner_id = :o FOR UPDATE"), {"o": owner_id}
+    )
     unattached = await conn.scalar(
         text("SELECT count(*) FROM context_artifacts WHERE owner_id = :o AND task_id IS NULL"),
         {"o": owner_id},

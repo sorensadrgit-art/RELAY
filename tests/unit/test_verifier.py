@@ -352,3 +352,26 @@ def test_find_receipt_keeps_the_source_page_label() -> None:
         INTENT.model_copy(update={"success_predicate": ["registration_link"]}), verified, None
     )
     assert receipt.next_action == {"label": "Open official page", "url": ev.url}
+
+
+def test_normalize_url_handles_malformed_url() -> None:
+    # urlsplit raises ValueError on things like http://[::1 — normalize must not crash.
+    result = normalize("http://[::1", "url")
+    assert isinstance(result, str)
+
+
+def test_malformed_destination_does_not_abort_verification() -> None:
+    # A draft with an unparseable URL must produce an unsupported claim,
+    # not a ValueError that crashes the whole verification pass.
+    link = "https://fixture.example/"
+    ev = evidence(link)
+    bad_url = "http://[::1"
+    claims = [
+        claim("destination_url", bad_url, ev),
+        claim("program_name", "Summer Camp", ev),
+    ]
+    verified = verify_claims(claims, {ev.id: ev}, {DOC_SHA: link}, now=NOW)
+    assert len(verified) == 2
+    # The bad URL claim is unsupported (value not in excerpt).
+    url_claim = next(v for v in verified if v.claim.field == "destination_url")
+    assert not url_claim.supported

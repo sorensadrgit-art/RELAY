@@ -131,11 +131,14 @@ def normalize(value: str, kind: Kind) -> str:
             return f"{float(m[0].replace(',', '')):.2f}"
         return text
     if kind == "url":
-        parts = urlsplit(value.strip())
-        path = parts.path.rstrip("/")
-        return f"{parts.scheme.lower()}://{(parts.netloc or '').lower()}{path}" + (
-            f"?{parts.query}" if parts.query else ""
-        )
+        try:
+            parts = urlsplit(value.strip())
+            path = parts.path.rstrip("/")
+            return f"{parts.scheme.lower()}://{(parts.netloc or '').lower()}{path}" + (
+                f"?{parts.query}" if parts.query else ""
+            )
+        except ValueError:
+            return value.strip().lower()
     if kind == "phone":
         digits = re.sub(r"\D", "", text)
         return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits

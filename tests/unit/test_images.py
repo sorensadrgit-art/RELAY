@@ -162,3 +162,37 @@ def test_crafted_headers_raise_image_error_only(data: bytes) -> None:
             fn(data)
         except ImageError as exc:
             assert exc.code == "CONTEXT_INVALID"
+
+
+def test_webp_strip_handles_many_small_chunks_linearly() -> None:
+    """A WebP with many small chunks must not be quadratic in time."""
+    import struct
+    import time
+
+    from relay_api.images import strip_metadata
+
+    # All payloads even-length (WebP spec: odd chunks need a pad byte).
+    flags = 0x00
+    vp8x_payload = bytes([flags, 0, 0, 0]) + b"\x09\x00\x00" + b"\x09\x00\x00"  # 10x10
+    vp8_payload = b"\x9d\x01\x2a" + struct.pack("<HH", 10, 10) + b"\x00" * 21  # 28 bytes
+    chunks_data = (
+        b"VP8X"
+        + struct.pack("<I", len(vp8x_payload))
+        + vp8x_payload
+        + b"VP8 "
+        + struct.pack("<I", len(vp8_payload))
+        + vp8_payload
+    )
+    for i in range(300):
+        tag = f"C{i:03d}".encode()[:4]
+        payload = b"xx"
+        chunks_data += tag + struct.pack("<I", len(payload)) + payload
+    body = b"WEBP" + chunks_data
+    data = b"RIFF" + struct.pack("<I", len(body)) + body
+
+    t0 = time.monotonic()
+    result = strip_metadata(data)
+    elapsed = time.monotonic() - t0
+    assert elapsed < 1.0, f"WebP strip took {elapsed:.2f}s for 300 small chunks"
+    assert b"VP8X" in result
+    assert b"VP8 " in result

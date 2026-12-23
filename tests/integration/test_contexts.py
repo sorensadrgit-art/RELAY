@@ -302,5 +302,7 @@ async def test_idle_worker_sweeps_expired_artifacts_of_absent_owners(
             ),
             {"o": owner},
         )
-    assert not await run_once(worker_engine, make_deps(), "w-sweep")  # nothing queued
+    assert not await run_once(
+        worker_engine, make_deps(), "w-sweep", sweep_interval_s=0
+    )  # nothing queued; sweep_interval_s=0 forces the retention sweep
     assert await _count(admin_engine) == 0
