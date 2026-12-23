@@ -1,0 +1,121 @@
+"""Durable job queue on the jobs table (ADR 0001). One row per task run; workers
+lease with FOR UPDATE SKIP LOCKED and must heartbeat; every write is fenced on
+leased_by so a worker whose lease was reclaimed cannot touch the job."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from relay_api.domain.events import append_event
+from relay_api.domain.states import TERMINAL_STATES, TaskState
+from relay_api.domain.tasks import set_state
+
+MAX_ATTEMPTS = 3
+
+
+class LeaseLost(Exception):
+    """The job is not leased by this worker any more (expired and reclaimed, or done)."""
+
+
+@dataclass(frozen=True)
+class Job:
+    id: UUID
+    task_id: UUID
+    attempt: int
+    lease_until: datetime
+    leased_by: str
+
+
+async def lease_job(conn: AsyncConnection, worker_id: str, lease_s: int = 30) -> Job | None:
+    row = (
+        await conn.execute(
+            text(
+                "UPDATE jobs SET state = 'leased', leased_by = :w, "
+                "lease_until = now() + make_interval(secs => :lease), attempt = attempt + 1 "
+                "WHERE id = ("
+                "  SELECT id FROM jobs WHERE state IN ('queued', 'leased') "
+                "  AND (state = 'queued' OR lease_until < now()) AND run_after <= now() "
+                "  ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) "
+                "RETURNING id, task_id, attempt, lease_until, leased_by"
+            ),
+            {"w": worker_id, "lease": lease_s},
+        )
+    ).first()
+    return None if row is None else Job(**row._mapping)
+
+
+async def heartbeat(conn: AsyncConnection, job_id: UUID, worker_id: str, lease_s: int) -> datetime:
+    row = (
+        await conn.execute(
+            text(
+                "UPDATE jobs SET lease_until = now() + make_interval(secs => :lease) "
+                "WHERE id = :j AND leased_by = :w AND state = 'leased' RETURNING lease_until"
+            ),
+            {"lease": lease_s, "j": job_id, "w": worker_id},
+        )
+    ).first()
+    if row is None:
+        raise LeaseLost(str(job_id))
+    until: datetime = row.lease_until
+    return until
+
+
+async def complete(conn: AsyncConnection, job_id: UUID, worker_id: str) -> None:
+    await _fenced_update(conn, job_id, worker_id, "state = 'done'", {})
+
+
+async def fail(
+    conn: AsyncConnection, job_id: UUID, worker_id: str, error: str, retry_in_s: int | None
+) -> None:
+    """Requeue after retry_in_s, or mark dead (and the task FAILED) once MAX_ATTEMPTS
+    is reached or retry_in_s is None."""
+    row = (
+        await conn.execute(
+            text("SELECT attempt, task_id FROM jobs WHERE id = :j AND leased_by = :w FOR UPDATE"),
+            {"j": job_id, "w": worker_id},
+        )
+    ).first()
+    if row is None:
+        raise LeaseLost(str(job_id))
+    if retry_in_s is None or row.attempt >= MAX_ATTEMPTS:
+        await _fenced_update(
+            conn, job_id, worker_id, "state = 'dead', last_error = :err", {"err": error}
+        )
+        await fail_task(conn, row.task_id, error)
+        return
+    await _fenced_update(
+        conn,
+        job_id,
+        worker_id,
+        "state = 'queued', last_error = :err, run_after = now() + make_interval(secs => :retry)",
+        {"err": error, "retry": retry_in_s},
+    )
+
+
+async def fail_task(conn: AsyncConnection, task_id: UUID, error: str) -> None:
+    row = (
+        await conn.execute(
+            text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
+        )
+    ).one()
+    current = TaskState(row.state)
+    if current in TERMINAL_STATES:
+        return
+    await set_state(conn, task_id, current, row.revision, TaskState.FAILED)
+    await append_event(conn, task_id, "task.failed", {"code": "JOB_DEAD", "message": error})
+
+
+async def _fenced_update(
+    conn: AsyncConnection, job_id: UUID, worker_id: str, assignments: str, params: dict[str, object]
+) -> None:
+    result = await conn.execute(
+        text(
+            f"UPDATE jobs SET {assignments} WHERE id = :j AND leased_by = :w AND state = 'leased'"
+        ),  # noqa: S608
+        {**params, "j": job_id, "w": worker_id},
+    )
+    if result.rowcount != 1:
+        raise LeaseLost(str(job_id))
