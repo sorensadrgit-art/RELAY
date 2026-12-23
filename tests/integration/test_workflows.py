@@ -56,7 +56,7 @@ async def test_navigate_points_at_the_public_destination(
     admin_engine: AsyncEngine, worker_engine: AsyncEngine
 ) -> None:
     task_id = await seed_queued(
-        admin_engine, objective="Where do I register my kid for spring soccer?"
+        admin_engine, objective="Where do I register my kid for spring tennis?"
     )
     deps = make_deps(handler=_serve({"fixture.example": "navigate_rec"}))
     assert await run_once(worker_engine, deps, "w-nav")
