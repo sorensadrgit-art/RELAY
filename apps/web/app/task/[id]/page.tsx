@@ -5,6 +5,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { Receipt } from "@/components/receipt/Receipt";
 import { AnswerForm } from "@/components/task/AnswerForm";
 import { EventList } from "@/components/task/EventList";
+import { TaskActions } from "@/components/task/TaskActions";
 import { Alert } from "@/components/ui/Alert";
 import {
   answerTask,
@@ -80,6 +81,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}
       {receipt && <Receipt receipt={receipt} />}
+      {receipt && task && <TaskActions taskId={id} saved={task.saved} />}
       <EventList events={events} />
     </div>
   );

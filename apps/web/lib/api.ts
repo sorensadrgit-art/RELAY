@@ -6,6 +6,7 @@ import { getToken } from "./auth";
 export type TaskRead = components["schemas"]["TaskRead"];
 export type TaskEventRead = components["schemas"]["TaskEventRead"];
 export type TaskList = components["schemas"]["TaskList"];
+export type SavedList = components["schemas"]["SavedList"];
 
 export const API_URL = process.env.NEXT_PUBLIC_RELAY_API_URL ?? "http://localhost:8000";
 
@@ -71,4 +72,33 @@ export async function listTasks(opts: { state?: TaskRead["state"]; cursor?: stri
   const { data, error, response } = await client.GET("/v1/tasks", { params: { query: opts } });
   if (!data) throw new Error(message(error, response.status));
   return data;
+}
+
+export async function deleteTask(id: string): Promise<void> {
+  const { error, response } = await client.DELETE("/v1/tasks/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function listSaved(cursor?: string): Promise<SavedList> {
+  const { data, error, response } = await client.GET("/v1/saved", {
+    params: { query: cursor ? { cursor } : {} },
+  });
+  if (!data) throw new Error(message(error, response.status));
+  return data;
+}
+
+export async function saveTask(id: string): Promise<void> {
+  const { error, response } = await client.PUT("/v1/saved/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function unsaveTask(id: string): Promise<void> {
+  const { error, response } = await client.DELETE("/v1/saved/{task_id}", {
+    params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
 }
