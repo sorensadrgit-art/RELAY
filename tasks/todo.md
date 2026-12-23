@@ -86,7 +86,7 @@ See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked,
 Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-relay-p0-plan-1-foundation-and-first-slice.md. Checked items have tests that ran and passed in this branch; CI links in docs/evidence/plan1/REPORT.md at the end.
 
 - [x] Task 1: uv workspace, FastAPI app factory + request id, real CI with explicit `tests-ok` aggregation (unit: 3 tests; integration: 1 DB connectivity test, CI only)
-- [ ] Task 2: contracts and task state machine
+- [x] Task 2: contracts (TaskCreate/TaskRead/TaskEventRead/ErrorResponse), 12-state machine with exact TRANSITIONS, OpenAPI export checked in with drift test (unit: 17 tests)
 - [ ] Task 3: database schema, roles and RLS
 - [ ] Task 4: JWT principal dependency
 - [ ] Task 5: idempotent task creation and active-task limit
