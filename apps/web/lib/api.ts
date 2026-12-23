@@ -17,10 +17,10 @@ client.use({
   },
 });
 
-function message(error: unknown, status: number): string {
-  const e = error as { error?: { message?: string }; detail?: unknown } | undefined;
+export function message(error: unknown, status: number): string {
+  const e = error as { message?: string } | undefined;
   if (status === 401) return "Sign-in token missing or expired.";
-  return e?.error?.message ?? `Request failed (${status})`;
+  return e?.message ?? `Request failed (${status})`;
 }
 
 export async function createTask(objective: string, contextUrl?: string): Promise<TaskRead> {

@@ -7,19 +7,24 @@ from uuid import UUID
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
 
 from relay_api.domain.states import TaskState
-from relay_api.sensitive import reject_sensitive
+from relay_api.sensitive import SensitiveContent, reject_sensitive
 
 # Free text the user typed: never a password, card or ID number, never a key.
 Clean = Annotated[str, AfterValidator(reject_sensitive)]
+
+
+def _clean_url(u: HttpUrl) -> HttpUrl:
+    if u.username or u.password:
+        raise SensitiveContent(["secret"])
+    reject_sensitive(str(u))
+    return u
 
 
 class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     objective: Clean = Field(min_length=1, max_length=2000)
-    context_url: (
-        Annotated[HttpUrl, AfterValidator(lambda u: reject_sensitive(str(u)) and u)] | None
-    ) = None
+    context_url: Annotated[HttpUrl, AfterValidator(_clean_url)] | None = None
     context_artifact_ids: list[UUID] = Field(default_factory=list, max_length=5)
 
 

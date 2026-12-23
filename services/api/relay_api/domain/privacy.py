@@ -112,6 +112,13 @@ async def export(conn: AsyncConnection, owner_id: UUID) -> ExportRead:
 
 
 async def delete_everything(conn: AsyncConnection, owner_id: UUID) -> DeletionRead:
+    # Same mutex as create_task: an in-flight creation commits before we count live tasks.
+    await conn.execute(
+        text("INSERT INTO profiles (owner_id) VALUES (:o) ON CONFLICT DO NOTHING"), {"o": owner_id}
+    )
+    await conn.execute(
+        text("SELECT owner_id FROM profiles WHERE owner_id = :o FOR UPDATE"), {"o": owner_id}
+    )
     live = await conn.scalar(
         text("SELECT count(*) FROM tasks WHERE state = ANY(:live)"),
         {"live": [s.value for s in LIVE_STATES]},

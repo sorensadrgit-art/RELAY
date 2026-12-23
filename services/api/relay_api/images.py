@@ -50,6 +50,20 @@ class ImageInfo:
 
 
 def sniff(data: bytes) -> ImageInfo:
+    try:
+        return _sniff(data)
+    except (struct.error, IndexError) as exc:  # truncated or lying length fields
+        raise ImageError("CONTEXT_INVALID") from exc
+
+
+def strip_metadata(data: bytes) -> bytes:
+    try:
+        return _strip(data)
+    except (struct.error, IndexError) as exc:
+        raise ImageError("CONTEXT_INVALID") from exc
+
+
+def _sniff(data: bytes) -> ImageInfo:
     if data.startswith(_PNG_SIG):
         return _png_info(data)
     if data.startswith(b"\xff\xd8"):
@@ -59,8 +73,8 @@ def sniff(data: bytes) -> ImageInfo:
     raise ImageError("UNSUPPORTED_CONTEXT_TYPE")
 
 
-def strip_metadata(data: bytes) -> bytes:
-    info = sniff(data)
+def _strip(data: bytes) -> bytes:
+    info = _sniff(data)
     if info.media_type == "image/png":
         return _PNG_SIG + b"".join(raw for kind, raw in _png_chunks(data) if kind in _PNG_KEEP)
     if info.media_type == "image/jpeg":

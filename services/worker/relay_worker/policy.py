@@ -92,7 +92,10 @@ class UrlPolicy:
         self._resolve = resolver
 
     async def resolve_and_check(self, url: str) -> ResolvedTarget:
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+        except ValueError as exc:  # e.g. an unclosed IPv6 bracket
+            raise PolicyDenied("POLICY_HOST") from exc
         if parts.scheme not in _DEFAULT_PORTS:
             raise PolicyDenied("POLICY_SCHEME", parts.scheme)
         if "@" in parts.netloc or not parts.hostname:

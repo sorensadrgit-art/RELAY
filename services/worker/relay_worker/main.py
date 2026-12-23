@@ -7,6 +7,7 @@ import socket
 from pathlib import Path
 
 import httpx
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.db import make_engine
@@ -25,6 +26,8 @@ async def run_once(engine: AsyncEngine, deps: Deps, worker_id: str, lease_s: int
     """Lease and run one job. Returns False when the queue was empty."""
     async with engine.begin() as conn:
         job = await lease_job(conn, worker_id, lease_s)
+        if job is None:  # idle tick: retention for owners who never come back (G-6)
+            await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
     if job is None:
         return False
     try:
