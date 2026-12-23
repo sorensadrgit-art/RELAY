@@ -1,0 +1,17 @@
+{
+  "match": ["register", "sign up", "where do i"],
+  "intent": {
+    "task_type": "NAVIGATE",
+    "success_predicate": ["destination_url"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  },
+  "claims": [
+    {
+      "field": "destination_url",
+      "value": "https://fixture.example/register",
+      "excerpt": "https://fixture.example/register"
+    }
+  ]
+}

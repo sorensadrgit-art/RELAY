@@ -17,10 +17,10 @@ client.use({
   },
 });
 
-function message(error: unknown, status: number): string {
-  const e = error as { error?: { message?: string }; detail?: unknown } | undefined;
+export function message(error: unknown, status: number): string {
+  const e = error as { message?: string } | undefined;
   if (status === 401) return "Sign-in token missing or expired.";
-  return e?.error?.message ?? `Request failed (${status})`;
+  return e?.message ?? `Request failed (${status})`;
 }
 
 export async function createTask(objective: string, contextUrl?: string): Promise<TaskRead> {
@@ -54,6 +54,14 @@ export async function listEvents(id: string, after: number): Promise<TaskEventRe
 export async function cancelTask(id: string): Promise<void> {
   const { error, response } = await client.POST("/v1/tasks/{task_id}/cancellations", {
     params: { path: { task_id: id } },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
+
+export async function answerTask(id: string, answer: string): Promise<void> {
+  const { error, response } = await client.POST("/v1/tasks/{task_id}/inputs", {
+    params: { path: { task_id: id } },
+    body: { answer },
   });
   if (error) throw new Error(message(error, response.status));
 }

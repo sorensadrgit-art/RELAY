@@ -7,5 +7,25 @@
     "urls": [
       "https://fixture.example/"
     ]
+  },
+  {
+    "match": [
+      "register",
+      "sign up",
+      "where do i",
+      "[private]"
+    ],
+    "urls": [
+      "https://fixture.example/programs"
+    ]
+  },
+  {
+    "match": [
+      "compare"
+    ],
+    "urls": [
+      "https://camp-a.example/",
+      "https://camp-b.example/"
+    ]
   }
 ]

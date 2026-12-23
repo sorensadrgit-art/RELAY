@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
 from relay_api.schemas import ErrorResponse
+from relay_api.sensitive import SensitiveContent
 
 
 class ApiError(Exception):
@@ -52,6 +53,23 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        kinds = sorted(
+            {
+                k
+                for e in exc.errors()
+                if isinstance(err := e.get("ctx", {}).get("error"), SensitiveContent)
+                for k in err.kinds
+            }
+        )
+        if kinds:  # the value stays out of the response and the logs
+            return _render(
+                request,
+                422,
+                "SENSITIVE_CONTENT",
+                "Remove passwords, keys, card or ID numbers from the request",
+                {"kinds": kinds},
+                {},
+            )
         errors = [
             {"loc": list(e.get("loc", ())), "type": e.get("type"), "msg": e.get("msg")}
             for e in exc.errors()

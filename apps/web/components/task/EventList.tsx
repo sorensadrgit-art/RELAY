@@ -16,8 +16,9 @@ const LABELS: Record<string, string> = {
 };
 
 export function eventText(e: TaskEventRead): string {
-  const text = (e.payload as { text?: unknown }).text;
+  const { text, question } = e.payload as { text?: unknown; question?: unknown };
   if (typeof text === "string") return text;
+  if (e.type === "task.needs_input" && typeof question === "string") return question;
   return LABELS[e.type] ?? e.type;
 }
 

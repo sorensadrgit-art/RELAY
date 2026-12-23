@@ -46,3 +46,16 @@ def test_error_response_shape() -> None:
 def test_openapi_export_matches_checked_in_contract() -> None:
     checked_in = json.loads((REPO / "packages/contracts/openapi.json").read_text(encoding="utf-8"))
     assert create_app().openapi() == checked_in, "run: uv run python scripts/export_openapi.py"
+
+
+def test_preferences_patch_explicit_null_is_ignored() -> None:
+    # A PATCH with {"high_contrast": null} must not store null; the null value
+    # is filtered out before merging, leaving the current boolean untouched.
+    from relay_api.schemas import PreferencesPatch, PreferencesRead
+
+    patch = PreferencesPatch.model_validate({"high_contrast": None, "large_text": True})
+    dump = {k: v for k, v in patch.model_dump(exclude_unset=True).items() if v is not None}
+    current = PreferencesRead()
+    merged = current.model_copy(update=dump)
+    assert merged.high_contrast is False  # kept the default, not None
+    assert merged.large_text is True

@@ -10,6 +10,7 @@ from relay_worker.verification.verifier import (
     VerifiedClaim,
     build_receipt,
     classify_source,
+    kind_for,
     normalize,
     verify_claims,
 )
@@ -264,3 +265,113 @@ def test_excerpt_limited_to_500_chars() -> None:
 
 def test_classify_source_dot_us_is_not_official() -> None:
     assert classify_source("https://summersoccer.us/camp", INTENT) != "OFFICIAL"
+
+
+# url and phone kinds (Plan 2 Task 11)
+
+
+def test_kind_for_url_and_phone_fields() -> None:
+    assert kind_for("destination_url") == "url"
+    assert kind_for("registration_link") == "url"
+    assert kind_for("contact_phone") == "phone"
+    assert kind_for("fee") == "money"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("HTTPS://Example.ORG/a/#x", "https://example.org/a"),
+        ("https://example.org/a", "https://example.org/a"),
+        ("https://example.org/", "https://example.org"),
+        ("https://example.org/A/B?x=1", "https://example.org/A/B?x=1"),
+    ],
+)
+def test_normalize_url(value: str, expected: str) -> None:
+    assert normalize(value, "url") == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("(215) 555-0100", "2155550100"),
+        ("1-215-555-0100", "2155550100"),
+        ("215.555.0100", "2155550100"),
+    ],
+)
+def test_normalize_phone(value: str, expected: str) -> None:
+    assert normalize(value, "phone") == expected
+
+
+def test_phone_claim_matches_formatting_variants() -> None:
+    doc = "Call 215.555.0100 on weekdays."
+    ev = evidence("Call 215.555.0100 on weekdays.")
+    [v] = verify([claim("contact_phone", "(215) 555-0100", ev)], ev, docs={DOC_SHA: doc})
+    assert v.supported
+
+
+def test_url_claim_supported_when_excerpt_is_the_link() -> None:
+    link = "https://fixture.example/register"
+    ev = evidence(link)
+    doc = "Register here\n" + link + "\nhttp://10.0.0.5/admin"
+    [v] = verify(
+        [claim("destination_url", "HTTPS://fixture.example/register/", ev)], ev, docs={DOC_SHA: doc}
+    )
+    assert v.supported
+    [v] = verify([claim("destination_url", "https://other.example/", ev)], ev, docs={DOC_SHA: doc})
+    assert not v.supported and v.reason == "value not in excerpt"
+
+
+def test_denied_destination_is_unsupported_with_its_reason() -> None:
+    link = "http://10.0.0.5/admin"
+    ev = evidence(link)
+    [v] = verify_claims(
+        [claim("destination_url", link, ev)],
+        {ev.id: ev},
+        {DOC_SHA: link},
+        now=NOW,
+        denied_urls=frozenset({normalize(link, "url")}),
+    )
+    assert not v.supported and v.reason == "destination not public"
+
+
+def test_navigate_receipt_points_at_the_destination() -> None:
+    intent = Intent(task_type="NAVIGATE", success_predicate=["destination_url"], allowed_origins=[])
+    link = "https://fixture.example/register"
+    ev = evidence(link, url="https://fixture.example/")
+    verified = verify([claim("destination_url", link, ev)], ev, docs={DOC_SHA: link})
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "VERIFIED"
+    assert receipt.next_action == {"label": "Open destination", "url": link}
+
+
+def test_find_receipt_keeps_the_source_page_label() -> None:
+    link = "https://fixture.example/register"
+    ev = evidence(link)
+    verified = verify([claim("registration_link", link, ev)], ev, docs={DOC_SHA: link})
+    receipt = build_receipt(
+        INTENT.model_copy(update={"success_predicate": ["registration_link"]}), verified, None
+    )
+    assert receipt.next_action == {"label": "Open official page", "url": ev.url}
+
+
+def test_normalize_url_handles_malformed_url() -> None:
+    # urlsplit raises ValueError on things like http://[::1 — normalize must not crash.
+    result = normalize("http://[::1", "url")
+    assert isinstance(result, str)
+
+
+def test_malformed_destination_does_not_abort_verification() -> None:
+    # A draft with an unparseable URL must produce an unsupported claim,
+    # not a ValueError that crashes the whole verification pass.
+    link = "https://fixture.example/"
+    ev = evidence(link)
+    bad_url = "http://[::1"
+    claims = [
+        claim("destination_url", bad_url, ev),
+        claim("program_name", "Summer Camp", ev),
+    ]
+    verified = verify_claims(claims, {ev.id: ev}, {DOC_SHA: link}, now=NOW)
+    assert len(verified) == 2
+    # The bad URL claim is unsupported (value not in excerpt).
+    url_claim = next(v for v in verified if v.claim.field == "destination_url")
+    assert not url_claim.supported

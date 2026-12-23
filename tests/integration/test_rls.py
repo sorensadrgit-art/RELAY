@@ -139,3 +139,59 @@ async def test_event_seq_pk_rejects_duplicate(
                 ),
                 {"t": task_id},
             )
+
+
+async def _seed_artifact_and_saved(admin_engine: AsyncEngine, owner: uuid.UUID) -> uuid.UUID:
+    task_id = await _seed_task(admin_engine, owner)
+    async with admin_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO context_artifacts (owner_id, media_type, byte_size, width, height, "
+                "bytes) VALUES (:o, 'image/png', 1, 1, 1, '\\x00'::bytea)"
+            ),
+            {"o": owner},
+        )
+        await conn.execute(
+            text("INSERT INTO saved_receipts (owner_id, task_id) VALUES (:o, :t)"),
+            {"o": owner, "t": task_id},
+        )
+    return task_id
+
+
+async def test_api_wrong_owner_sees_zero_artifacts_and_saved(
+    admin_engine: AsyncEngine, api_engine: AsyncEngine
+) -> None:
+    await _seed_artifact_and_saved(admin_engine, OWNER_A)
+    counts = (
+        "SELECT (SELECT count(*) FROM context_artifacts) + (SELECT count(*) FROM saved_receipts)"
+    )
+    async with owner_transaction(api_engine, OWNER_B) as conn:
+        assert (await conn.execute(text(counts))).scalar_one() == 0
+    async with owner_transaction(api_engine, OWNER_A) as conn:
+        assert (await conn.execute(text(counts))).scalar_one() == 2
+
+
+async def test_api_can_delete_own_task_and_cascade_removes_saved(
+    admin_engine: AsyncEngine, api_engine: AsyncEngine
+) -> None:
+    task_id = await _seed_artifact_and_saved(admin_engine, OWNER_A)
+    async with owner_transaction(api_engine, OWNER_B) as conn:  # not theirs: zero rows touched
+        result = await conn.execute(text("DELETE FROM tasks WHERE id = :t"), {"t": task_id})
+        assert result.rowcount == 0
+    async with owner_transaction(api_engine, OWNER_A) as conn:
+        result = await conn.execute(text("DELETE FROM tasks WHERE id = :t"), {"t": task_id})
+        assert result.rowcount == 1
+    async with admin_engine.connect() as conn:
+        saved = await conn.scalar(text("SELECT count(*) FROM saved_receipts"))
+        assert saved == 0
+
+
+async def test_worker_can_delete_artifacts_but_not_read_saved(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    await _seed_artifact_and_saved(admin_engine, OWNER_A)
+    async with worker_engine.begin() as conn:
+        result = await conn.execute(text("DELETE FROM context_artifacts"))
+        assert result.rowcount == 1
+        with pytest.raises(ProgrammingError):
+            await conn.execute(text("SELECT count(*) FROM saved_receipts"))

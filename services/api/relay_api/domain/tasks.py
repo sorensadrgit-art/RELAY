@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from relay_api.auth import Principal
+from relay_api.domain.contexts import attach, purge_for_task
 from relay_api.domain.events import append_event
 from relay_api.domain.idempotency import (
     Existing,
@@ -17,7 +18,13 @@ from relay_api.domain.idempotency import (
     payload_sha256,
     record_idempotency,
 )
-from relay_api.domain.states import CANCELLABLE_STATES, LIVE_STATES, TaskState, transition
+from relay_api.domain.states import (
+    CANCELLABLE_STATES,
+    LIVE_STATES,
+    TERMINAL_STATES,
+    TaskState,
+    transition,
+)
 from relay_api.errors import ApiError
 from relay_api.schemas import CancellationRead, TaskCreate, TaskInput, TaskList, TaskRead
 
@@ -118,6 +125,7 @@ async def create_task(
         {"o": owner, "s": TaskState.RECEIVED, "obj": body.objective, "budget": "{}"},
     )
     task_id = cast(UUID, inserted.scalar_one())
+    await attach(conn, task_id, body.context_artifact_ids)  # 422 rolls the task back
     # Context travels in the outbox payload; the worker reads it from there.
     await append_event(conn, task_id, "task.received", body.model_dump(mode="json"))
     await conn.execute(
@@ -198,6 +206,18 @@ async def cancel_task(conn: AsyncConnection, task_id: UUID) -> CancellationRead:
     return CancellationRead(state=state, acknowledged_at=cast(datetime, acknowledged_at))
 
 
+async def delete_task(conn: AsyncConnection, task_id: UUID) -> None:
+    """Remove a finished task; every child row goes with it by FK cascade."""
+    row = (
+        await conn.execute(text("SELECT state FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id})
+    ).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Task not found")
+    if TaskState(row.state) in LIVE_STATES:
+        raise ApiError(409, "TASK_ACTIVE", "Stop the task before deleting it")
+    await conn.execute(text("DELETE FROM tasks WHERE id = :t"), {"t": task_id})
+
+
 async def mark_cancelled(conn: AsyncConnection, task_id: UUID, revision: int) -> None:
     """CANCEL_REQUESTED -> CANCELLED with its terminal event. Shared by the API (idle
     tasks) and the worker (tasks it was running)."""
@@ -227,6 +247,8 @@ async def set_state(
     )
     if result.rowcount != 1:
         raise StaleTask(task_id, current, revision)
+    if target in TERMINAL_STATES:  # screenshots live exactly as long as their task
+        await purge_for_task(conn, task_id)
 
 
 class StaleTask(Exception):

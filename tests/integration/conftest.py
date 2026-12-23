@@ -12,6 +12,7 @@ import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+import httpx
 import pytest
 import pytest_asyncio
 from sqlalchemy import text
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from relay_api.migrate import upgrade_to_head
+from tests.conftest import DevKeys
 
 DATABASE_URL = os.environ.get("RELAY_DATABASE_URL")
 _HERE = Path(__file__).parent
@@ -27,6 +29,8 @@ API_PASSWORD = "relay_api_test"
 WORKER_PASSWORD = "relay_worker_test"
 
 APP_TABLES = (
+    "saved_receipts",
+    "context_artifacts",
     "usage_ledger",
     "receipts",
     "evidence",
@@ -118,3 +122,28 @@ async def api_engine(api_url: str, admin_engine: AsyncEngine) -> AsyncIterator[A
 async def worker_engine(worker_url: str, admin_engine: AsyncEngine) -> AsyncIterator[AsyncEngine]:
     async for e in _engine(worker_url):
         yield e
+
+
+@pytest_asyncio.fixture
+async def api_client(
+    api_url: str, admin_engine: AsyncEngine, dev_keys: DevKeys
+) -> AsyncIterator[httpx.AsyncClient]:
+    """The API as the relay_api role, in-process, for route tests."""
+    from relay_api.main import create_app
+    from relay_api.settings import Settings
+    from tests.conftest import AUDIENCE, ISSUER
+
+    app = create_app(
+        Settings(
+            environment="test",
+            jwt_issuer=ISSUER,
+            jwt_audience=AUDIENCE,
+            jwt_dev_public_key_pem=dev_keys.public_pem,
+            api_database_url=api_url,
+        )
+    )
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        yield c
+    await app.state.engine.dispose()
