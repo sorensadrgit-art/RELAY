@@ -32,3 +32,11 @@ describe("EventList", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe("eventText", () => {
+  it("shows the clarification question for task.needs_input", async () => {
+    const { eventText } = await import("./EventList");
+    const e = { seq: 3, type: "task.needs_input", at: "2026-12-23T10:00:02Z", payload: { question: "Which city?" } };
+    expect(eventText(e)).toBe("Which city?");
+  });
+});

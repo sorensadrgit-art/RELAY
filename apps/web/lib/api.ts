@@ -57,3 +57,11 @@ export async function cancelTask(id: string): Promise<void> {
   });
   if (error) throw new Error(message(error, response.status));
 }
+
+export async function answerTask(id: string, answer: string): Promise<void> {
+  const { error, response } = await client.POST("/v1/tasks/{task_id}/inputs", {
+    params: { path: { task_id: id } },
+    body: { answer },
+  });
+  if (error) throw new Error(message(error, response.status));
+}
