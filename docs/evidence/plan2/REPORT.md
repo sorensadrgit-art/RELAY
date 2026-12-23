@@ -4,6 +4,8 @@ Branch `plan-2/workflows-and-context` (on top of `plan-1/foundation-first-slice`
 Green CI run (after the review fix pass): https://github.com/sorensadrgit-art/RELAY/actions/runs/51434591736
 Pre-review green run: https://github.com/sorensadrgit-art/RELAY/actions/runs/51431837544
 
+Note: PR #4 was squash-merged into `main` while Plan 2 ran, so this branch was rebased onto `main` afterwards (`git rebase --onto main f02aeed`, no conflicts; main also carried three later Plan 1 fixes: NO_CANDIDATES stop, deadline-bounded URL check, heartbeat fence after the task lock). Commit hashes cited in this report and in `ledger.md` are from the pre-rebase history; the CI run ids are unchanged and ran on identical trees. Post-rebase green run: https://github.com/sorensadrgit-art/RELAY/actions/runs/__RUN_REBASED__
+
 ## 1. Test suite (CI, Ubuntu, Python 3.13, Node 26, Postgres 17)
 
 | job | what | result |
