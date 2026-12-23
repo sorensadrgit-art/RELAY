@@ -1,15 +1,17 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.auth import Principal, current_principal
 from relay_api.db import owner_transaction
+from relay_api.domain.events import event_stream, list_events
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import create_task, list_tasks, read_task
 from relay_api.errors import ApiError
-from relay_api.schemas import TaskCreate, TaskList, TaskRead
+from relay_api.schemas import TaskCreate, TaskEventList, TaskList, TaskRead
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 
@@ -63,3 +65,35 @@ async def get_tasks(
 ) -> TaskList:
     async with owner_transaction(eng, principal.owner_id) as conn:
         return await list_tasks(conn, principal.owner_id, state, cursor, limit)
+
+
+@router.get(
+    "/{task_id}/events",
+    response_model=TaskEventList,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def get_events(
+    task_id: UUID,
+    request: Request,
+    principal: Annotated[Principal, Depends(current_principal)],
+    eng: Annotated[AsyncEngine, Depends(engine)],
+    after: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    last_event_id: Annotated[int | None, Header(ge=0)] = None,
+) -> Response:
+    """JSON page by default; with Accept: text/event-stream an SSE stream that resumes
+    from Last-Event-ID (or ?after) and closes after a terminal-state event."""
+    wants_sse = "text/event-stream" in request.headers.get("accept", "")
+    async with owner_transaction(eng, principal.owner_id) as conn:
+        if await read_task(conn, task_id) is None:
+            raise ApiError(404, "NOT_FOUND", "Task not found")
+        if not wants_sse:
+            items = await list_events(conn, task_id, after, limit)
+            page = TaskEventList(items=items, next_after=items[-1].seq if items else after)
+            return JSONResponse(page.model_dump(mode="json"))
+    start = max(after, last_event_id or 0)
+    return StreamingResponse(
+        event_stream(eng, principal.owner_id, task_id, start),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )

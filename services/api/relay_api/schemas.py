@@ -38,6 +38,11 @@ class TaskEventRead(BaseModel):
     payload: dict[str, Any]
 
 
+class TaskEventList(BaseModel):
+    items: list[TaskEventRead]
+    next_after: int
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
