@@ -1,8 +1,140 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.13"
+  UV_FROZEN: "1"
+
 jobs:
-  tests-ok:
+  lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - run: echo "RELAY placeholder CI - replace with real tests"
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - run: uv run mypy
+
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - name: Audit locked Python dependencies (runtime and dev)
+        run: |
+          uv export --all-groups --no-emit-project --no-hashes --format requirements-txt -o requirements-audit.txt
+          uvx pip-audit --strict --no-deps --progress-spinner off -r requirements-audit.txt
+
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - run: uv run pytest tests/unit -q
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: relay_admin
+          POSTGRES_PASSWORD: relay_admin_ci
+          POSTGRES_DB: relay_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U relay_admin -d relay_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:relay_admin_ci@localhost:5432/relay_test
+      RELAY_ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: Integration tests (must not skip in CI)
+        run: uv run pytest tests/integration -q -rs --strict-markers -p no:cacheprovider 2>&1 | tee integration.log; test "${PIPESTATUS[0]}" -eq 0
+      - name: Fail if any integration test was skipped
+        run: '! grep -E "^SKIPPED|[0-9]+ skipped" integration.log'
+
+  web:
+    # Staged: runs only once the web app exists (Task 16). tests-ok tolerates
+    # "skipped" here only while apps/web/package.json is absent.
+    if: ${{ hashFiles('apps/web/package.json') != '' }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm run lint --if-present
+      - run: npm run typecheck --if-present
+      - run: npm test
+
+  tests-ok:
+    # Required status check for branch protection on main. Explicit
+    # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
+    needs: [lint, typecheck, audit, unit, integration, web]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require every needed job to succeed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          WEB_PRESENT: ${{ hashFiles('apps/web/package.json') != '' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          web_present = os.environ["WEB_PRESENT"] == "true"
+          bad = []
+          for job, info in sorted(needs.items()):
+              result = info.get("result")
+              if result == "success":
+                  continue
+              if job == "web" and result == "skipped" and not web_present:
+                  print("web: skipped (apps/web absent) - allowed")
+                  continue
+              bad.append(f"{job}={result}")
+          if bad:
+              print("tests-ok FAILED:", ", ".join(bad))
+              sys.exit(1)
+          print("tests-ok: all required jobs succeeded")
+          PY

@@ -80,3 +80,25 @@ All tasks unchecked and unassigned. Initial release is a proposed read-only publ
 - [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval.
 - [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
 See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
+
+
+## Plan 1 execution log (actual state, updated per task)
+Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-relay-p0-plan-1-foundation-and-first-slice.md. Checked items have tests that ran and passed in this branch; CI links in docs/evidence/plan1/REPORT.md at the end.
+
+- [x] Task 1: uv workspace, FastAPI app factory + request id, real CI with explicit `tests-ok` aggregation (unit: 3 tests; integration: 1 DB connectivity test, CI only)
+- [ ] Task 2: contracts and task state machine
+- [ ] Task 3: database schema, roles and RLS
+- [ ] Task 4: JWT principal dependency
+- [ ] Task 5: idempotent task creation and active-task limit
+- [ ] Task 6: owner-scoped read and list
+- [ ] Task 7: ordered events, JSON and SSE
+- [ ] Task 8: lease queue
+- [ ] Task 9: intent via mock model, clarification loop
+- [ ] Task 10: policy controller and SSRF URL policy
+- [ ] Task 11: safe fetch and extraction
+- [ ] Task 12: deterministic verifier and receipt
+- [ ] Task 13: FIND orchestrator with crash recovery
+- [ ] Task 14: cancellation
+- [ ] Task 15: usage ledger and /v1/usage
+- [ ] Task 16: thin accessible web client
+- [ ] Task 17: verification gate and REPORT.md
