@@ -19,8 +19,10 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const hasToken = useSyncExternalStore(subscribe, () => getToken() !== null, () => false);
 
   useEffect(() => {
-    if (!open && !hasToken) router.replace("/signin");
-  }, [open, hasToken, router]);
+    // Read storage here, not the rendered snapshot: during hydration the first
+    // render carries the server value (no token) and would redirect a signed-in user.
+    if (!open && getToken() === null) router.replace("/signin");
+  }, [open, pathname, router]);
 
   return open || hasToken ? <>{children}</> : null;
 }

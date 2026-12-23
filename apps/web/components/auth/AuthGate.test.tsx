@@ -1,4 +1,7 @@
 import { render, screen } from "@testing-library/react";
+import { act } from "react";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const nav = vi.hoisted(() => ({ pathname: "/", replace: vi.fn() }));
@@ -35,5 +38,20 @@ describe("AuthGate", () => {
     render(<AuthGate><p>form</p></AuthGate>);
     expect(screen.getByText("form")).toBeInTheDocument();
     expect(nav.replace).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect a signed-in visitor during hydration of a server-rendered page", async () => {
+    localStorage.setItem("relay.token", "a.b.c");
+    nav.pathname = "/";
+    const tree = <AuthGate><p>secret</p></AuthGate>;
+    const host = document.createElement("div");
+    host.innerHTML = renderToString(tree);
+    document.body.append(host);
+    await act(async () => {
+      hydrateRoot(host, tree);
+    });
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("secret");
+    host.remove();
   });
 });
