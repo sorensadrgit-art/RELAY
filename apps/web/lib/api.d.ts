@@ -74,6 +74,40 @@ export interface paths {
         patch: operations["patch_preferences_v1_preferences_patch"];
         trace?: never;
     };
+    "/v1/privacy/deletion-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Deletion Request */
+        post: operations["post_deletion_request_v1_privacy_deletion_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/privacy/exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Export */
+        post: operations["post_export_v1_privacy_exports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/saved": {
         parameters: {
             query?: never;
@@ -279,6 +313,34 @@ export interface components {
             /** Width */
             width: number;
         };
+        /** DeletionRead */
+        DeletionRead: {
+            /** Deleted */
+            deleted: {
+                [key: string]: number;
+            };
+            /**
+             * Status
+             * @constant
+             */
+            status: "completed";
+        };
+        /**
+         * ExportRead
+         * @description Everything RELAY holds for one owner; screenshot bytes are never included.
+         */
+        ExportRead: {
+            /** Context Artifacts */
+            context_artifacts: components["schemas"]["ContextArtifactRead"][];
+            /**
+             * Exported At
+             * Format: date-time
+             */
+            exported_at: string;
+            profile: components["schemas"]["ProfileExport"];
+            /** Tasks */
+            tasks: components["schemas"]["TaskExport"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -310,6 +372,23 @@ export interface components {
              * @default false
              */
             reduced_motion: boolean;
+        };
+        /** ProfileExport */
+        ProfileExport: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Owner Id
+             * Format: uuid
+             */
+            owner_id: string;
+            /** Preferences */
+            preferences: {
+                [key: string]: unknown;
+            };
         };
         /**
          * ReceiptRead
@@ -406,6 +485,33 @@ export interface components {
             seq: number;
             /** Type */
             type: string;
+        };
+        /** TaskExport */
+        TaskExport: {
+            /** Context Artifacts */
+            context_artifacts: components["schemas"]["ContextArtifactRead"][];
+            /** Events */
+            events: components["schemas"]["TaskEventRead"][];
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            }[];
+            /** Intent */
+            intent: {
+                [key: string]: unknown;
+            } | null;
+            receipt: components["schemas"]["ReceiptRead"] | null;
+            /** Saved At */
+            saved_at: string | null;
+            task: components["schemas"]["TaskRead"];
+            /** Tool Actions */
+            tool_actions: {
+                [key: string]: unknown;
+            }[];
+            /** Usage */
+            usage: {
+                [key: string]: unknown;
+            } | null;
         };
         /** TaskInput */
         TaskInput: {
@@ -664,6 +770,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_deletion_request_v1_privacy_deletion_requests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletionRead"];
+                };
+            };
+        };
+    };
+    post_export_v1_privacy_exports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportRead"];
                 };
             };
         };

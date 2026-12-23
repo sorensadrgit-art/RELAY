@@ -71,6 +71,63 @@
         "title": "ContextArtifactRead",
         "type": "object"
       },
+      "DeletionRead": {
+        "properties": {
+          "deleted": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Deleted",
+            "type": "object"
+          },
+          "status": {
+            "const": "completed",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "deleted"
+        ],
+        "title": "DeletionRead",
+        "type": "object"
+      },
+      "ExportRead": {
+        "description": "Everything RELAY holds for one owner; screenshot bytes are never included.",
+        "properties": {
+          "context_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContextArtifactRead"
+            },
+            "title": "Context Artifacts",
+            "type": "array"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "title": "Exported At",
+            "type": "string"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileExport"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/TaskExport"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "exported_at",
+          "profile",
+          "tasks",
+          "context_artifacts"
+        ],
+        "title": "ExportRead",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -143,6 +200,32 @@
           }
         },
         "title": "PreferencesRead",
+        "type": "object"
+      },
+      "ProfileExport": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "owner_id": {
+            "format": "uuid",
+            "title": "Owner Id",
+            "type": "string"
+          },
+          "preferences": {
+            "additionalProperties": true,
+            "title": "Preferences",
+            "type": "object"
+          }
+        },
+        "required": [
+          "owner_id",
+          "created_at",
+          "preferences"
+        ],
+        "title": "ProfileExport",
         "type": "object"
       },
       "ReceiptRead": {
@@ -370,6 +453,102 @@
           "payload"
         ],
         "title": "TaskEventRead",
+        "type": "object"
+      },
+      "TaskExport": {
+        "properties": {
+          "context_artifacts": {
+            "items": {
+              "$ref": "#/components/schemas/ContextArtifactRead"
+            },
+            "title": "Context Artifacts",
+            "type": "array"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/TaskEventRead"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "intent": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Intent"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "task": {
+            "$ref": "#/components/schemas/TaskRead"
+          },
+          "tool_actions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Tool Actions",
+            "type": "array"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage"
+          }
+        },
+        "required": [
+          "task",
+          "intent",
+          "events",
+          "tool_actions",
+          "evidence",
+          "receipt",
+          "usage",
+          "saved_at",
+          "context_artifacts"
+        ],
+        "title": "TaskExport",
         "type": "object"
       },
       "TaskInput": {
@@ -829,6 +1008,48 @@
         "summary": "Patch Preferences",
         "tags": [
           "preferences"
+        ]
+      }
+    },
+    "/v1/privacy/deletion-requests": {
+      "post": {
+        "operationId": "post_deletion_request_v1_privacy_deletion_requests_post",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Deletion Request",
+        "tags": [
+          "privacy"
+        ]
+      }
+    },
+    "/v1/privacy/exports": {
+      "post": {
+        "operationId": "post_export_v1_privacy_exports_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Post Export",
+        "tags": [
+          "privacy"
         ]
       }
     },

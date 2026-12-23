@@ -127,6 +127,38 @@ class TaskEventList(BaseModel):
     next_after: int
 
 
+class ProfileExport(BaseModel):
+    owner_id: UUID
+    created_at: datetime
+    preferences: dict[str, Any]
+
+
+class TaskExport(BaseModel):
+    task: TaskRead
+    intent: dict[str, Any] | None
+    events: list[TaskEventRead]
+    tool_actions: list[dict[str, Any]]
+    evidence: list[dict[str, Any]]
+    receipt: ReceiptRead | None
+    usage: dict[str, Any] | None
+    saved_at: datetime | None
+    context_artifacts: list[ContextArtifactRead]
+
+
+class ExportRead(BaseModel):
+    """Everything RELAY holds for one owner; screenshot bytes are never included."""
+
+    exported_at: datetime
+    profile: ProfileExport
+    tasks: list[TaskExport]
+    context_artifacts: list[ContextArtifactRead]  # uploaded, not yet attached
+
+
+class DeletionRead(BaseModel):
+    status: Literal["completed"]
+    deleted: dict[str, int]
+
+
 class ErrorResponse(BaseModel):
     code: str
     message: str
