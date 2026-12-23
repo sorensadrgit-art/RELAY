@@ -183,10 +183,16 @@ jobs:
         working-directory: apps/web
         run: |
           npm run build
-          E2E_TOKEN="$(jq -r .token ../../tok.json)" npx playwright test
-      - name: Server logs
-        if: failure()
-        run: tail -n 60 api.log worker.log
+          E2E_TOKEN="$(jq -r .token ../../tok.json)" npx playwright test 2>&1 | tee e2e.log
+          status=${PIPESTATUS[0]}
+          # Logs need sign-in; annotations are public. Surface failures there.
+          if [ "$status" -ne 0 ]; then
+            grep -vE "^\s*$" e2e.log | tail -n 60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=e2e log tail::/'; echo
+            for f in ../../api.log ../../worker.log; do
+              tail -n 25 "$f" | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed "s/^/::error title=$(basename "$f")::/"; echo
+            done
+          fi
+          exit "$status"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

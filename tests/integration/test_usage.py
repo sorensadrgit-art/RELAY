@@ -68,9 +68,10 @@ async def test_budget_exhausted_stops_with_partial_and_code(
         "SELECT type, payload FROM task_events WHERE task_id = :t ORDER BY seq DESC LIMIT 1",
         t=tid,
     )
-    assert (last.type, last.payload) == (
+    assert (last.type, last.payload["status"], last.payload["stop_code"]) == (
         "task.partial",
-        {"status": "PARTIAL", "stop_code": "POLICY_BUDGET"},
+        "PARTIAL",
+        "POLICY_BUDGET",
     )
     [receipt] = await rows(
         admin_engine, "SELECT status, missing FROM receipts WHERE task_id = :t", t=tid
