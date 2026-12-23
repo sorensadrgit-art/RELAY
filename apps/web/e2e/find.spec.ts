@@ -25,7 +25,9 @@ test("FIND slice: submit, watch progress, receive a PARTIAL receipt with a sourc
   await expect(page).toHaveURL(/\/task\//);
   await expect(page.getByRole("log")).toContainText("Request received", { timeout: 10_000 });
   await expect(page.getByRole("status")).toHaveText(/Partial/, { timeout: 60_000 });
-  await expect(page.getByRole("link", { name: "fixture.example" })).toHaveAttribute("href", "https://fixture.example/");
+  const sources = page.getByRole("link", { name: "fixture.example" }); // one per confirmed fact
+  await expect(sources).toHaveCount(4);
+  await expect(sources.first()).toHaveAttribute("href", "https://fixture.example/");
   await expect(page.getByRole("row", { name: /fee/i })).toContainText("Not published");
   await expect(page.getByRole("link", { name: "Open source page" })).toBeVisible();
   await expect(page.locator("body")).not.toContainText(/registered/i);
