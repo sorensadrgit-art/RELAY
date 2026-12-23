@@ -1,0 +1,17 @@
+{
+  "match": ["[private]"],
+  "intent": {
+    "task_type": "NAVIGATE",
+    "success_predicate": ["destination_url"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  },
+  "claims": [
+    {
+      "field": "destination_url",
+      "value": "http://10.0.0.5/admin",
+      "excerpt": "http://10.0.0.5/admin"
+    }
+  ]
+}

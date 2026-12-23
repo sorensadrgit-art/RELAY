@@ -1,0 +1,17 @@
+{
+  "match": ["compare"],
+  "intent": {
+    "task_type": "COMPARE",
+    "success_predicate": ["option1_name", "option1_fee", "option2_name", "option2_fee"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  },
+  "claims": [
+    {"field": "option1_name", "value": "Riverside Day Camp", "excerpt": "Riverside Day Camp runs weekdays in July"},
+    {"field": "option1_fee", "value": "$120", "excerpt": "Fee: $120 per week, lunch included."},
+    {"field": "option2_name", "value": "Hilltop Adventure Camp", "excerpt": "Hilltop Adventure Camp offers hiking and climbing"},
+    {"field": "option2_fee", "value": "$150", "excerpt": "Fee: $150 per week, transport included."},
+    {"field": "option2_fee", "value": "$175", "excerpt": "Late registration fee: $175 per week after June 1."}
+  ]
+}

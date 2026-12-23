@@ -1,0 +1,16 @@
+{
+  "match": ["deadline", "what documents", "extract"],
+  "intent": {
+    "task_type": "EXTRACT",
+    "success_predicate": ["deadline", "documents_required", "contact_phone", "eligibility"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  },
+  "claims": [
+    {"field": "deadline", "value": "May 15, 2026", "excerpt": "Applications are due by May 15, 2026 at 5:00 p.m."},
+    {"field": "documents_required", "value": "proof of address and a completed application form", "excerpt": "Documents required: proof of address and a completed application form."},
+    {"field": "contact_phone", "value": "(215) 555-0100", "excerpt": "For help, call 215.555.0100 during business hours."},
+    {"field": "eligibility", "value": "Residents only", "excerpt": "Eligibility: city residents only."}
+  ]
+}
