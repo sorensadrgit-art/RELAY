@@ -193,6 +193,20 @@ jobs:
             done
           fi
           exit "$status"
+      - name: Latency gates (first event, stop ack, p50 over 20 fixture runs)
+        run: |
+          E2E_TOKEN="$(jq -r .token tok.json)" uv run python scripts/measure_plan1.py | tee measure.md
+          status=${PIPESTATUS[0]}
+          cat measure.md >> "$GITHUB_STEP_SUMMARY"
+          sed 's/%/%25/g' measure.md | awk '{printf "%s%%0A", $0}' | sed 's/^/::notice title=plan1 latency::/'; echo
+          exit "$status"
+      - name: No page text or objectives in server logs
+        run: |
+          # The fixture page's facts and the request text must never reach a log line.
+          if grep -nE "Summer Soccer Skills Camp|Fairmount Park|summer soccer program" api.log worker.log; then
+            echo "::error title=log leak::page text or objective found in logs"; exit 1
+          fi
+          echo "api.log $(wc -l < api.log) lines, worker.log $(wc -l < worker.log) lines: clean"
       - uses: actions/upload-artifact@v7
         if: always()
         with:
