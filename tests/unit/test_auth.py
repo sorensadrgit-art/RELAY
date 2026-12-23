@@ -1,0 +1,100 @@
+import uuid
+
+import pytest
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+from relay_api.auth import Principal, current_principal
+from relay_api.main import create_app
+from relay_api.settings import Settings
+from tests.conftest import DevKeys, MintToken, forged_token, standard_claims
+
+
+@pytest.fixture
+def client(settings: Settings) -> TestClient:
+    app: FastAPI = create_app(settings)
+
+    @app.get("/whoami")
+    async def whoami(principal: Principal = Depends(current_principal)) -> dict[str, str]:  # noqa: B008
+        return {"owner_id": str(principal.owner_id), "role": principal.role}
+
+    return TestClient(app)
+
+
+def _get(client: TestClient, token: str | None):  # type: ignore[no-untyped-def]
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return client.get("/whoami", headers=headers)
+
+
+def _assert_unauthenticated(response) -> None:  # type: ignore[no-untyped-def]
+    assert response.status_code == 401
+    body = response.json()
+    assert body["code"] == "UNAUTHENTICATED"
+    assert body["requestId"] == response.headers["x-request-id"]
+    assert response.headers["www-authenticate"].startswith("Bearer")
+
+
+def test_missing_token_401(client: TestClient) -> None:
+    _assert_unauthenticated(_get(client, None))
+
+
+def test_expired_token_401(client: TestClient, mint_token: MintToken) -> None:
+    _assert_unauthenticated(_get(client, mint_token(exp_delta_s=-10)))
+
+
+def test_wrong_issuer_401(client: TestClient, mint_token: MintToken) -> None:
+    _assert_unauthenticated(_get(client, mint_token(iss="https://evil.invalid")))
+
+
+def test_wrong_audience_401(client: TestClient, mint_token: MintToken) -> None:
+    _assert_unauthenticated(_get(client, mint_token(aud="other")))
+
+
+def test_hs256_rejected_401(client: TestClient, dev_keys: DevKeys) -> None:
+    # Algorithm confusion: signing with the public PEM as an HMAC secret must fail.
+    token = forged_token(standard_claims(), "HS256", hmac_secret=dev_keys.public_pem)
+    _assert_unauthenticated(_get(client, token))
+
+
+def test_unsigned_token_rejected_401(client: TestClient, dev_keys: DevKeys) -> None:
+    _assert_unauthenticated(_get(client, forged_token(standard_claims(), "none")))
+
+
+def test_garbage_token_401(client: TestClient) -> None:
+    _assert_unauthenticated(_get(client, "not.a.jwt"))
+
+
+def test_non_uuid_sub_401(client: TestClient, mint_token: MintToken) -> None:
+    _assert_unauthenticated(_get(client, mint_token(sub="alice")))
+
+
+def test_valid_token_yields_principal_from_sub(client: TestClient, mint_token: MintToken) -> None:
+    sub = uuid.uuid4()
+    response = _get(client, mint_token(sub))
+    assert response.status_code == 200
+    assert response.json()["owner_id"] == str(sub)
+
+
+def test_role_claim_defaults_user_and_unknown_role_rejected(
+    client: TestClient, mint_token: MintToken
+) -> None:
+    assert _get(client, mint_token()).json()["role"] == "user"
+    assert _get(client, mint_token(role="admin")).json()["role"] == "admin"
+    _assert_unauthenticated(_get(client, mint_token(role="superuser")))
+
+
+def test_prod_settings_refuse_dev_key(dev_keys: DevKeys) -> None:
+    with pytest.raises(ValueError, match="DEV_PUBLIC_KEY"):
+        Settings(
+            environment="prod", jwt_dev_public_key_pem=dev_keys.public_pem, jwt_jwks_url="https://x"
+        )
+
+
+def test_dev_mode_without_any_key_rejects_every_token(mint_token: MintToken) -> None:
+    app = create_app(Settings(environment="dev", jwt_issuer="https://dev.relay.invalid"))
+
+    @app.get("/whoami")
+    async def whoami(principal: Principal = Depends(current_principal)) -> dict[str, str]:  # noqa: B008
+        return {"owner_id": str(principal.owner_id)}
+
+    _assert_unauthenticated(_get(TestClient(app), mint_token()))

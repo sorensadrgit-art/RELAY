@@ -4,6 +4,8 @@ from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
 
+from relay_api.auth import TokenVerifier
+from relay_api.errors import install_error_handlers
 from relay_api.routers import health
 from relay_api.settings import Settings
 
@@ -12,7 +14,10 @@ _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="RELAY API", version="0.1.0")
-    app.state.settings = settings or Settings()
+    settings = settings or Settings()
+    app.state.settings = settings
+    app.state.verifier = TokenVerifier(settings)
+    install_error_handlers(app)
 
     @app.middleware("http")
     async def request_id(
