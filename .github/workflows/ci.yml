@@ -96,9 +96,13 @@ jobs:
       - name: Integration tests (must not skip in CI)
         run: |
           set +e
-          uv run pytest tests/integration -q -rs --strict-markers -p no:cacheprovider 2>&1 | tee integration.log
+          uv run pytest tests/integration -q -rs --tb=short --strict-markers -p no:cacheprovider 2>&1 | tee integration.log
           status=${PIPESTATUS[0]}
-          { echo '### integration (tail)'; echo '```'; tail -n 120 integration.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          # Logs need sign-in; annotations are public. Surface failures there.
+          if [ "$status" -ne 0 ]; then
+            grep -E "^(FAILED|ERROR) " integration.log | head -n 10 | sed 's/^/::error title=integration::/'
+            tail -n 60 integration.log | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=integration log tail::/'; echo
+          fi
           exit "$status"
       - name: Fail if any integration test was skipped
         run: '! grep -E "^SKIPPED|[0-9]+ skipped" integration.log'

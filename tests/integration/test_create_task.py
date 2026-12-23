@@ -34,8 +34,11 @@ async def client(
     await app.state.engine.dispose()
 
 
-def _headers(token: str, key: str | None = "key-" + uuid.uuid4().hex) -> dict[str, str]:
+def _headers(token: str, key: str | None = "") -> dict[str, str]:
+    """key="" (default) mints a fresh key per call; key=None omits the header."""
     h = {"Authorization": f"Bearer {token}"}
+    if key == "":
+        key = "key-" + uuid.uuid4().hex
     if key is not None:
         h["Idempotency-Key"] = key
     return h
