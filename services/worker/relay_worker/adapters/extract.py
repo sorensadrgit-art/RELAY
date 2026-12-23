@@ -35,20 +35,26 @@ def extract_text(result: FetchResult) -> Extracted:
     return Extracted(text=text, title=title, links=_links(html, result.url_final))
 
 
-def _fallback_text(html: str) -> str:
+def _parse(html: str) -> lxml.html.HtmlElement | None:
     try:
-        root = lxml.html.fromstring(html)
+        return lxml.html.fromstring(html)
     except (ValueError, etree.ParserError):
+        return None
+
+
+def _fallback_text(html: str) -> str:
+    root = _parse(html)
+    if root is None:
         return ""
-    for bad in root.xpath("//script|//style|//nav|//header|//footer"):
-        bad.drop_tree()
+    for bad in list(root.iter("script", "style", "nav", "header", "footer")):
+        if bad.getparent() is not None:
+            bad.drop_tree()
     return re.sub(r"\s+", " ", root.text_content()).strip()
 
 
 def _links(html: str, base: str) -> list[str]:
-    try:
-        root = lxml.html.fromstring(html)
-    except (ValueError, etree.ParserError):
+    root = _parse(html)
+    if root is None:
         return []
     seen: dict[str, None] = {}
     for _el, attr, href, _pos in root.iterlinks():
