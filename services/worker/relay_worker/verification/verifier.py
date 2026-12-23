@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from relay_worker.providers.model import Intent
 
 SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
-Kind = Literal["text", "date", "money"]
+Kind = Literal["text", "date", "money", "url", "phone"]
 MAX_EVIDENCE_AGE = timedelta(hours=24)
 NOT_PUBLISHED = "Not published"
 _REGISTRY = json.loads((Path(__file__).parent / "official_hosts.json").read_text(encoding="utf-8"))
@@ -51,6 +51,10 @@ def kind_for(field: str) -> Kind:
         return "date"
     if any(k in name for k in ("fee", "price", "cost")):
         return "money"
+    if any(k in name for k in ("url", "link")):
+        return "url"
+    if "phone" in name:
+        return "phone"
     return "text"
 
 
@@ -126,6 +130,15 @@ def normalize(value: str, kind: Kind) -> str:
         if m := re.search(r"\d[\d,]*(?:\.\d+)?", text):
             return f"{float(m[0].replace(',', '')):.2f}"
         return text
+    if kind == "url":
+        parts = urlsplit(value.strip())
+        path = parts.path.rstrip("/")
+        return f"{parts.scheme.lower()}://{(parts.netloc or '').lower()}{path}" + (
+            f"?{parts.query}" if parts.query else ""
+        )
+    if kind == "phone":
+        digits = re.sub(r"\D", "", text)
+        return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits
     return text
 
 
@@ -145,6 +158,11 @@ def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         return normalize(claim.value, "money") in amounts
+    if claim.kind == "url":
+        links = {normalize(m[0], "url") for m in re.finditer(r"https?://\S+", excerpt)}
+        return normalize(claim.value, "url") in links
+    if claim.kind == "phone":
+        return normalize(claim.value, "phone") in re.sub(r"\D", "", excerpt)
     return normalize(claim.value, "text") in normalize(excerpt, "text")
 
 
@@ -154,7 +172,10 @@ def verify_claims(
     documents_by_sha: dict[str, str],
     *,
     now: datetime,
+    denied_urls: frozenset[str] = frozenset(),
 ) -> list[VerifiedClaim]:
+    """denied_urls: normalized destinations the URL policy refused (private, local,
+    non-http). A page may link to them; RELAY never hands one to the user."""
     out: list[VerifiedClaim] = []
     for claim in claims:
         ev = evidence_by_id.get(claim.evidence_id)
@@ -162,7 +183,9 @@ def verify_claims(
             out.append(VerifiedClaim(claim=claim, supported=False, reason="evidence not found"))
             continue
         doc = documents_by_sha.get(ev.doc_sha256)
-        if now - ev.retrieved_at > MAX_EVIDENCE_AGE:
+        if claim.kind == "url" and normalize(claim.value, "url") in denied_urls:
+            reason = "destination not public"
+        elif now - ev.retrieved_at > MAX_EVIDENCE_AGE:
             reason = "evidence older than 24h"
         elif doc is None or ev.excerpt not in doc:
             reason = "excerpt not found in document"
@@ -212,14 +235,18 @@ def build_receipt(
         confirmed=confirmed,
         uncertain=uncertain,
         missing=missing,
-        next_action=None if status == "BLOCKED" else _next_action(verified, confirmed),
+        next_action=None if status == "BLOCKED" else _next_action(intent, verified, confirmed),
         blocked_code=blocked_code,
     )
 
 
 def _next_action(
-    verified: list[VerifiedClaim], confirmed: Sequence[Claim]
+    intent: Intent, verified: list[VerifiedClaim], confirmed: Sequence[Claim]
 ) -> dict[str, str] | None:
+    if intent.task_type == "NAVIGATE":
+        for c in confirmed:
+            if c.kind == "url":
+                return {"label": "Open destination", "url": c.value}
     confirmed_ids = {c.evidence_id for c in confirmed}
     ranked = sorted(
         (v.evidence for v in verified if v.evidence is not None),
