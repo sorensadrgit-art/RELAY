@@ -76,6 +76,7 @@ class _Run:
     denied: list[str] = field(default_factory=list)
     stop_code: str | None = None
     dispatched: int = 0
+    completed: int = 0
 
 
 async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
@@ -171,6 +172,7 @@ async def _step(
                 VerifiedClaim.model_validate(v) for v in existing.result["verified"]
             )
             run.dispatched += 1
+            run.completed += 1
             return
         if existing is not None and existing.state == "DENIED":
             run.denied.append(existing.result["code"])
@@ -185,13 +187,13 @@ async def _step(
             Usage(tool_actions=run.dispatched, est_cost_cents=0, deadline_at=run.deadline_at),
             deps.clock(),
         )
-        if not decision.allowed:
-            assert decision.code is not None  # noqa: S101 - PolicyDecision invariant
-            await _set_action(conn, action_id, "DENIED", {"code": decision.code})
-            if decision.code in STOP_CODES:
-                run.stop_code = decision.code
+        code = decision.code if not decision.allowed else await _url_denial(url, deps)
+        if code is not None:
+            await _set_action(conn, action_id, "DENIED", {"code": code})
+            if code in STOP_CODES:
+                run.stop_code = code
             else:
-                run.denied.append(decision.code)
+                run.denied.append(code)
                 await append_event(
                     conn,
                     run.task_id,
@@ -199,7 +201,7 @@ async def _step(
                     {
                         "seq": seq,
                         "text": "Skipped a page the policy does not allow",
-                        "code": decision.code,
+                        "code": code,
                     },
                 )
             return
@@ -258,6 +260,7 @@ async def _step(
             claims, evidence, {fetched.sha256: extracted.text}, now=deps.clock()
         )
         run.verified.extend(verified)
+        run.completed += 1
         await _set_action(
             conn,
             action_id,
@@ -278,6 +281,16 @@ async def _step(
         )
 
 
+async def _url_denial(url: str, deps: Deps) -> str | None:
+    """The URL policy is part of the dispatch gate: a denied address never becomes
+    IN_FLIGHT. The fetch re-checks every hop, including this one, before connecting."""
+    try:
+        await deps.url_policy.resolve_and_check(url)
+    except PolicyDenied as exc:
+        return exc.code
+    return None
+
+
 async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) -> None:
     task = (
         await conn.execute(
@@ -289,8 +302,9 @@ async def _finish(conn: AsyncConnection, run: _Run, intent: Intent, deps: Deps) 
         return
     await set_state(conn, run.task_id, state, task.revision, TaskState.VERIFYING)
     await append_event(conn, run.task_id, "task.verifying", {})
+    # Nothing was read and a page was denied or failed: blocked, not an empty partial.
     blocked_code = (
-        run.denied[0] if run.dispatched == 0 and run.denied and run.stop_code is None else None
+        run.denied[0] if run.completed == 0 and run.denied and run.stop_code is None else None
     )
     receipt = build_receipt(intent, run.verified, blocked_code)
     await write_receipt(conn, run.task_id, receipt)
