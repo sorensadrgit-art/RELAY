@@ -19,7 +19,7 @@ from relay_api.domain.idempotency import (
 )
 from relay_api.domain.states import LIVE_STATES, TaskState, transition
 from relay_api.errors import ApiError
-from relay_api.schemas import TaskCreate, TaskList, TaskRead
+from relay_api.schemas import TaskCreate, TaskInput, TaskList, TaskRead
 
 _LIVE = ", ".join(f"'{s}'" for s in sorted(LIVE_STATES))
 
@@ -118,13 +118,38 @@ async def create_task(
         {"o": owner, "s": TaskState.RECEIVED, "obj": body.objective, "budget": "{}"},
     )
     task_id = cast(UUID, inserted.scalar_one())
-    await append_event(conn, task_id, "task.received", {"objective": body.objective})
+    # Context travels in the outbox payload; the worker reads it from there.
+    await append_event(conn, task_id, "task.received", body.model_dump(mode="json"))
     await conn.execute(
         text("INSERT INTO jobs (task_id, state) VALUES (:t, 'queued')"), {"t": task_id}
     )
     await set_state(conn, task_id, TaskState.RECEIVED, 0, TaskState.QUEUED)
     await append_event(conn, task_id, "task.queued", {})
     await record_idempotency(conn, owner, idempotency_key, digest, task_id)
+    return await _read_or_404(conn, task_id)
+
+
+async def receive_input(conn: AsyncConnection, task_id: UUID, body: TaskInput) -> TaskRead:
+    """Answer a clarification: only legal in NEEDS_INPUT; re-queues the job."""
+    row = (
+        await conn.execute(
+            text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
+        )
+    ).first()
+    if row is None:
+        raise ApiError(404, "NOT_FOUND", "Task not found")
+    if TaskState(row.state) is not TaskState.NEEDS_INPUT:
+        raise ApiError(409, "NOT_AWAITING_INPUT", "The task is not waiting for input")
+    await append_event(conn, task_id, "task.input_received", {"answer": body.answer})
+    await set_state(conn, task_id, TaskState.NEEDS_INPUT, int(row.revision), TaskState.QUEUED)
+    await append_event(conn, task_id, "task.queued", {})
+    await conn.execute(
+        text(
+            "UPDATE jobs SET state = 'queued', attempt = 0, leased_by = NULL, lease_until = NULL, "
+            "run_after = now() WHERE task_id = :t"
+        ),
+        {"t": task_id},
+    )
     return await _read_or_404(conn, task_id)
 
 

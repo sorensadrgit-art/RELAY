@@ -9,9 +9,9 @@ from relay_api.auth import Principal, current_principal
 from relay_api.db import owner_transaction
 from relay_api.domain.events import event_stream, list_events
 from relay_api.domain.states import TaskState
-from relay_api.domain.tasks import create_task, list_tasks, read_task
+from relay_api.domain.tasks import create_task, list_tasks, read_task, receive_input
 from relay_api.errors import ApiError
-from relay_api.schemas import TaskCreate, TaskEventList, TaskList, TaskRead
+from relay_api.schemas import TaskCreate, TaskEventList, TaskInput, TaskList, TaskRead
 
 router = APIRouter(prefix="/v1/tasks", tags=["tasks"])
 
@@ -97,3 +97,14 @@ async def get_events(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/{task_id}/inputs", status_code=202, response_model=TaskRead)
+async def post_input(
+    task_id: UUID,
+    body: TaskInput,
+    principal: Annotated[Principal, Depends(current_principal)],
+    eng: Annotated[AsyncEngine, Depends(engine)],
+) -> TaskRead:
+    async with owner_transaction(eng, principal.owner_id) as conn:
+        return await receive_input(conn, task_id, body)

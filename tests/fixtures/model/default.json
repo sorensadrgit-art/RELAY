@@ -1,0 +1,9 @@
+{
+  "intent": {
+    "task_type": "FIND",
+    "success_predicate": ["name", "source"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": null
+  }
+}

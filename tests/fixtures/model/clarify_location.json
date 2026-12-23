@@ -1,0 +1,10 @@
+{
+  "match": ["near me", "[clarify]"],
+  "intent": {
+    "task_type": "FIND",
+    "success_predicate": ["name", "location"],
+    "constraints": {},
+    "allowed_origins": [],
+    "clarification": "Which city or neighbourhood should I search in?"
+  }
+}
