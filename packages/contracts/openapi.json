@@ -223,6 +223,67 @@
         "title": "TaskState",
         "type": "string"
       },
+      "UsageLimits": {
+        "properties": {
+          "active_tasks": {
+            "title": "Active Tasks",
+            "type": "integer"
+          },
+          "cost_cap_cents": {
+            "title": "Cost Cap Cents",
+            "type": "integer"
+          },
+          "tool_actions": {
+            "title": "Tool Actions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active_tasks",
+          "tool_actions",
+          "cost_cap_cents"
+        ],
+        "title": "UsageLimits",
+        "type": "object"
+      },
+      "UsageRead": {
+        "properties": {
+          "est_cost_cents": {
+            "title": "Est Cost Cents",
+            "type": "integer"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/UsageLimits"
+          },
+          "period_start": {
+            "format": "date-time",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "tasks_created": {
+            "title": "Tasks Created",
+            "type": "integer"
+          },
+          "tasks_verified": {
+            "title": "Tasks Verified",
+            "type": "integer"
+          },
+          "tool_actions": {
+            "title": "Tool Actions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "period_start",
+          "tasks_created",
+          "tasks_verified",
+          "tool_actions",
+          "est_cost_cents",
+          "limits"
+        ],
+        "title": "UsageRead",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -652,6 +713,27 @@
         "summary": "Post Input",
         "tags": [
           "tasks"
+        ]
+      }
+    },
+    "/v1/usage": {
+      "get": {
+        "operationId": "get_usage_v1_usage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Usage",
+        "tags": [
+          "usage"
         ]
       }
     }

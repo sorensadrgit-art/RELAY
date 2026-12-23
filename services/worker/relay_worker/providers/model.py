@@ -45,6 +45,8 @@ class ModelProvider(Protocol):
         self, objective: str, intent: Intent, text: str
     ) -> list[ClaimDraft]: ...
 
+    def estimate_cost_cents(self, objective: str) -> int: ...
+
 
 class MockModelProvider:
     def __init__(self, fixture_dir: Path) -> None:
@@ -85,6 +87,10 @@ class MockModelProvider:
                 }
             )
         return intent
+
+    def estimate_cost_cents(self, objective: str) -> int:
+        # Mock calls are free unless the fixture declares a cost (budget tests).
+        return int(self._pick(objective).get("cost_cents", 0))
 
     async def extract_claims(self, objective: str, intent: Intent, text: str) -> list[ClaimDraft]:
         drafts = [ClaimDraft.model_validate(c) for c in self._pick(objective).get("claims", [])]

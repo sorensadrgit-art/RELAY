@@ -37,6 +37,21 @@ class TaskRead(BaseModel):
     updated_at: datetime
 
 
+class UsageLimits(BaseModel):
+    active_tasks: int
+    tool_actions: int
+    cost_cap_cents: int
+
+
+class UsageRead(BaseModel):
+    period_start: datetime
+    tasks_created: int
+    tasks_verified: int
+    tool_actions: int
+    est_cost_cents: int
+    limits: UsageLimits
+
+
 class TaskList(BaseModel):
     items: list[TaskRead]
     next_cursor: str | None = None

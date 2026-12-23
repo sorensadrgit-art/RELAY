@@ -33,6 +33,7 @@ from relay_worker.policy import PolicyController, PolicyDenied, ToolRequest, Url
 from relay_worker.providers.model import Intent, ModelProvider
 from relay_worker.providers.search import SearchProvider
 from relay_worker.queue import Job, heartbeat
+from relay_worker.usage import UsageLedger, UsageTotals
 from relay_worker.verification.verifier import (
     Claim,
     EvidenceRecord,
@@ -51,6 +52,7 @@ STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT"}
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
 )
+ledger = UsageLedger()
 _TERMINAL_FOR = {
     "VERIFIED": TaskState.VERIFIED,
     "PARTIAL": TaskState.PARTIAL,
@@ -78,7 +80,6 @@ class _Run:
     verified: list[VerifiedClaim] = field(default_factory=list)
     denied: list[str] = field(default_factory=list)
     stop_code: str | None = None
-    dispatched: int = 0
     completed: int = 0
 
 
@@ -102,6 +103,9 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
             intent = await interpret(conn, job.task_id, deps.model)
             if intent is None:  # NEEDS_INPUT or BLOCKED: interpret() wrote the state and event
                 return
+            cost = deps.model.estimate_cost_cents(run.objective)
+            if cost:
+                await ledger.record(conn, job.task_id, est_cost_cents=cost)
 
     candidates = await _candidates(run, intent, deps)
     for seq, url in enumerate(candidates, start=1):
@@ -187,7 +191,6 @@ async def _step(
             run.verified.extend(
                 VerifiedClaim.model_validate(v) for v in existing.result["verified"]
             )
-            run.dispatched += 1
             run.completed += 1
             return
         if existing is not None and existing.state == "DENIED":
@@ -200,7 +203,7 @@ async def _step(
             ToolRequest(
                 task_id=run.task_id, tool="safe_public_fetch", input={"url": url}, step=seq
             ),
-            Usage(tool_actions=run.dispatched, est_cost_cents=0, deadline_at=run.deadline_at),
+            _usage(await ledger.read(conn, run.task_id), run),
             deps.clock(),
         )
         code = decision.code if not decision.allowed else await _url_denial(url, deps)
@@ -222,7 +225,7 @@ async def _step(
                 )
             return
         await _set_action(conn, action_id, "IN_FLIGHT", None)
-        run.dispatched += 1
+        await ledger.record(conn, run.task_id, tool_actions=1)
 
     try:
         fetched = await _fetch_or_cancel(url, deps, cancel)
@@ -298,6 +301,14 @@ async def _step(
             "task.step",
             {"seq": seq, "text": f"Read {kind} page: {urlsplit(fetched.url_final).hostname}"},
         )
+
+
+def _usage(totals: UsageTotals, run: _Run) -> Usage:
+    return Usage(
+        tool_actions=totals.tool_actions,
+        est_cost_cents=totals.est_cost_cents,
+        deadline_at=run.deadline_at,
+    )
 
 
 async def _url_denial(url: str, deps: Deps) -> str | None:
