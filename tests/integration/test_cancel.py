@@ -300,18 +300,20 @@ async def test_cancel_other_owner_404(
 
 
 async def _pause_dispatch(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, at: str = "_propose"
 ) -> tuple[asyncio.Event, asyncio.Event]:
-    """Hold the worker between its revocation check and the IN_FLIGHT commit."""
+    """Hold the worker inside a dispatch: at _propose it sits between the revocation
+    check and the IN_FLIGHT commit; at _url_denial it sits just before the
+    dispatch transaction opens."""
     paused, resume = asyncio.Event(), asyncio.Event()
-    propose = orchestrator._propose
+    original = getattr(orchestrator, at)
 
     async def pausing(*args: Any, **kwargs: Any) -> Any:
         paused.set()
         await resume.wait()
-        return await propose(*args, **kwargs)
+        return await original(*args, **kwargs)
 
-    monkeypatch.setattr(orchestrator, "_propose", pausing)
+    monkeypatch.setattr(orchestrator, at, pausing)
     return paused, resume
 
 
@@ -350,7 +352,9 @@ async def test_cancel_during_dispatch_waits_for_the_dispatch_to_commit(
 async def test_lost_lease_during_dispatch_writes_nothing_and_worker_survives(
     admin_engine: AsyncEngine, worker_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    paused, resume = await _pause_dispatch(monkeypatch)
+    # A reclaim happens while this worker is stalled before its dispatch transaction;
+    # once that transaction holds the job row, lease_job's SKIP LOCKED passes it by.
+    paused, resume = await _pause_dispatch(monkeypatch, at="_url_denial")
     tid = await _seed(admin_engine, uuid.uuid4())
     slow = Slow()
     run = asyncio.create_task(
