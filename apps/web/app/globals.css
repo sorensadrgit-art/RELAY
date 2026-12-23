@@ -15,9 +15,42 @@
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 
+/* Alternate token sets (audit G-10). Same names, so every utility follows. */
+[data-theme="light"] {
+  --color-background: #f6f8fb;
+  --color-surface: #ffffff;
+  --color-elevated: #e8eef5;
+  --color-foreground: #0b1420;
+  --color-muted: #4a5b6e;
+  --color-accent: #0b6b64;
+  --color-info: #1e5fb3;
+  --color-warning: #8a5a00;
+  --color-success: #1c7a52;
+  --color-danger: #b3261e;
+  color-scheme: light;
+}
+
+[data-theme="contrast"] {
+  --color-background: #000000;
+  --color-surface: #000000;
+  --color-elevated: #0a0a0a;
+  --color-foreground: #ffffff;
+  --color-muted: #e6e6e6;
+  --color-accent: #00f0e0;
+  --color-info: #8ac7ff;
+  --color-warning: #ffd166;
+  --color-success: #5bf0b0;
+  --color-danger: #ff9b9b;
+  color-scheme: dark;
+}
+
 html {
   font-size: 16px;
   color-scheme: dark;
+}
+
+html[data-text="large"] {
+  font-size: 20px;
 }
 
 body {
@@ -29,7 +62,7 @@ body {
   outline-offset: 2px;
 }
 
-/* No animation yet (orb is Plan 3); when it arrives it must respect this. */
+/* OS preference or the account preference (data-motion) both stop motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -37,4 +70,11 @@ body {
     animation: none !important;
     transition: none !important;
   }
+}
+
+html[data-motion="reduce"] *,
+html[data-motion="reduce"] *::before,
+html[data-motion="reduce"] *::after {
+  animation: none !important;
+  transition: none !important;
 }
