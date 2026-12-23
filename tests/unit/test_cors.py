@@ -34,3 +34,17 @@ async def test_preflight_allows_configured_web_origin() -> None:
 async def test_preflight_rejects_other_origin() -> None:
     r = await _preflight("https://evil.example")
     assert "access-control-allow-origin" not in r.headers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["PUT", "PATCH", "DELETE"])
+async def test_preflight_allows_mutating_methods_for_saved_and_contexts(method: str) -> None:
+    app = create_app(Settings(environment="test"))
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as c:
+        r = await c.options(
+            "/v1/saved/x", headers={**PREFLIGHT, "Access-Control-Request-Method": method}
+        )
+    assert r.status_code == 200
+    assert method in r.headers["access-control-allow-methods"]
