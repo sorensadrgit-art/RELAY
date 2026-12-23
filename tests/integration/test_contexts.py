@@ -203,3 +203,81 @@ async def test_task_creation_rejects_foreign_or_attached_artifacts(
     )
     assert again.status_code == 422
     assert again.json()["code"] == "CONTEXT_NOT_FOUND"
+
+
+# Retention (Task 6): an artifact lives exactly as long as its task.
+
+
+async def _attach(admin_engine: AsyncEngine, artifact_id: str, task_id: uuid.UUID) -> None:
+    async with admin_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE context_artifacts SET task_id = :t WHERE id = :i"),
+            {"t": task_id, "i": artifact_id},
+        )
+
+
+async def test_finished_task_purges_its_artifact_but_not_pending_ones(
+    api_client: httpx.AsyncClient,
+    mint_token: MintToken,
+    admin_engine: AsyncEngine,
+    worker_engine: AsyncEngine,
+) -> None:
+    from relay_worker.main import run_once
+    from tests.integration.slice import make_deps, seed_queued
+
+    owner = uuid.uuid4()
+    token = mint_token(owner)
+    attached = (await _upload(api_client, token, png())).json()["id"]
+    pending = (await _upload(api_client, token, png())).json()["id"]
+    task_id = await seed_queued(admin_engine, owner)
+    await _attach(admin_engine, attached, task_id)
+    assert await run_once(worker_engine, make_deps(), "w-ret")
+    async with admin_engine.connect() as conn:
+        state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
+    assert state in {"VERIFIED", "PARTIAL", "BLOCKED"}
+    assert (
+        await api_client.get(f"/v1/contexts/{attached}", headers=_auth(token))
+    ).status_code == 404
+    assert (
+        await api_client.get(f"/v1/contexts/{pending}", headers=_auth(token))
+    ).status_code == 200
+
+
+async def test_cancelled_idle_task_purges_its_artifact(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    from tests.integration.slice import seed_queued
+
+    owner = uuid.uuid4()
+    token = mint_token(owner)
+    artifact_id = (await _upload(api_client, token, png())).json()["id"]
+    task_id = await seed_queued(admin_engine, owner)
+    await _attach(admin_engine, artifact_id, task_id)
+    r = await api_client.post(f"/v1/tasks/{task_id}/cancellations", headers=_auth(token))
+    assert r.status_code == 202 and r.json()["state"] == "CANCELLED", r.text
+    assert await _row(admin_engine, artifact_id) is None
+
+
+async def test_dead_job_purges_its_artifact(
+    api_client: httpx.AsyncClient,
+    mint_token: MintToken,
+    admin_engine: AsyncEngine,
+    worker_engine: AsyncEngine,
+) -> None:
+    from relay_worker.queue import fail as fail_job
+    from relay_worker.queue import lease_job
+    from tests.integration.slice import seed_queued
+
+    owner = uuid.uuid4()
+    token = mint_token(owner)
+    artifact_id = (await _upload(api_client, token, png())).json()["id"]
+    task_id = await seed_queued(admin_engine, owner)
+    await _attach(admin_engine, artifact_id, task_id)
+    async with worker_engine.begin() as conn:
+        job = await lease_job(conn, "w-dead")
+        assert job is not None
+        await fail_job(conn, job.id, "w-dead", "boom", retry_in_s=None)
+    async with admin_engine.connect() as conn:
+        state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
+    assert state == "FAILED"
+    assert await _row(admin_engine, artifact_id) is None
