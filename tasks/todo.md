@@ -89,16 +89,16 @@ Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-
 - [x] Task 2: contracts (TaskCreate/TaskRead/TaskEventRead/ErrorResponse), 12-state machine with exact TRANSITIONS, OpenAPI export checked in with drift test (unit: 17 tests)
 - [x] Task 3: migration 0001 (11 tables), NOLOGIN roles relay_api/relay_worker, RLS fail-closed via relay_owner_id(), owner_transaction(); ADR 0002/0003 (integration: 15 tests, CI only)
 - [x] Task 4: JWT principal (RS256/ES256 only, iss/aud/exp/sub required, alg-confusion and alg=none rejected, sub must be UUID), uniform error envelope (unit: 12 tests)
-- [ ] Task 5: idempotent task creation and active-task limit
-- [ ] Task 6: owner-scoped read and list
-- [ ] Task 7: ordered events, JSON and SSE
-- [ ] Task 8: lease queue
-- [ ] Task 9: intent via mock model, clarification loop
-- [ ] Task 10: policy controller and SSRF URL policy
-- [ ] Task 11: safe fetch and extraction
+- [x] Task 5: POST /v1/tasks 202 with Idempotency-Key keyed on owner + key + payload hash (replay returns the same task, mismatch 409), profile row as per-owner mutex, ACTIVE_TASK_LIMIT 409, job enqueued (integration, CI only; RED then GREEN)
+- [x] Task 6: GET /v1/tasks/{id} and GET /v1/tasks with state filter + keyset cursor, 404 across owners via RLS (integration, CI only)
+- [x] Task 7: task_events gapless seq per task, GET /events JSON page and text/event-stream resume from Last-Event-ID/?after, closes after terminal event (integration, CI only)
+- [x] Task 8: jobs table lease with FOR UPDATE SKIP LOCKED, heartbeat, complete/fail fenced on leased_by (LeaseLost), expiry re-lease, retry_in_s (integration, CI only; D-1)
+- [x] Task 9: interpret() with MockModelProvider (fixture keyword match + hash fallback), schema-validated Intent, NEEDS_INPUT clarification and answered input re-queue, raw model output never persisted (unit 4 + integration)
+- [x] Task 10: PolicyController (unknown tool, browser flag OFF, step limit, deadline, pessimistic budget) and UrlPolicy (http/https, ports 80/443, no userinfo, literal/short-form IPs, DNS pinned, any private/mixed answer denied, rebinding test) (unit 41)
+- [x] Task 11: safe_public_fetch to the pinned IP with Host + sni_hostname, manual re-checked redirects, type/size/timeout limits, cancel event; trafilatura extraction with typed lxml fallback, fixture page summer_soccer (unit 9 + extraction tests; CI run 51357136783)
 - [x] Task 12: Claim/EvidenceRecord/VerifiedClaim/Receipt, normalize(text|date|money), verify_claims (excerpt-in-doc provenance, 24h staleness), build_receipt (VERIFIED/PARTIAL/BLOCKED, conflicts -> uncertain, Not published), classify_source via official_hosts.json registry (unit: 27 tests)
-- [ ] Task 13: FIND orchestrator with crash recovery
+- [x] Task 13: run_job: QUEUED->RUNNING->steps (policy gate, denied/failed/completed tool_actions, evidence rows, verify_claims)->VERIFYING->receipt + terminal event; replay reuses stored verification, crash before receipt commit recovers with one receipt and gapless events, all-denied -> BLOCKED, deadline -> PARTIAL stop_code (integration 7, CI run 51360254210)
 - [x] Task 14: POST /v1/tasks/{id}/cancellations (202 CancellationRead; idempotent; idle tasks finalised in-request; 409 NOT_CANCELLABLE; 404 other owner); worker: revocation check before every action and state write, 0.5 s watcher, grace-bounded fetch abort (CANCEL_GRACE_S=5), in-flight action CANCELLED, task.cancelled terminal event (integration: 7, CI only; RED commit 291df20)
-- [ ] Task 15: usage ledger and /v1/usage
+- [x] Task 15: UsageLedger (counts/cents only, read before every action), model cost from fixture cost_cents, POLICY_BUDGET stop -> PARTIAL, GET /v1/usage owner-scoped month totals + limits, schema has no content columns (integration 4, CI run 51361645834)
 - [x] Task 16: apps/web (Next 16 app router): Composer, EventList (live log), Receipt (status label + token, facts table with source links, Not published, exact CTA), generated OpenAPI types (drift-checked in CI), dev token in localStorage, 1 s event polling, Stop button; Vitest+Testing Library+jest-axe (10), Playwright find.spec (CI e2e job: real API+worker+Postgres, fixture web mode) and screens.spec (mocked API) -> docs/evidence/plan1/*.png at 390 and 1440
-- [ ] Task 17: verification gate and REPORT.md
+- [x] Task 17: verification gate and REPORT.md (CI run 51367547367: unit 129, integration 63, web 10, e2e 3; pip-audit and npm audit clean; latency gates measured in CI: first event 0.55 s, stop ack 8 ms, p50 0.52 s; log grep clean; independent whole-branch review; PR)
