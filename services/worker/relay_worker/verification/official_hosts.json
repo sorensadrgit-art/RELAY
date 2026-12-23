@@ -1,0 +1,5 @@
+{
+  "_comment": "Curated registry of host suffixes whose pages count as OFFICIAL sources. Deterministic; no model involved. Add exact hosts under hosts.",
+  "suffixes": [".gov", ".mil", ".edu", ".us", ".gov.uk", ".gc.ca"],
+  "hosts": []
+}

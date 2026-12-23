@@ -1,0 +1,243 @@
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from relay_worker.providers.model import Intent
+from relay_worker.verification.verifier import (
+    Claim,
+    EvidenceRecord,
+    VerifiedClaim,
+    build_receipt,
+    classify_source,
+    normalize,
+    verify_claims,
+)
+
+NOW = datetime(2026, 12, 23, 12, 0, tzinfo=UTC)
+DOC = (
+    "Summer Soccer Skills Camp. A six-week introduction for children ages 7–9. "
+    "Registration opens March 1, 2026 and closes April 15, 2026. "
+    "Location: Fairmount Park, Field 3."
+)
+DOC_SHA = "a" * 64
+INTENT = Intent(
+    task_type="FIND",
+    success_predicate=["program_name", "age_range", "registration_period", "location", "fee"],
+    allowed_origins=["https://www.fairmountparks.example/programs"],
+)
+
+
+def evidence(
+    excerpt: str,
+    *,
+    url: str = "https://www.phila.gov/programs/soccer",
+    age_h: int = 1,
+    sha: str = DOC_SHA,
+) -> EvidenceRecord:
+    return EvidenceRecord(
+        id=uuid.uuid4(),
+        url=url,
+        retrieved_at=NOW - timedelta(hours=age_h),
+        excerpt=excerpt,
+        doc_sha256=sha,
+        source_quality="OFFICIAL",
+    )
+
+
+def claim(field: str, value: str, ev: EvidenceRecord) -> Claim:
+    return Claim(field=field, value=value, evidence_id=ev.id)
+
+
+def verify(
+    claims: list[Claim], *evs: EvidenceRecord, docs: dict[str, str] | None = None
+) -> list[VerifiedClaim]:
+    return verify_claims(
+        claims, {e.id: e for e in evs}, docs if docs is not None else {DOC_SHA: DOC}, now=NOW
+    )
+
+
+def test_supported_when_value_in_excerpt_and_excerpt_in_doc() -> None:
+    ev = evidence("children ages 7–9")
+    [v] = verify([claim("age_range", "ages 7–9", ev)], ev)
+    assert v.supported and v.reason == "supported by source text"
+
+
+def test_unsupported_when_excerpt_not_in_doc() -> None:
+    ev = evidence("children ages 5–6")  # tampered: not in the fetched document
+    [v] = verify([claim("age_range", "ages 5–6", ev)], ev)
+    assert not v.supported and v.reason == "excerpt not found in document"
+
+
+def test_unsupported_when_value_not_in_excerpt() -> None:
+    ev = evidence("Registration opens March 1, 2026")
+    [v] = verify([claim("fee", "$40", ev)], ev)
+    assert not v.supported and v.reason == "value not in excerpt"
+
+
+def test_unsupported_when_evidence_missing() -> None:
+    ev = evidence("children ages 7–9")
+    [v] = verify([claim("age_range", "ages 7–9", ev)])
+    assert not v.supported and v.reason == "evidence not found"
+
+
+def test_stale_evidence_is_unsupported() -> None:
+    ev = evidence("children ages 7–9", age_h=25)
+    [v] = verify([claim("age_range", "ages 7–9", ev)], ev)
+    assert not v.supported and v.reason == "evidence older than 24h"
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "expected"),
+    [
+        ("March 1, 2026", "date", "2026-03-01"),
+        ("2026-03-01", "date", "2026-03-01"),
+        ("03/01/2026", "date", "2026-03-01"),
+        ("Mar 1 2026", "date", "2026-03-01"),
+        ("$40.00", "money", "40.00"),
+        ("40 dollars", "money", "40.00"),
+        ("USD 1,250", "money", "1250.00"),
+        ("  Ages  7–9 ", "text", "ages 7-9"),
+        ("Fairmount Park,\nField 3", "text", "fairmount park, field 3"),
+    ],
+)
+def test_normalize(value: str, kind: str, expected: str) -> None:
+    assert normalize(value, kind) == expected  # type: ignore[arg-type]
+
+
+def test_date_normalization_matches_variants() -> None:
+    ev = evidence("Registration opens March 1, 2026")
+    [v] = verify([claim("registration_period", "2026-03-01", ev)], ev)
+    assert v.supported
+
+
+def test_missing_fee_yields_partial_with_not_published() -> None:
+    ev = evidence("Summer Soccer Skills Camp")
+    verified = verify(
+        [
+            claim("program_name", "Summer Soccer Skills Camp", ev),
+            claim("age_range", "ages 7–9", evidence("children ages 7–9")),
+        ],
+        ev,
+    )
+    # second claim has no evidence in the map -> unsupported; fee has no claim at all
+    receipt = build_receipt(INTENT, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert [c.field for c in receipt.confirmed] == ["program_name"]
+    assert [c.field for c in receipt.uncertain] == ["age_range"]
+    assert receipt.missing == [
+        {"field": "registration_period", "value": "Not published"},
+        {"field": "location", "value": "Not published"},
+        {"field": "fee", "value": "Not published"},
+    ]
+
+
+def test_kind_inferred_from_field_name() -> None:
+    ev = evidence("Fee: $40 per child")
+    assert claim("registration_period", "x", ev).kind == "date"
+    assert claim("fee", "$40", ev).kind == "money"
+    assert claim("location", "x", ev).kind == "text"
+    [v] = verify([claim("fee", "40.00", ev)], ev, docs={DOC_SHA: "Fee: $40 per child"})
+    assert v.supported
+
+
+def test_all_predicate_fields_supported_yields_verified() -> None:
+    intent = INTENT.model_copy(update={"success_predicate": ["program_name", "age_range"]})
+    e1, e2 = evidence("Summer Soccer Skills Camp"), evidence("children ages 7–9")
+    verified = verify(
+        [
+            claim("program_name", "Summer Soccer Skills Camp", e1),
+            claim("age_range", "ages 7–9", e2),
+        ],
+        e1,
+        e2,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "VERIFIED"
+    assert receipt.uncertain == [] and receipt.missing == []
+    assert receipt.next_action == {"label": "Open official page", "url": e1.url}
+
+
+def test_conflicting_dates_two_sources_yields_partial_with_both_claims_uncertain() -> None:
+    other_doc = "Registration opens March 8, 2026 for all camps."
+    e1 = evidence("Registration opens March 1, 2026")
+    e2 = evidence(
+        "Registration opens March 8, 2026", url="https://camps.example/list", sha="b" * 64
+    )
+    intent = INTENT.model_copy(update={"success_predicate": ["registration_period"]})
+    verified = verify(
+        [
+            claim("registration_period", "March 1, 2026", e1),
+            claim("registration_period", "March 8, 2026", e2),
+        ],
+        e1,
+        e2,
+        docs={DOC_SHA: DOC, "b" * 64: other_doc},
+    )
+    assert all(v.supported for v in verified)
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert receipt.confirmed == []
+    assert {c.value for c in receipt.uncertain} == {"March 1, 2026", "March 8, 2026"}
+
+
+def test_unsupported_claim_for_predicate_field_blocks_verified() -> None:
+    e1, e2 = evidence("Summer Soccer Skills Camp"), evidence("children ages 7–9")
+    intent = INTENT.model_copy(update={"success_predicate": ["program_name"]})
+    verified = verify(
+        [
+            claim("program_name", "Summer Soccer Skills Camp", e1),
+            claim("program_name", "Winter Camp", e2),
+        ],
+        e1,
+        e2,
+    )
+    assert build_receipt(intent, verified, None).status == "PARTIAL"
+
+
+def test_blocked_code_yields_blocked() -> None:
+    receipt = build_receipt(INTENT, [], "POLICY_PRIVATE_ADDRESS")
+    assert receipt.status == "BLOCKED"
+    assert receipt.blocked_code == "POLICY_PRIVATE_ADDRESS"
+    assert receipt.next_action is None
+    assert len(receipt.missing) == len(INTENT.success_predicate)
+
+
+def test_non_official_source_cta_label() -> None:
+    ev = evidence("Summer Soccer Skills Camp", url="https://camps.example/list")
+    ev = ev.model_copy(update={"source_quality": "THIRD_PARTY"})
+    intent = INTENT.model_copy(update={"success_predicate": ["program_name"]})
+    receipt = build_receipt(
+        intent, verify([claim("program_name", "Summer Soccer Skills Camp", ev)], ev), None
+    )
+    assert receipt.next_action == {"label": "Open source page", "url": ev.url}
+
+
+def test_receipt_never_says_registered() -> None:
+    ev = evidence("Summer Soccer Skills Camp")
+    receipt = build_receipt(
+        INTENT, verify([claim("program_name", "Summer Soccer Skills Camp", ev)], ev), None
+    )
+    assert "registered" not in receipt.model_dump_json().lower()
+
+
+def test_classify_source_gov_official() -> None:
+    assert classify_source("https://www.phila.gov/parks/soccer", INTENT) == "OFFICIAL"
+    assert classify_source("https://parks.pa.us/x", INTENT) == "OFFICIAL"
+
+
+def test_classify_source_task_url_host_organization() -> None:
+    assert (
+        classify_source("https://www.fairmountparks.example/programs/soccer", INTENT)
+        == "ORGANIZATION"
+    )
+
+
+def test_classify_source_aggregator_third_party() -> None:
+    assert classify_source("https://activityhero.example/listing/123", INTENT) == "THIRD_PARTY"
+    assert classify_source("https://notphila.gov.evil.example/", INTENT) == "THIRD_PARTY"
+
+
+def test_excerpt_limited_to_500_chars() -> None:
+    with pytest.raises(ValueError, match="500"):
+        evidence("x" * 501)

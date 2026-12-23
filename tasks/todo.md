@@ -96,7 +96,7 @@ Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-
 - [ ] Task 9: intent via mock model, clarification loop
 - [ ] Task 10: policy controller and SSRF URL policy
 - [ ] Task 11: safe fetch and extraction
-- [ ] Task 12: deterministic verifier and receipt
+- [x] Task 12: Claim/EvidenceRecord/VerifiedClaim/Receipt, normalize(text|date|money), verify_claims (excerpt-in-doc provenance, 24h staleness), build_receipt (VERIFIED/PARTIAL/BLOCKED, conflicts -> uncertain, Not published), classify_source via official_hosts.json registry (unit: 27 tests)
 - [ ] Task 13: FIND orchestrator with crash recovery
 - [ ] Task 14: cancellation
 - [ ] Task 15: usage ledger and /v1/usage

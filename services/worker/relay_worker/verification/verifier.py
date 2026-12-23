@@ -1,0 +1,222 @@
+"""Deterministic verification. A claim is *supported* when its normalized value
+appears in the evidence excerpt and the excerpt appears verbatim in the fetched
+document (provenance, not entailment). The receipt reports supported claims as
+"supported by source text", never as proven. Receipts never use the word
+"Registered": RELAY reads, it does not act."""
+
+import json
+import re
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from relay_worker.providers.model import Intent
+
+SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
+Kind = Literal["text", "date", "money"]
+MAX_EVIDENCE_AGE = timedelta(hours=24)
+NOT_PUBLISHED = "Not published"
+_REGISTRY = json.loads((Path(__file__).parent / "official_hosts.json").read_text(encoding="utf-8"))
+_MONTHS = {
+    m: i
+    for i, names in enumerate(
+        [
+            ("jan", "january"),
+            ("feb", "february"),
+            ("mar", "march"),
+            ("apr", "april"),
+            ("may",),
+            ("jun", "june"),
+            ("jul", "july"),
+            ("aug", "august"),
+            ("sep", "sept", "september"),
+            ("oct", "october"),
+            ("nov", "november"),
+            ("dec", "december"),
+        ],
+        start=1,
+    )
+    for m in names
+}
+
+
+def kind_for(field: str) -> Kind:
+    name = field.lower()
+    if any(k in name for k in ("date", "period", "deadline")):
+        return "date"
+    if any(k in name for k in ("fee", "price", "cost")):
+        return "money"
+    return "text"
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: str
+    value: str
+    evidence_id: UUID
+    kind: Kind = "text"
+
+    @model_validator(mode="before")
+    @classmethod
+    def _default_kind(cls, data: object) -> object:
+        if isinstance(data, dict) and "kind" not in data and isinstance(data.get("field"), str):
+            return {**data, "kind": kind_for(data["field"])}
+        return data
+
+
+class EvidenceRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: UUID
+    url: str
+    retrieved_at: datetime
+    excerpt: str = Field(max_length=500)
+    doc_sha256: str = Field(min_length=64, max_length=64)
+    source_quality: SourceQuality
+
+
+class VerifiedClaim(BaseModel):
+    claim: Claim
+    supported: bool
+    reason: str
+    evidence: EvidenceRecord | None = None
+
+
+class Receipt(BaseModel):
+    status: Literal["VERIFIED", "PARTIAL", "BLOCKED"]
+    confirmed: list[Claim]
+    uncertain: list[Claim]
+    missing: list[dict[str, str]]
+    next_action: dict[str, str] | None
+    blocked_code: str | None = None
+
+
+def normalize(value: str, kind: Kind) -> str:
+    text = re.sub(r"\s+", " ", value).strip().lower().replace("–", "-").replace("—", "-")
+    if kind == "date":
+        if m := re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text):
+            return f"{m[1]}-{int(m[2]):02d}-{int(m[3]):02d}"
+        if m := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{4})", text):
+            return f"{m[3]}-{int(m[1]):02d}-{int(m[2]):02d}"
+        if m := re.fullmatch(r"([a-z]+)\.? (\d{1,2}),? (\d{4})", text):
+            if month := _MONTHS.get(m[1]):
+                return f"{m[3]}-{month:02d}-{int(m[2]):02d}"
+        return text
+    if kind == "money":
+        if m := re.search(r"\d[\d,]*(?:\.\d+)?", text):
+            return f"{float(m[0].replace(',', '')):.2f}"
+        return text
+    return text
+
+
+def _dates_in(text: str) -> set[str]:
+    found = set()
+    for m in re.finditer(
+        r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|[A-Za-z]+\.? \d{1,2},? \d{4}", text
+    ):
+        found.add(normalize(m[0], "date"))
+    return found
+
+
+def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
+    if claim.kind == "date":
+        return normalize(claim.value, "date") in _dates_in(excerpt)
+    if claim.kind == "money":
+        amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
+        return normalize(claim.value, "money") in amounts
+    return normalize(claim.value, "text") in normalize(excerpt, "text")
+
+
+def verify_claims(
+    claims: list[Claim],
+    evidence_by_id: dict[UUID, EvidenceRecord],
+    documents_by_sha: dict[str, str],
+    *,
+    now: datetime,
+) -> list[VerifiedClaim]:
+    out: list[VerifiedClaim] = []
+    for claim in claims:
+        ev = evidence_by_id.get(claim.evidence_id)
+        if ev is None:
+            out.append(VerifiedClaim(claim=claim, supported=False, reason="evidence not found"))
+            continue
+        doc = documents_by_sha.get(ev.doc_sha256)
+        if now - ev.retrieved_at > MAX_EVIDENCE_AGE:
+            reason = "evidence older than 24h"
+        elif doc is None or ev.excerpt not in doc:
+            reason = "excerpt not found in document"
+        elif not _value_in_excerpt(claim, ev.excerpt):
+            reason = "value not in excerpt"
+        else:
+            reason = "supported by source text"
+        out.append(
+            VerifiedClaim(
+                claim=claim, supported=reason.startswith("supported"), reason=reason, evidence=ev
+            )
+        )
+    return out
+
+
+def build_receipt(
+    intent: Intent, verified: list[VerifiedClaim], blocked_code: str | None
+) -> Receipt:
+    confirmed: list[Claim] = []
+    uncertain: list[Claim] = []
+    by_field: dict[str, list[VerifiedClaim]] = {}
+    for v in verified:
+        by_field.setdefault(v.claim.field, []).append(v)
+    for items in by_field.values():
+        supported = [v for v in items if v.supported]
+        values = {normalize(v.claim.value, v.claim.kind) for v in supported}
+        if len(values) == 1 and len(supported) == len(items):
+            confirmed.extend(v.claim for v in items)
+        else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed
+            uncertain.extend(v.claim for v in items)
+    confirmed_fields = {c.field for c in confirmed}
+    claimed_fields = confirmed_fields | {c.field for c in uncertain}
+    # A field with an uncertain claim is listed under uncertain, not as "Not published".
+    missing = [
+        {"field": f, "value": NOT_PUBLISHED}
+        for f in intent.success_predicate
+        if f not in claimed_fields
+    ]
+    if blocked_code is not None:
+        status: Literal["VERIFIED", "PARTIAL", "BLOCKED"] = "BLOCKED"
+    elif all(f in confirmed_fields for f in intent.success_predicate):
+        status = "VERIFIED"
+    else:
+        status = "PARTIAL"
+    return Receipt(
+        status=status,
+        confirmed=confirmed,
+        uncertain=uncertain,
+        missing=missing,
+        next_action=None if status == "BLOCKED" else _next_action(verified, confirmed),
+        blocked_code=blocked_code,
+    )
+
+
+def _next_action(verified: list[VerifiedClaim], confirmed: list[Claim]) -> dict[str, str] | None:
+    confirmed_ids = {c.evidence_id for c in confirmed}
+    ranked = sorted(
+        (v.evidence for v in verified if v.evidence is not None),
+        key=lambda e: (e.id not in confirmed_ids, e.source_quality != "OFFICIAL"),
+    )
+    if not ranked:
+        return None
+    best = ranked[0]
+    label = "Open official page" if best.source_quality == "OFFICIAL" else "Open source page"
+    return {"label": label, "url": best.url}
+
+
+def classify_source(url: str, intent: Intent) -> SourceQuality:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if host in _REGISTRY["hosts"] or any(host.endswith(s) for s in _REGISTRY["suffixes"]):
+        return "OFFICIAL"
+    origins = {(urlsplit(o).hostname or "").lower() for o in intent.allowed_origins}
+    if host in origins:
+        return "ORGANIZATION"
+    return "THIRD_PARTY"
