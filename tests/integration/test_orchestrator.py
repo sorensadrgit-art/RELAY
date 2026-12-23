@@ -281,9 +281,10 @@ async def test_all_candidates_denied_yields_blocked_with_alternative_text(
     assert "public" in last.payload["message"].lower()  # tells the person what to try instead
 
 
-async def test_deadline_exceeded_yields_partial_with_policy_deadline(
+async def test_deadline_before_any_page_is_read_yields_blocked_not_partial(
     admin_engine: AsyncEngine, worker_engine: AsyncEngine
 ) -> None:
+    # Nothing was read, so "Not published" would be a claim about pages never seen.
     tid = await _seed(admin_engine, "https://fixture.example/")
     await run_once(worker_engine, deps(clock=lambda: datetime.now(UTC) + timedelta(hours=1)), "w1")
     actions = await _all(
@@ -292,11 +293,58 @@ async def test_deadline_exceeded_yields_partial_with_policy_deadline(
     assert [(a.state, a.result["code"]) for a in actions] == [("DENIED", "POLICY_DEADLINE")]
     assert (
         await _one(admin_engine, "SELECT state FROM tasks WHERE id = :t", tid)
-    ).state == "PARTIAL"
+    ).state == "BLOCKED"
     last = (await _events(admin_engine, tid))[-1]
-    assert last.type == "task.partial"
-    assert (last.payload["status"], last.payload["stop_code"]) == ("PARTIAL", "POLICY_DEADLINE")
-    assert last.payload["receipt"]["status"] == "PARTIAL"  # the stream carries the receipt
+    assert last.type == "task.blocked"
+    assert (last.payload["status"], last.payload["code"]) == ("BLOCKED", "POLICY_DEADLINE")
+    assert "time" in last.payload["message"].lower()
+    assert last.payload["receipt"]["status"] == "BLOCKED"  # the stream carries the receipt
+
+
+async def test_deadline_restarts_when_a_task_resumes_after_clarification(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    # A task that asked a question and was re-queued carries an old task.running event.
+    # The 90 s budget belongs to this run, not to the one that stopped to ask.
+    tid = await _seed(admin_engine, "https://fixture.example/")
+    async with admin_engine.begin() as conn:
+        for seq, ty, hours_ago in ((3, "task.running", 2), (4, "task.queued", 0)):
+            await conn.execute(
+                text(
+                    "INSERT INTO task_events (task_id, seq, type, payload, at) VALUES "
+                    "(:t, :s, :ty, '{}'::jsonb, now() - make_interval(hours => :h))"
+                ),
+                {"t": tid, "s": seq, "ty": ty, "h": hours_ago},
+            )
+    assert await run_once(worker_engine, deps(), "w1")
+    actions = await _all(admin_engine, "SELECT state FROM tool_actions WHERE task_id = :t", tid)
+    assert [a.state for a in actions] == ["COMPLETED"]
+    assert (
+        await _one(admin_engine, "SELECT state FROM tasks WHERE id = :t", tid)
+    ).state == "PARTIAL"
+
+
+async def test_unreachable_page_is_skipped_not_fatal(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("connection refused", request=request)
+
+    tid = await _seed(admin_engine, "https://fixture.example/")
+    d = deps()
+    d.transport = httpx.MockTransport(refuse)
+    assert await run_once(worker_engine, d, "w1")
+    actions = await _all(
+        admin_engine, "SELECT state, result FROM tool_actions WHERE task_id = :t", tid
+    )
+    assert [(a.state, a.result["code"]) for a in actions] == [("FAILED", "FETCH_TRANSPORT")]
+    row = await _one(
+        admin_engine,
+        "SELECT t.state, j.state AS job_state FROM tasks t JOIN jobs j ON j.task_id = t.id "
+        "WHERE t.id = :t",
+        tid,
+    )
+    assert (row.state, row.job_state) == ("BLOCKED", "done")  # one attempt, no retries
 
 
 async def test_no_job_returns_false(worker_engine: AsyncEngine) -> None:

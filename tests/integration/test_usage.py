@@ -45,7 +45,7 @@ async def test_ledger_counts_tool_actions(
     assert (ledger.model_input_tokens, ledger.model_output_tokens) == (0, 0)
 
 
-async def test_budget_exhausted_stops_with_partial_and_code(
+async def test_budget_exhausted_before_any_fetch_is_blocked_with_code(
     admin_engine: AsyncEngine, worker_engine: AsyncEngine
 ) -> None:
     # the "expensive" fixture declares cost_cents = 10, the whole cap, before any fetch
@@ -56,7 +56,7 @@ async def test_budget_exhausted_stops_with_partial_and_code(
     )
     assert await run_once(worker_engine, make_deps(), "w1")
     [task] = await rows(admin_engine, "SELECT state FROM tasks WHERE id = :t", t=tid)
-    assert task.state == "PARTIAL"
+    assert task.state == "BLOCKED"
     actions = await rows(
         admin_engine, "SELECT state, result FROM tool_actions WHERE task_id = :t", t=tid
     )
@@ -68,15 +68,15 @@ async def test_budget_exhausted_stops_with_partial_and_code(
         "SELECT type, payload FROM task_events WHERE task_id = :t ORDER BY seq DESC LIMIT 1",
         t=tid,
     )
-    assert (last.type, last.payload["status"], last.payload["stop_code"]) == (
-        "task.partial",
-        "PARTIAL",
+    assert (last.type, last.payload["status"], last.payload["code"]) == (
+        "task.blocked",
+        "BLOCKED",
         "POLICY_BUDGET",
     )
     [receipt] = await rows(
         admin_engine, "SELECT status, missing FROM receipts WHERE task_id = :t", t=tid
     )
-    assert receipt.status == "PARTIAL" and receipt.missing == [
+    assert receipt.status == "BLOCKED" and receipt.missing == [
         {"field": "program_name", "value": "Not published"}
     ]
 

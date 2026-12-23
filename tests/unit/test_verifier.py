@@ -260,3 +260,7 @@ def test_classify_source_aggregator_third_party() -> None:
 def test_excerpt_limited_to_500_chars() -> None:
     with pytest.raises(ValueError, match="500"):
         evidence("x" * 501)
+
+
+def test_classify_source_dot_us_is_not_official() -> None:
+    assert classify_source("https://summersoccer.us/camp", INTENT) != "OFFICIAL"

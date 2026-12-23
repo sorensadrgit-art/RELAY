@@ -141,3 +141,36 @@ async def test_failed_attempt_is_retried_after_run_after(
     async with worker_engine.begin() as conn:
         job = await lease_job(conn, "w-a")
     assert job is not None and job.attempt == 2
+
+
+async def test_dead_job_on_cancel_requested_task_marks_it_cancelled(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    # CANCEL_REQUESTED -> FAILED is not a legal transition; the task must end CANCELLED.
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    async with admin_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE tasks SET state = 'CANCEL_REQUESTED' "
+                "WHERE id = (SELECT task_id FROM jobs WHERE id = :j)"
+            ),
+            {"j": jid},
+        )
+        await conn.execute(
+            text("UPDATE jobs SET attempt = :n WHERE id = :j"), {"n": MAX_ATTEMPTS - 1, "j": jid}
+        )
+    async with worker_engine.begin() as conn:
+        job = await lease_job(conn, "w-a")
+        assert job is not None and job.attempt == MAX_ATTEMPTS
+        await fail(conn, jid, "w-a", "boom", retry_in_s=0)
+    async with admin_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT j.state AS job_state, t.state AS task_state "
+                    "FROM jobs j JOIN tasks t ON t.id = j.task_id WHERE j.id = :j"
+                ),
+                {"j": jid},
+            )
+        ).one()
+    assert (row.job_state, row.task_state) == ("dead", "CANCELLED")
