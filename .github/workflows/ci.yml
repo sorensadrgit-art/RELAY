@@ -58,7 +58,7 @@ jobs:
           enable-cache: true
       - name: Audit locked Python dependencies (runtime and dev)
         run: |
-          uv export --all-groups --no-emit-project --no-hashes --format requirements-txt -o requirements-audit.txt
+          uv export --all-groups --no-emit-workspace --no-hashes --format requirements-txt -o requirements-audit.txt
           uvx pip-audit --strict --no-deps --progress-spinner off -r requirements-audit.txt
 
   unit:
@@ -94,7 +94,12 @@ jobs:
           enable-cache: true
       - run: uv sync --all-groups
       - name: Integration tests (must not skip in CI)
-        run: uv run pytest tests/integration -q -rs --strict-markers -p no:cacheprovider 2>&1 | tee integration.log; test "${PIPESTATUS[0]}" -eq 0
+        run: |
+          set +e
+          uv run pytest tests/integration -q -rs --strict-markers -p no:cacheprovider 2>&1 | tee integration.log
+          status=${PIPESTATUS[0]}
+          { echo '### integration (tail)'; echo '```'; tail -n 120 integration.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
       - name: Fail if any integration test was skipped
         run: '! grep -E "^SKIPPED|[0-9]+ skipped" integration.log'
 
