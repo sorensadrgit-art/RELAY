@@ -100,5 +100,5 @@ Branch `plan-1/foundation-first-slice`. Plan: docs/superpowers/plans/2026-12-23-
 - [ ] Task 13: FIND orchestrator with crash recovery
 - [x] Task 14: POST /v1/tasks/{id}/cancellations (202 CancellationRead; idempotent; idle tasks finalised in-request; 409 NOT_CANCELLABLE; 404 other owner); worker: revocation check before every action and state write, 0.5 s watcher, grace-bounded fetch abort (CANCEL_GRACE_S=5), in-flight action CANCELLED, task.cancelled terminal event (integration: 7, CI only; RED commit 291df20)
 - [ ] Task 15: usage ledger and /v1/usage
-- [ ] Task 16: thin accessible web client
+- [x] Task 16: apps/web (Next 16 app router): Composer, EventList (live log), Receipt (status label + token, facts table with source links, Not published, exact CTA), generated OpenAPI types (drift-checked in CI), dev token in localStorage, 1 s event polling, Stop button; Vitest+Testing Library+jest-axe (10), Playwright find.spec (CI e2e job: real API+worker+Postgres, fixture web mode) and screens.spec (mocked API) -> docs/evidence/plan1/*.png at 390 and 1440
 - [ ] Task 17: verification gate and REPORT.md
