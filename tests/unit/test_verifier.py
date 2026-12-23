@@ -111,6 +111,13 @@ def test_date_normalization_matches_variants() -> None:
     assert v.supported
 
 
+def test_date_range_supported_when_both_dates_in_excerpt() -> None:
+    ev = evidence("Registration opens March 1, 2026 and closes April 15, 2026.")
+    [ok] = verify([claim("registration_period", "March 1, 2026 – April 15, 2026", ev)], ev)
+    [bad] = verify([claim("registration_period", "March 1, 2026 – April 30, 2026", ev)], ev)
+    assert ok.supported and not bad.supported
+
+
 def test_missing_fee_yields_partial_with_not_published() -> None:
     ev = evidence("Summer Soccer Skills Camp")
     verified = verify(

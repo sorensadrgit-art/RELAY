@@ -1,0 +1,73 @@
+"""Worker entry point: lease -> run -> complete, forever. Offline providers only
+in P0 (mock model, fixture search); browser automation stays disabled."""
+
+import asyncio
+import os
+import socket
+from pathlib import Path
+
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from relay_api.db import make_engine
+from relay_api.settings import Settings
+from relay_worker.orchestrator import Deps, run_job
+from relay_worker.policy import PolicyController, UrlPolicy
+from relay_worker.providers.model import MockModelProvider
+from relay_worker.providers.search import FixtureSearchProvider
+from relay_worker.queue import complete, fail, lease_job
+
+IDLE_S = 0.5
+RETRY_S = 5
+
+
+async def run_once(engine: AsyncEngine, deps: Deps, worker_id: str, lease_s: int = 30) -> bool:
+    """Lease and run one job. Returns False when the queue was empty."""
+    async with engine.begin() as conn:
+        job = await lease_job(conn, worker_id, lease_s)
+    if job is None:
+        return False
+    try:
+        await run_job(engine, job, deps, asyncio.Event())
+    except Exception as exc:  # noqa: BLE001 - the job system owns retries
+        async with engine.begin() as conn:
+            await fail(
+                conn, job.id, worker_id, f"{type(exc).__name__}: {exc}"[:200], retry_in_s=RETRY_S
+            )
+        return True
+    async with engine.begin() as conn:
+        await complete(conn, job.id, worker_id)
+    return True
+
+
+def build_deps(settings: Settings) -> Deps:
+    if settings.model_provider != "mock" or settings.search_provider != "fixture":
+        raise RuntimeError(
+            "P0 worker supports only RELAY_MODEL_PROVIDER=mock and RELAY_SEARCH_PROVIDER=fixture"
+        )
+    fixtures = Path(settings.fixture_dir)
+    return Deps(
+        settings=settings,
+        model=MockModelProvider(fixtures / "model"),
+        search=FixtureSearchProvider(fixtures / "search" / "find.json"),
+        policy=PolicyController(settings),
+        url_policy=UrlPolicy(),
+    )
+
+
+async def main() -> None:
+    settings = Settings()
+    if not settings.worker_database_url:
+        raise SystemExit("RELAY_WORKER_DATABASE_URL is required")
+    engine = make_engine(settings.worker_database_url)
+    deps = build_deps(settings)
+    worker_id = f"{socket.gethostname()}:{os.getpid()}"
+    try:
+        while True:
+            if not await run_once(engine, deps, worker_id):
+                await asyncio.sleep(IDLE_S)
+    finally:
+        await engine.dispose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

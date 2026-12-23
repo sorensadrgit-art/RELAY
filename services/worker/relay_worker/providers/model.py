@@ -21,6 +21,16 @@ class Intent(BaseModel):
     clarification: str | None = None
 
 
+class ClaimDraft(BaseModel):
+    """A claim the model proposes from page text; the verifier decides if it holds."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    field: str
+    value: str
+    excerpt: str = Field(max_length=500)
+
+
 @dataclass(frozen=True)
 class MalformedOutput:
     raw: str  # kept for diagnostics only; never written to events or logs
@@ -30,6 +40,10 @@ class ModelProvider(Protocol):
     async def propose_intent(
         self, objective: str, context: dict[str, Any], answers: dict[str, str]
     ) -> Intent | MalformedOutput: ...
+
+    async def extract_claims(
+        self, objective: str, intent: Intent, text: str
+    ) -> list[ClaimDraft]: ...
 
 
 class MockModelProvider:
@@ -71,3 +85,7 @@ class MockModelProvider:
                 }
             )
         return intent
+
+    async def extract_claims(self, objective: str, intent: Intent, text: str) -> list[ClaimDraft]:
+        drafts = [ClaimDraft.model_validate(c) for c in self._pick(objective).get("claims", [])]
+        return [d for d in drafts if d.field in intent.success_predicate]

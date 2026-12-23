@@ -24,7 +24,10 @@ from relay_worker.providers.search import FixtureSearchProvider
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 HTML = (FIXTURES / "web" / "summer_soccer" / "index.html").read_bytes()
-OTHER = b"<html><body><main><h1>Other camp</h1><p>Registration opens March 8, 2026.</p></main></body></html>"
+OTHER = (
+    b"<html><body><main><h1>Other camp</h1>"
+    b"<p>Registration opens March 8, 2026.</p></main></body></html>"
+)
 PUBLIC = "93.184.216.34"
 DNS = {"fixture.example": [PUBLIC], "other.example": ["2.2.2.2"]}
 OBJECTIVE = "Find the summer soccer program for my 8 year old in Philadelphia"
@@ -85,7 +88,8 @@ async def _seed(admin_engine: AsyncEngine, context_url: str | None = None) -> uu
         for seq, ty, p in ((1, "task.received", payload), (2, "task.queued", {})):
             await conn.execute(
                 text(
-                    "INSERT INTO task_events (task_id, seq, type, payload) VALUES (:t, :s, :ty, CAST(:p AS jsonb))"
+                    "INSERT INTO task_events (task_id, seq, type, payload) "
+                    "VALUES (:t, :s, :ty, CAST(:p AS jsonb))"
                 ),
                 {"t": tid, "s": seq, "ty": ty, "p": json.dumps(p)},
             )

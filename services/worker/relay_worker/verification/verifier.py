@@ -122,8 +122,9 @@ def _dates_in(text: str) -> set[str]:
 
 
 def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
-    if claim.kind == "date":
-        return normalize(claim.value, "date") in _dates_in(excerpt)
+    if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
+        wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
+        return wanted <= _dates_in(excerpt)
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         return normalize(claim.value, "money") in amounts
