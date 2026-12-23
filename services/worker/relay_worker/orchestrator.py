@@ -41,6 +41,8 @@ from relay_worker.verification.verifier import (
     VerifiedClaim,
     build_receipt,
     classify_source,
+    kind_for,
+    normalize,
     verify_claims,
 )
 
@@ -172,6 +174,8 @@ async def _start(
 
 
 async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
+    if intent.task_type == "EXTRACT" and run.context_url:  # the user named the page
+        return [run.context_url]
     urls = ([run.context_url] if run.context_url else []) + await deps.search.candidates(
         run.objective, intent
     )
@@ -277,8 +281,18 @@ async def _step(
         return
 
     extracted = extract_text(fetched)
+    # Provenance document: body text plus the page's links, so a destination claim
+    # must point at a link the page really carries.
+    document = extracted.text + "\n" + "\n".join(extracted.links)
     quality = classify_source(fetched.url_final, intent)
-    drafts = await deps.model.extract_claims(run.objective, intent, extracted.text)
+    drafts = await deps.model.extract_claims(run.objective, intent, document)
+    denied_urls = frozenset(
+        {
+            normalize(d.value, "url")
+            for d in drafts
+            if kind_for(d.field) == "url" and await _url_denial(d.value, deps) is not None
+        }
+    )
     async with engine.begin() as conn:
         await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fence: lease lost during fetch?
         claims: list[Claim] = []
@@ -310,7 +324,7 @@ async def _step(
             )
             claims.append(Claim(field=draft.field, value=draft.value, evidence_id=ev_id))
         verified = verify_claims(
-            claims, evidence, {fetched.sha256: extracted.text}, now=deps.clock()
+            claims, evidence, {fetched.sha256: document}, now=deps.clock(), denied_urls=denied_urls
         )
         run.verified.extend(verified)
         run.completed += 1

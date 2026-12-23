@@ -94,4 +94,5 @@ class MockModelProvider:
 
     async def extract_claims(self, objective: str, intent: Intent, text: str) -> list[ClaimDraft]:
         drafts = [ClaimDraft.model_validate(c) for c in self._pick(objective).get("claims", [])]
-        return [d for d in drafts if d.field in intent.success_predicate]
+        # Grounded like a real extractor: only claims whose excerpt is on this page.
+        return [d for d in drafts if d.field in intent.success_predicate and d.excerpt in text]
