@@ -1,6 +1,7 @@
 """POST /v1/privacy/exports and /v1/privacy/deletion-requests (spec §8 privacy):
 everything of one owner, and nothing of anyone else."""
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -123,3 +124,36 @@ async def test_deletion_removes_everything_of_one_owner_only(
     assert (await api_client.get("/v1/tasks", headers=_auth(token_a))).json()["items"] == []
     (meta,) = [m for (m,) in await _audit(admin_engine, a, "privacy.delete")]
     assert meta == {"tasks": 2, "context_artifacts": 3, "saved_receipts": 2}
+
+
+async def test_deletion_waits_for_an_in_flight_task_creation(
+    api_client: httpx.AsyncClient, mint_token: MintToken, admin_engine: AsyncEngine
+) -> None:
+    """create_task holds the profile row while it inserts; deletion must queue behind it
+    and then see the new task (409), not race past it and delete a profile with a task."""
+    owner = uuid.uuid4()
+    token = mint_token(owner)
+    async with admin_engine.begin() as conn:
+        await conn.execute(text("INSERT INTO profiles (owner_id) VALUES (:o)"), {"o": owner})
+    async with admin_engine.connect() as creating:
+        await creating.begin()
+        await creating.execute(
+            text("SELECT owner_id FROM profiles WHERE owner_id = :o FOR UPDATE"), {"o": owner}
+        )
+        await creating.execute(
+            text(
+                "INSERT INTO tasks (owner_id, state, objective, budget, revision) "
+                "VALUES (:o, 'QUEUED', 'x', '{}'::jsonb, 1)"
+            ),
+            {"o": owner},
+        )
+        request = asyncio.create_task(
+            api_client.post("/v1/privacy/deletion-requests", headers=_auth(token))
+        )
+        await asyncio.sleep(0.5)
+        assert not request.done()
+        await creating.commit()
+    r = await request
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == "TASK_ACTIVE"
+    assert (await _owner_counts(admin_engine, owner))["tasks"] == 1

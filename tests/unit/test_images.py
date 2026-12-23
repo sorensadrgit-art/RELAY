@@ -145,3 +145,20 @@ def test_huge_chunk_png_is_walked_not_decoded() -> None:
     assert time.perf_counter() - started < 1.0
     assert len(out) < 1024
     assert sniff(out).width == 100
+
+
+# Review fix pass: crafted headers must be CONTEXT_INVALID, never a bare exception.
+@pytest.mark.parametrize(
+    "data",
+    [
+        PNG_SIG + chunk(b"IHDR", b"") + chunk(b"IEND", b""),  # IHDR without a body
+        b"\xff\xd8" + seg(0xC0, b"\x08\x00"),  # SOF too short for its dimensions
+        riff([(b"ABCD", b"xx"), (b"VP8X", b"")]),  # empty VP8X that is not the first chunk
+    ],
+)
+def test_crafted_headers_raise_image_error_only(data: bytes) -> None:
+    for fn in (sniff, strip_metadata):
+        try:
+            fn(data)
+        except ImageError as exc:
+            assert exc.code == "CONTEXT_INVALID"

@@ -98,3 +98,9 @@ async def test_rebinding_uses_pinned_ip() -> None:
     with pytest.raises(PolicyDenied) as e:
         await policy.resolve_and_check("https://rebind.example/")
     assert e.value.code == "POLICY_PRIVATE_ADDRESS"
+
+
+async def test_unparseable_url_is_denied_not_an_exception(policy: UrlPolicy) -> None:
+    with pytest.raises(PolicyDenied) as exc:
+        await policy.resolve_and_check("http://[::1")  # urlsplit raises ValueError
+    assert exc.value.code == "POLICY_HOST"

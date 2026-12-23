@@ -101,3 +101,14 @@ def test_plain_validation_errors_keep_their_code(settings: Settings, mint_token:
     )
     assert r.status_code == 422
     assert r.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_context_url_with_userinfo_is_rejected(settings: Settings, mint_token: MintToken) -> None:
+    r = _client(settings).post(
+        "/v1/tasks",
+        json={"objective": "find hours", "context_url": "https://me:s3cret@portal.example/"},
+        headers={"Authorization": f"Bearer {mint_token()}", "Idempotency-Key": "abcdefgi"},
+    )
+    assert r.status_code == 422
+    assert r.json()["code"] == "SENSITIVE_CONTENT"
+    assert "s3cret" not in r.text

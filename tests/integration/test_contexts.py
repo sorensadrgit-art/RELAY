@@ -281,3 +281,26 @@ async def test_dead_job_purges_its_artifact(
         state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
     assert state == "FAILED"
     assert await _row(admin_engine, artifact_id) is None
+
+
+async def test_idle_worker_sweeps_expired_artifacts_of_absent_owners(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The per-request sweep only reaches owners who come back; the worker's idle tick
+    must remove every expired artifact (G-6: purged at 24 h)."""
+    from relay_worker.main import run_once
+    from tests.integration.slice import make_deps
+
+    owner = uuid.uuid4()
+    async with admin_engine.begin() as conn:
+        await conn.execute(text("INSERT INTO profiles (owner_id) VALUES (:o)"), {"o": owner})
+        await conn.execute(
+            text(
+                "INSERT INTO context_artifacts (owner_id, media_type, byte_size, width, height, "
+                "bytes, expires_at) VALUES (:o, 'image/png', 1, 1, 1, '\\\\x00'::bytea, "
+                "now() - interval '1 minute')"
+            ),
+            {"o": owner},
+        )
+    assert not await run_once(worker_engine, make_deps(), "w-sweep")  # nothing queued
+    assert await _count(admin_engine) == 0
