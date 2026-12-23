@@ -1,0 +1,98 @@
+"""Fetch-only web access. Every hop goes through UrlPolicy, which pins the IP:
+we connect to that IP and send the real host in Host and SNI, so DNS rebinding
+cannot redirect the connection. Redirects are followed manually (each re-checked),
+the body is streamed and cut at max_bytes, and only text types are accepted."""
+
+import asyncio
+import hashlib
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from urllib.parse import urljoin
+
+import httpx
+
+from relay_worker.policy import UrlPolicy
+
+USER_AGENT = "RELAY-Reader/0.1 (+https://github.com/sorensadrgit-art/RELAY)"
+ALLOWED_TYPES = frozenset({"text/html", "text/plain", "application/xhtml+xml"})
+_REDIRECTS = {301, 302, 303, 307, 308}
+
+
+class FetchError(Exception):
+    def __init__(self, code: str, detail: str = "") -> None:
+        super().__init__(f"{code}: {detail}" if detail else code)
+        self.code = code
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    url_final: str
+    status: int
+    content_type: str
+    body: bytes
+    sha256: str
+    retrieved_at: datetime
+    hops: list[str]
+
+
+async def safe_public_fetch(
+    url: str,
+    policy: UrlPolicy,
+    *,
+    timeout_s: float = 15,
+    max_bytes: int = 5_000_000,
+    max_redirects: int = 5,
+    cancel: asyncio.Event | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> FetchResult:
+    hops: list[str] = []
+    current = url
+    async with httpx.AsyncClient(
+        transport=transport, follow_redirects=False, timeout=timeout_s, trust_env=False
+    ) as client:
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise FetchError("FETCH_CANCELLED")
+            target = await policy.resolve_and_check(current)
+            hops.append(current)
+            pinned = httpx.URL(current).copy_with(host=target.ip)
+            headers = {
+                "Host": target.host,
+                "User-Agent": USER_AGENT,
+                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
+                "Accept-Language": "en-US",
+            }
+            async with client.stream(
+                "GET", pinned, headers=headers, extensions={"sni_hostname": target.host}
+            ) as response:
+                if response.status_code in _REDIRECTS:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise FetchError("FETCH_BAD_REDIRECT", "redirect without Location")
+                    if len(hops) > max_redirects:
+                        raise FetchError("FETCH_TOO_MANY_REDIRECTS", f"> {max_redirects}")
+                    current = urljoin(current, location)
+                    continue
+                if response.status_code >= 400:
+                    raise FetchError("FETCH_HTTP_STATUS", str(response.status_code))
+                content_type = (
+                    response.headers.get("content-type", "").split(";")[0].strip().lower()
+                )
+                if content_type not in ALLOWED_TYPES:
+                    raise FetchError("FETCH_UNSUPPORTED_TYPE", content_type or "missing")
+                body = bytearray()
+                async for chunk in response.aiter_bytes():
+                    if cancel is not None and cancel.is_set():
+                        raise FetchError("FETCH_CANCELLED")
+                    body += chunk
+                    if len(body) > max_bytes:
+                        raise FetchError("FETCH_TOO_LARGE", f"> {max_bytes} bytes")
+                return FetchResult(
+                    url_final=current,
+                    status=response.status_code,
+                    content_type=content_type,
+                    body=bytes(body),
+                    sha256=hashlib.sha256(body).hexdigest(),
+                    retrieved_at=datetime.now(UTC),
+                    hops=hops,
+                )
