@@ -1,26 +1,32 @@
 """Public API contracts. Exported to packages/contracts/openapi.json."""
 
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
 
 from relay_api.domain.states import TaskState
+from relay_api.sensitive import reject_sensitive
+
+# Free text the user typed: never a password, card or ID number, never a key.
+Clean = Annotated[str, AfterValidator(reject_sensitive)]
 
 
 class TaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    objective: str = Field(min_length=1, max_length=2000)
-    context_url: HttpUrl | None = None
+    objective: Clean = Field(min_length=1, max_length=2000)
+    context_url: (
+        Annotated[HttpUrl, AfterValidator(lambda u: reject_sensitive(str(u)) and u)] | None
+    ) = None
     context_artifact_ids: list[UUID] = Field(default_factory=list, max_length=5)
 
 
 class TaskInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    answer: str = Field(min_length=1, max_length=2000)
+    answer: Clean = Field(min_length=1, max_length=2000)
 
 
 class CancellationRead(BaseModel):
