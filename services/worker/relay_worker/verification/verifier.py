@@ -6,6 +6,7 @@ document (provenance, not entailment). The receipt reports supported claims as
 
 import json
 import re
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -216,7 +217,9 @@ def build_receipt(
     )
 
 
-def _next_action(verified: list[VerifiedClaim], confirmed: list[Claim]) -> dict[str, str] | None:
+def _next_action(
+    verified: list[VerifiedClaim], confirmed: Sequence[Claim]
+) -> dict[str, str] | None:
     confirmed_ids = {c.evidence_id for c in confirmed}
     ranked = sorted(
         (v.evidence for v in verified if v.evidence is not None),
