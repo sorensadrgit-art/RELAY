@@ -1,7 +1,7 @@
 """Public API contracts. Exported to packages/contracts/openapi.json."""
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
@@ -21,6 +21,18 @@ class TaskCreate(BaseModel):
         Annotated[HttpUrl, AfterValidator(lambda u: reject_sensitive(str(u)) and u)] | None
     ) = None
     context_artifact_ids: list[UUID] = Field(default_factory=list, max_length=5)
+
+
+class ContextArtifactRead(BaseModel):
+    """A stored screenshot: metadata only, never the bytes (audit G-2)."""
+
+    id: UUID
+    media_type: Literal["image/png", "image/jpeg", "image/webp"]
+    byte_size: int
+    width: int
+    height: int
+    created_at: datetime
+    expires_at: datetime
 
 
 class TaskInput(BaseModel):

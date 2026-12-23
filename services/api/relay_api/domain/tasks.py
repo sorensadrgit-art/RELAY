@@ -9,6 +9,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from relay_api.auth import Principal
+from relay_api.domain.contexts import attach
 from relay_api.domain.events import append_event
 from relay_api.domain.idempotency import (
     Existing,
@@ -118,6 +119,7 @@ async def create_task(
         {"o": owner, "s": TaskState.RECEIVED, "obj": body.objective, "budget": "{}"},
     )
     task_id = cast(UUID, inserted.scalar_one())
+    await attach(conn, task_id, body.context_artifact_ids)  # 422 rolls the task back
     # Context travels in the outbox payload; the worker reads it from there.
     await append_event(conn, task_id, "task.received", body.model_dump(mode="json"))
     await conn.execute(
