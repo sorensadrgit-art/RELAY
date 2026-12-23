@@ -1,0 +1,82 @@
+# RELAY — Delivery backlog and verification gates
+Proposed, planning only. No tasks commenced. Paths are future candidates, not existing source. Each numbered item is a vertical work package to split into focused small tasks before coding if it spans >5 files. TDD for behavior and explicit acceptance tests. Do not implement until design and plan approved.
+
+| ID | Small deliverable | Depends on | Acceptance / verification | Likely area |
+|---|---|---|---|---|
+| V01 | Define interview script | — | Questions avoid leading; target segment and consent included; review script | docs/research |
+| V02 | Collect recurring real tasks | V01 | 20–30 opt-in adult interviews; anonymized tasks tagged by pain/frequency; review evidence | research |
+| V03 | Manual concierge comparison | V02 | Same tasks tested against manual search/free AI; record completion/time/interventions; review results | tests/evals |
+| V04 | Price and adoption test | V03 | Test proposed tiers; document nonbinding interest vs actual payment intent | research |
+| G0 | Approve product assumptions | V04 | Evidence of recurring tasks, willingness to pay, and selected segment; approve or pivot | plan |
+| S01 | Define intent/task/result contracts | G0 | Typed schemas, state transitions, success predicate and errors; schema tests | packages/contracts |
+| S02 | Threat model and permission matrix | S01 | Assets, threats, scope, denies, retention; independent review | docs |
+| S03 | Browser isolation spike | S02 | Public fixture, deny private network/mutation, cancel, leak test; record cost/time; no production | worker spike |
+| S04 | Model structured-output spike | S01,S02 | Correct and malformed fixture responses, timeout, token/cost telemetry; compare routes | model adapter spike |
+| G1 | Feasibility gate | S03,S04 | Demonstrate safe read-only task in throwaway test; revise estimate based on results | docs |
+| M01 | Initialize minimal dev project | G1 | Reproducible setup, lint/type/build, isolated dev secrets, CI fixture pipeline | apps/web,services/api |
+| M02 | Sign in and profile | M01 | User can sign in/out; session validated, forbidden cross-user access; integration/e2e | auth |
+| M03 | Task creation/status/history shell | S01,M02 | Create task, atomic idempotency, own-task history only; API and UI tests | tasks |
+| M04 | Context upload and retention | M02,M03 | Scoped URL/screenshot, size/type validation, redaction/preview, delete; abuse tests | context |
+| M05 | Intent interpreter and clarification | M03,M04,S04 | Typed goal, unknown input prompts question, invalid output blocked; unit fixtures | intent |
+| M06 | Consent scope and policy gate | M05,S02 | Deny unknown action, origin, stale consent and cross-user; unit/adversarial tests | policy |
+| M07 | Durable queue/events | M03,M06 | Lease, status persistence, retry safe reads, event dedupe, crash/reconnect test | queue |
+| M08 | Read-only search/fetch path | M06,M07 | Official source selected, SSRF/redirect protections, evidence record; fixture tests | retrieval |
+| M09 | Read-only browser path | M08,S03 | Task-isolated browser visits permitted fixture, stops on write/login/captcha; egress/cleanup tests | browser |
+| M10 | Verification and receipt | M08,M09 | Exact evidence values, partial/unknown state, no false success; regression tests | verifier |
+| M11 | Cancellation and recovery | M07,M09 | Stop acknowledged, no new command, worker cleanup, unknown external effect not retried; fault tests | orchestration |
+| G2 | First end-to-end slice | M10,M11 | Public task through both routes, evidence receipt, cancel, tenant isolation; tests/build pass | alpha |
+| M12 | Companion and accessible task UI | M03,M10 | Mobile/desktop states, keyboard, screen reader, reduced motion; visual/manual QA | web UI |
+| M13 | Push-to-talk | M05,M12 | Explicit mic permission, transcript review, no continuous recording; permission denial fallback | voice |
+| M14 | Usage caps and cost tracking | M07,M09 | Hard task budget, per-user quota, metrics redacted; limit tests | metering |
+| M15 | Preferences and privacy requests | M02,M04 | Profile info review/edit, export/delete flow, retention schedule; integration tests | privacy |
+| M16 | Notification/result link | M10,M12 | Secure deep link, no sensitive push content by default; reconnect and notification test | notifications |
+| M17 | Benchmark and evaluation harness | M10,M11,M14 | >=100 versioned supported tasks plus security corpus; accuracy, latency, cost report | evals |
+| M18 | Ops staging and recovery | M11,M14,M15 | Separate keys/DB, monitoring, backup restore, kill switch tested, rollback runbook | infra |
+| G3 | Private alpha release review | M12–M18 | Proposed quality gates, independent security/accessibility review, explicit user approval | release |
+| B01 | Chrome active-tab context | G3 | Explicit invocation, least permission, revoked cross-origin/closed tab behavior; extension tests | extension |
+| B02 | Guidance highlight | B01 | User-invoked target, stale element handling, no deceptive overlay; fixtures | extension UI |
+| B03 | Android share target | G3 | Share URL/image, deny/close safely; physical device tests | android |
+| B04 | Android screen-capture spike | B03 | Session consent, visible indicator, stop, sensitive capture blocked where supported; policy/device evidence | android |
+| B05 | Optional companion overlay | B04 | Permission and store policy review, no obstruction, easy dismissal; real device matrix | android |
+| B06 | Public task watch | M07,M08 | Time-limited watch, rate limits, material change receipt, stop and dedupe; clock tests | watches |
+| B07 | Calendar/form draft | M10 | Preview fields, no automatic external writes; fixture tests | preparations |
+| B08 | Personal billing sandbox | M14 | Entitlements, signed webhook, replay, cancel, clear limits; sandbox tests | billing |
+| G4 | Paid beta decision | B01–B08 | Policy review; compare repeated usage and costs; security and billing evidence; user approves | release |
+| F01 | Independent household profiles | G4,M15 | Invitation/roles; payer cannot inspect private tasks; isolation tests | household |
+| F02 | Explicit result sharing | F01,M10 | Owner shares one result and revokes it; unauthorized read denied | sharing |
+| F03 | Approval-bound connector | G4,M06 | Exact action digest, expires/revision changes, one action, unauthorized writes denied; sandbox | approvals |
+| F04 | Calendar write/readback | F03,B07 | Confirm event fields, provider ID/readback, crash unknown outcome not duplicated; sandbox | connector |
+| F05 | iOS share/intent workflow | G4 | Supported system invocation and handoff, no arbitrary external app control; physical device checks | ios |
+| F06 | Family billing tier | F01,B08 | Plan limits and invitation permissions separated; billing sandbox | family |
+| G5 | Family release readiness | F01–F06 | Privacy counsel/policy review, security regression, retention/deletion, customer support, release approval | release |
+| X01 | Workflow version registry | G5 | Versioned verified recipes, rollback, stale source fallback, eval gate | workflow |
+| X02 | Multilingual voice pilot | G5 | Language coverage and exact task facts tested with fluent reviewers | locale |
+| X03 | Desktop companion discovery | G5 | OS permission review and controlled spike; no sensitive arbitrary control | desktop |
+| X04 | Organization pilot discovery | G5 | Separate tenant requirements, security/compliance review, actual commercial intent | enterprise |
+ 
+## Verification cadence
+After every two or three small tasks: focused unit and integration tests, build checks, one real representative fixture, document evidence and blockers. No unchecked tests represented as passed. High-risk changes receive independent review before progressing. Keep database migrations sequential and backwards compatible. Use test doubles for consequential effects; no real external mutations without explicit permission. Exact test commands depend on the future repository and must be recorded at M01. Release readiness is separate from build completion.
+
+## Proposed release gates
+- Demand: repeat use and willingness to pay demonstrated; reconsider if dominant free alternatives work as well.
+- Feasibility: browser isolation, read-only policy, cancel/reconnect, and real unit economics measured.
+- Private alpha: 90% supported task accuracy, 95% citation correctness, zero false verified completions in suite, zero cross-tenant accesses, no unauthorized external writes, measured latency/cost, accessibility and backup tests.
+- Paid beta: quota/billing sandbox, store/platform policy, privacy and security controls, incident response, support and rollback.
+- Family: independent consent and authorization, no silent sharing, tested scoped writes, policy/legal review.
+- Expansion: individual feature business case plus new threat model and load/operational evaluation.
+
+## Decision record status
+All tasks unchecked and unassigned. Initial release is a proposed read-only public-web concierge, not a universal device controller. Native and paid functionality gated on evidence. No code, dependencies, repo, cloud services, user accounts or external systems modified.
+
+
+## New research-driven adoption gates (before M01 or relevant implementation slice)
+- [ ] U01 Confirm selected dependency version, source SHA, actual license/NOTICE, transitive/model/artifact terms, advisories, provenance and rollback. Document in dependency register. No dependencies authorized by research.
+- [ ] U02 Test one durable queue (PGMQ preferred if supported) against lease expiry, replay, cancel, duplicate input and tenant isolation. Replace alternatives rather than stacking them.
+- [ ] U03 Establish fixture-only public safe-fetch + Trafilatura baseline, source evidence/links/tables, cost and accuracy. No paid provider calls without approval.
+- [ ] U04 Prove model schema validation, bounded tools and independent authorization; direct SDK/Pydantic default, optional PydanticAI only if measured benefit.
+- [ ] U05 Prove browser worker isolation, network deny, mutation deny, prompt injection, no credentials, stop/cleanup with isolated fixtures; keep feature flag OFF unless all pass. Never use MCP as consumer runtime boundary.
+- [ ] U06 Evaluate optional self-hosted Tesseract.js/pypdf with labeled fixtures, resource limits and consent preview; reject if leaks/misses unacceptable; no unsupported document ingestion.
+- [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental CI tooling, no raw data, no paid run without approval.
+- [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval.
+- [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
+See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
