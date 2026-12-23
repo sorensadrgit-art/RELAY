@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -55,5 +55,38 @@ describe("Composer with screenshots", () => {
     await userEvent.type(screen.getByLabelText("What do you need to find?"), "soccer camp{Enter}");
     expect(onSubmit).toHaveBeenCalledWith("soccer camp", undefined, [art.id]);
     vi.unstubAllGlobals();
+  });
+});
+
+describe("Composer with voice", () => {
+  it("appends a transcript to the objective without submitting", async () => {
+    class Fake {
+      static last: Fake;
+      continuous = true;
+      interimResults = true;
+      lang = "";
+      onresult: ((e: unknown) => void) | null = null;
+      onerror = null;
+      onend = null;
+      start = vi.fn();
+      stop = vi.fn();
+      constructor() {
+        Fake.last = this;
+      }
+    }
+    vi.stubGlobal("SpeechRecognition", Fake);
+    const onSubmit = vi.fn();
+    render(<Composer onSubmit={onSubmit} disabled={false} voice />);
+    await userEvent.type(screen.getByLabelText("What do you need to find?"), "find the");
+    await userEvent.click(screen.getByRole("button", { name: "Start talking" }));
+    act(() => Fake.last.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "soccer camp" } }] }));
+    expect(screen.getByLabelText("What do you need to find?")).toHaveValue("find the soccer camp");
+    expect(onSubmit).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows no voice controls when the flag is off", () => {
+    render(<Composer onSubmit={vi.fn()} disabled={false} voice={false} />);
+    expect(screen.queryByRole("button", { name: "Start talking" })).not.toBeInTheDocument();
   });
 });

@@ -3,15 +3,23 @@
 import { useState } from "react";
 
 import { ContextUpload, type Artifact } from "@/components/composer/ContextUpload";
+import { PushToTalk } from "@/components/composer/PushToTalk";
 import { Alert } from "@/components/ui/Alert";
 import { BUTTON, INPUT, PANEL } from "@/lib/ui";
 
 interface Props {
   onSubmit: (objective: string, url: string | undefined, artifactIds: string[]) => Promise<void>;
   disabled: boolean;
+  voice?: boolean;
+  onListening?: (listening: boolean) => void;
 }
 
-export function Composer({ onSubmit, disabled }: Props) {
+export function Composer({
+  onSubmit,
+  disabled,
+  voice = process.env.NEXT_PUBLIC_RELAY_VOICE === "1",
+  onListening = () => {},
+}: Props) {
   const [objective, setObjective] = useState("");
   const [url, setUrl] = useState("");
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
@@ -61,6 +69,11 @@ export function Composer({ onSubmit, disabled }: Props) {
           required
         />
       </label>
+      <PushToTalk
+        enabled={voice}
+        onListening={onListening}
+        onTranscript={(text) => setObjective((o) => (o ? `${o} ${text}` : text))}
+      />
       <label className="flex flex-col gap-2">
         <span className="font-medium">Page address (optional)</span>
         <input
