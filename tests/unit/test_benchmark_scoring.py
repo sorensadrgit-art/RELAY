@@ -238,7 +238,7 @@ def test_live_summary_reports_claim_correctness_with_its_denominator() -> None:
     ]
     md = summarize({"FIND": outs}, [1.0, 2.0], 0, target=LIVE_TARGET, note="n")
     assert "claim correctness: 3/4 judged claims (75 %, target 95 %)" in md
-    assert "3 confirmed claims had no ground truth" in md
+    assert "3 confirmed claims matched no single known fact" in md
 
 
 def test_claim_correctness_without_a_judged_claim_is_not_a_percentage() -> None:
@@ -309,3 +309,40 @@ async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> Non
         [{"id": i} for i in "abcd"], run_case, lambda _n: None, budget_s=60, clock=clock
     )
     assert ran == ["a", "b"] and not_run == 2
+
+
+def _claims(expected: dict[str, str], confirmed: dict[str, str]) -> tuple[int, int, int]:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": expected}}
+    out = score(case, "PARTIAL", confirmed, None)
+    assert out.claims_judged + out.claims_unjudged == len(confirmed), "every claim lands once"
+    return out.claims_right, out.claims_judged, out.claims_unjudged
+
+
+def test_a_contradicting_alias_is_judged_wrong_next_to_the_correct_claim() -> None:
+    expected = {"adult_fee": "$29.00", "child_fee": "$23.00"}
+    got = {"adult_fee": "$29", "adult_ticket_price": "$99", "child_fee": "$23"}
+    assert _claims(expected, got) == (2, 3, 0)
+
+
+def test_an_alias_is_judged_against_the_closest_fact_not_every_similar_one() -> None:
+    expected = {"franklin_institute_adult_fee": "$29", "franklin_institute_child_fee": "$23"}
+    got = {"franklin_institute_adult_ticket_price": "$29", "franklin_child_price": "$23"}
+    assert _claims(expected, got) == (2, 2, 0)
+
+
+def test_a_claim_about_another_fact_is_not_judged() -> None:
+    expected = {"program_name": "Skills Camp", "adult_fee": "$29"}
+    got = {"program_location": "Fairmount Park", "adult_hours": "9 to 5", "parking_fee": "$25"}
+    assert _claims(expected, got) == (0, 0, 3)
+
+
+def test_a_name_that_could_mean_several_facts_is_not_judged() -> None:
+    expected = {"adult_guided_tour_fee": "$20", "adult_self_guided_tour_fee": "$10"}
+    assert _claims(expected, {"adult_fee": "$10"}) == (0, 0, 1)
+    assert _claims({"phone": "215-555-0100"}, {"tty_phone": "215-555-0199"}) == (0, 0, 1)
+
+
+def test_a_contradiction_next_to_a_correct_fact_is_named_in_the_reason() -> None:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"adult_fee": "$29"}}}
+    out = score(case, "VERIFIED", {"adult_fee": "$29", "adult_ticket_price": "$99"}, None)
+    assert out.reason == "ok; contradicting claim adult_ticket_price: '$99' != '$29'"

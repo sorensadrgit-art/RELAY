@@ -7,9 +7,10 @@ their field was asked for. Any HTTP error, bad JSON or schema miss degrades to
 MalformedOutput / no claims, never an exception. Nothing here logs prompts or replies.
 The API key travels in a header, never in the URL.
 
-A transient status (429, 5xx) is retried twice with a short growing wait. The waits stay
-small because the intent call runs without a heartbeat under a 30 s job lease; spreading
-calls under a per-minute quota is the caller's job (scripts/benchmark.py --rpm). `calls`
+A transient status (429, 5xx) is retried twice with a short growing wait. CALL_BUDGET_S
+bounds the requests and the waits together, because the intent call runs without a heartbeat
+under a 30 s job lease; spreading calls under a per-minute quota is the caller's job
+(scripts/benchmark.py --rpm). `calls`
 and `failures` count requests and final failure reasons (status words only), so a
 rate-limited extraction can be told apart from a page without facts."""
 
@@ -29,6 +30,9 @@ ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:gene
 # Google: retry 408, 429 and 5xx; never 400, 402 (depleted prepay balance) or 403.
 RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
 RETRY_DELAYS_S = (1.0, 2.0)
+# One call, retries and waits included. Past the 30 s job lease another worker would take the
+# job, and nothing renews the lease while the intent call holds the task row.
+CALL_BUDGET_S = 20.0
 
 # responseSchema (this OpenAPI subset) is deprecated in favour of responseFormat but still
 # documented for generateContent. Not switched: neither form has succeeded live with this
@@ -96,12 +100,14 @@ class GeminiModelProvider:
         cost_cents: int = 1,
         transport: httpx.AsyncBaseTransport | None = None,
         retry_delays: tuple[float, ...] = RETRY_DELAYS_S,
+        budget_s: float = CALL_BUDGET_S,
     ) -> None:
         self._url = ENDPOINT.format(model=model)
         self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
         self._cost = cost_cents
         self._transport = transport
         self._retry_delays = retry_delays
+        self._budget_s = budget_s
         self.calls = 0
         self.failures: Counter[str] = Counter()
 
@@ -112,7 +118,11 @@ class GeminiModelProvider:
 
     async def _generate(self, instruction: str, text: str, schema: dict[str, Any]) -> Any:
         """Return the parsed JSON object the model produced, or a str describing why not."""
-        data = await self._request(instruction, text, schema)
+        try:
+            async with asyncio.timeout(self._budget_s):
+                data = await self._request(instruction, text, schema)
+        except TimeoutError:
+            data = f"timeout after {self._budget_s:g} s"
         if isinstance(data, str):
             self.failures[data] += 1
         return data

@@ -26,8 +26,8 @@ class Outcome:
     false_verified: bool
     reason: str
     status: str = ""
-    # Confirmed receipt claims against the case's ground truth. Judged: the expected fact
-    # was confirmed with some value. Unjudged: confirmed, but the case has no truth for it.
+    # Confirmed receipt claims against the case's ground truth. Judged: the claim's name
+    # points at exactly one expected fact. Unjudged: it points at none, or at several.
     claims_right: int = 0
     claims_judged: int = 0
     claims_unjudged: int = 0
@@ -60,8 +60,10 @@ def score(
             missing.append(field)
         elif not any(_matches(c, want, kind) for c in candidates):
             wrong.append(f"{field}: {candidates[0]!r} != {want!r}")
-    judged = len(expect.get("confirmed", {})) - len(missing)
-    claims = (judged - len(wrong), judged, max(0, len(confirmed) - judged))
+    facts = expect.get("confirmed", {})
+    against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
+    bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
+    claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
     if wrong:
         # A VERIFIED receipt with a contradicting fact is the worst outcome.
         return Outcome(
@@ -73,7 +75,10 @@ def score(
         )
     if missing:
         return Outcome(False, False, "missing: " + ", ".join(missing), status, *claims)
-    return Outcome(True, False, "ok", status, *claims)
+    # Still correct: every expected fact was found. The contradiction counts against claim
+    # correctness and is named here; failing the case on it is a scoring-rule decision.
+    also = [f"contradicting claim {n}: {confirmed[n]!r} != {facts[against[n]]!r}" for n in bad]
+    return Outcome(True, False, "; ".join(["ok", *also]), status, *claims)
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
@@ -87,6 +92,24 @@ def _identity(field: str) -> set[str]:
 def _same_identity(field: str, confirmed: dict[str, str]) -> list[str]:
     ident = _identity(field)
     return [v for k, v in confirmed.items() if not ident or ident & _identity(k)]
+
+
+def _fact_for(name: str, facts: dict[str, str]) -> str | None:
+    """The one expected fact a confirmed claim is about, else None. Stricter than
+    _same_identity, so another fact is not called wrong: same kind, and one name's identity
+    words contain the other's (adult_ticket_price ~ adult_fee, not program_location ~
+    program_name). The closest wins; a tie or a bare name (phone) is nobody's."""
+    if name in facts:
+        return name
+    ident = _identity(name)
+    near: dict[tuple[bool, int], list[str]] = {}
+    for fact in facts:
+        other = _identity(fact)
+        shared = ident & other
+        if shared and shared in (ident, other) and kind_for(fact) == kind_for(name):
+            near.setdefault((ident == other, len(shared)), []).append(fact)
+    best = near[max(near)] if near else []
+    return best[0] if len(best) == 1 else None
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
@@ -143,7 +166,8 @@ def _claim_correctness(total: list[Outcome]) -> str:
         return "claim correctness: not measured (0 judged claims)"
     return (
         f"claim correctness: {right}/{judged} judged claims ({100 * right / judged:.0f} %, target "
-        f"95 %); {sum(o.claims_unjudged for o in total)} confirmed claims had no ground truth"
+        f"95 %); {sum(o.claims_unjudged for o in total)} confirmed claims matched no single known "
+        "fact"
     )
 
 

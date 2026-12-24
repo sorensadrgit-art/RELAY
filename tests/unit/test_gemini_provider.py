@@ -1,11 +1,14 @@
 """Gemini adapter over httpx: request shape, parsing, failure modes, grounding."""
 
+import asyncio
 import json
+import time
 from typing import Any
 
 import httpx
 import pytest
 
+from relay_worker.providers import gemini
 from relay_worker.providers.gemini import GeminiModelProvider
 from relay_worker.providers.model import Intent, MalformedOutput
 
@@ -200,3 +203,36 @@ async def test_calls_and_final_failures_are_counted_even_when_extraction_returns
     assert await provider.extract_claims("find", intent, PAGE) == []
     assert provider.calls == 4  # one intent, one extraction with two retries
     assert dict(provider.failures) == {"http 429 RESOURCE_EXHAUSTED": 1}
+
+
+def _slow(status: int, each_s: float) -> httpx.MockTransport:
+    async def handler(_req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(each_s)
+        return httpx.Response(status, json={"error": {"code": status, "status": "UNAVAILABLE"}})
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.asyncio
+async def test_slow_transient_replies_cannot_stretch_the_intent_past_its_budget() -> None:
+    """Three slow 503s each finish inside the request timeout; together they would outlive
+    the job lease, which nothing renews while the intent call holds the task row."""
+    provider = _provider(_slow(503, 0.2), budget_s=0.3)
+    t0 = time.perf_counter()
+    out = await provider.propose_intent("find", {}, {})
+    assert time.perf_counter() - t0 < 0.5
+    assert isinstance(out, MalformedOutput) and out.raw == "timeout after 0.3 s"
+    assert dict(provider.failures) == {"timeout after 0.3 s": 1}
+
+
+@pytest.mark.asyncio
+async def test_extraction_is_cut_off_by_the_same_budget() -> None:
+    provider = _provider(_slow(503, 0.2), budget_s=0.3)
+    intent = Intent(task_type="FIND", success_predicate=["program_name"])
+    t0 = time.perf_counter()
+    assert await provider.extract_claims("find", intent, PAGE) == []
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_the_default_budget_leaves_room_inside_the_30_s_job_lease() -> None:
+    assert gemini.CALL_BUDGET_S <= 20

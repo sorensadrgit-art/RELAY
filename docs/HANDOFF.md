@@ -31,8 +31,8 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked**: all five live runs on `gemini-3.5-flash-lite` got `402 RESOURCE_EXHAUSTED`, so that model has never answered with our schema | `providers-live` job; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all six live runs scored **0/100**: the first on a retired model, the other five BLOCKED 100 by the Gemini 402. That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked**: all six live runs on `gemini-3.5-flash-lite` (latest: 51683707300, 2026-12-24, with the retry and pacing code) got `402 RESOURCE_EXHAUSTED`, so that model has never answered with our schema | `providers-live` job; `scripts/provider_smoke.py` |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all seven live runs scored **0/100**: the first on a retired model, the other six BLOCKED 100 by the Gemini 402. That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -74,7 +74,8 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 
 - **Rate limits.** `--rpm` waits between cases so model calls average at most that rate; the
   wait is outside the task, so it does not count as latency. Inside a task a 429 or 5xx is
-  retried twice (about 1 s, then 2 s), and that wait does count. 402 and other 4xx are not
+  retried twice (about 1 s, then 2 s), and that wait does count. One call, retries included,
+  is cut off after 20 s so it stays inside the 30 s job lease. 402 and other 4xx are not
   retried. Requests are paced, tokens per minute are not.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line is present, the score
@@ -86,9 +87,12 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   needs 36 minutes, so a worst-case run would end incomplete: raise `--rpm` if the key allows
   it, or raise all three limits together.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a
-  `claim correctness: x/y judged claims` line. Judged means the receipt confirmed a value for
-  a fact the case has ground truth for; other confirmed claims are only counted. Whether that
-  is what spec §10 means by "material source claim correctness" is an owner decision.
+  `claim correctness: x/y judged claims` line. Every confirmed claim whose name points at
+  exactly one known fact is judged; the rest are only counted. Two owner decisions: whether
+  that is what spec §10 means by "material source claim correctness", and whether a
+  contradicting claim should fail its case. Today, when every expected fact was found, a
+  wrong claim under another name lowers this figure and is named on the case's line, but the
+  case still counts as correct, even on a VERIFIED receipt.
 - **`responseSchema` is deprecated** in Google's `generateContent` reference in favour of
   `generationConfig.responseFormat.text` (`mimeType: APPLICATION_JSON` plus JSON Schema, so
   lowercase types and no `nullable`). Read 2026-12-24: no removal date found, the old form is
