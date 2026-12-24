@@ -62,11 +62,30 @@ tests were collected locally and run only in CI (no Postgres or Chromium on the 
 
 Pull request [#14](https://github.com/sorensadrgit-art/RELAY/pull/14). Run on head ab7b3a4 (the branch name does not match the push trigger, so the PR event ran it): [51549798067](https://github.com/sorensadrgit-art/RELAY/actions/runs/51549798067), all eleven jobs green: lint, typecheck, audit, unit, integration, browser, e2e, web, staging, detect, tests-ok. Integration includes the four new browser-fallback tests and the benchmark and drill steps; browser includes the iframe signal test.
 
-## 5. Still deferred after this batch
+## 5. Review follow-up (PR #15)
+
+PR #14 was squash-merged by the owner at ab7b3a4 (main dd3ee5a) before this report and the Codex
+review findings landed. Both findings were real and are fixed on `minors/review-fixes`, tests first:
+
+- **Disabled browser tool stopped the task.** `POLICY_TOOL_DISABLED` is in `STOP_CODES`, so the
+  #14 change that lets a browser-action policy denial stop the task also stopped it when an admin
+  disables `tool.browser_action` (or `RELAY_BROWSER_ENABLED` is off with an adapter configured),
+  against M17's "disable browser without losing search-only flow". Only deadline, budget and
+  step-limit denials of the browser action stop the task now. Test: the flag-off test asserts the
+  task is not BLOCKED and the fetch action completed. Main carried this regression between the
+  #14 merge and the #15 merge; it is reachable only with the browser flag on, which nothing sets.
+- **Cancel landing as the visit succeeds left the browser action IN_FLIGHT.** The adapter accepts a
+  finished child even with the cancel event set, so `_browse` can return a page after a cancel;
+  the cancel branch in `_step` now finalizes that action as CANCELLED. Test:
+  `test_cancel_that_lands_as_the_visit_succeeds_finalizes_both_actions`.
+
+CI: test-only head 58ee350 [51556112079](https://github.com/sorensadrgit-art/RELAY/actions/runs/51556112079), integration 2 failed / 135 passed (`assert 'BLOCKED' != 'BLOCKED'`, browser action `IN_FLIGHT`); fix head FIX_RUN_PLACEHOLDER.
+
+## 6. Still deferred after this batch
 
 None from the three lists. The three ruled-out items above stand as rulings, not as open work.
 
-## 6. Unresolved risks (unchanged from Plan 5)
+## 7. Unresolved risks (unchanged from Plan 5)
 
 Integration, browser and e2e tests run only in CI. The staging stack has never been brought up,
 so the migrate SET LOCAL and the `.dockerignore` change are verified by reading. Hosted auth has

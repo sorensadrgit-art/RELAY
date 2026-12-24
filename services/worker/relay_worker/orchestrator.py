@@ -333,6 +333,8 @@ async def _step(
         if cancel.is_set():  # cancelled mid-visit: nothing more to extract from this page
             async with engine.begin() as conn:
                 await _set_action(conn, action_id, "CANCELLED", None)
+                if browsed is not None:  # the visit finished as the cancel landed
+                    await _set_action(conn, browsed[0], "CANCELLED", None)
             return
         if run.stop_code is not None:  # the page needs a human: nothing more to verify here
             async with engine.begin() as conn:
@@ -441,10 +443,10 @@ async def _browse(
             code = decision.code or "POLICY_DENIED"
             annotate(**{"policy.code": code})
             await _set_action(conn, action_id, "DENIED", {"code": code})
-            if code in STOP_CODES:  # as on the fetch path: out of time or money ends the task
-                run.stop_code = code
+            if code in STOP_CODES and code != "POLICY_TOOL_DISABLED":
+                run.stop_code = code  # out of time or money ends the task, as on the fetch path
             else:
-                run.denied.append(code)
+                run.denied.append(code)  # M17: a disabled browser keeps the fetch-only flow
             return None
         await _set_action(conn, action_id, "IN_FLIGHT", None)
         await ledger.record(
