@@ -180,6 +180,6 @@ Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). 
 - [x] Task 5: `TavilySearchProvider` over httpx, URLs only (unit 4)
 - [x] Task 6: provider selection in Settings (`SecretStr` keys), `build_deps` wiring, key-presence check moved to the API `TokenVerifier`, `scripts/provider_smoke.py`, secret-gated `providers-live` job (unit 5)
 - [x] Task 7: `benchmark/heldout.json` 21 cases verified by fetch on 2026-12-24, `scripts/benchmark.py --live`, statuses + denominator in the summary, gated live step in `integration` (unit 5)
-- [ ] Task 8: HANDOFF.md, evidence report, review fix pass, PR for approval
+- [x] Task 8: HANDOFF.md, evidence report, fresh review (4 Important fixed test-first in 32a360a, 4 minors deferred), CI green (51578126286), PR opened for approval
 - [ ] Owner: Supabase project + secrets; Gemini and Tavily keys as secrets; persistent staging host (see docs/HANDOFF.md)
 
