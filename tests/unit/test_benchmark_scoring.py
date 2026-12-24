@@ -18,6 +18,12 @@ def test_status_mismatch_is_incorrect() -> None:
     assert not out.correct and "status" in out.reason
 
 
+def test_status_mismatch_reason_carries_the_stop_code() -> None:
+    """A whole run of BLOCKED tasks must say why in the per-case line, not just the status."""
+    out = score(CASE, "BLOCKED", {}, "MODEL_OUTPUT_INVALID")
+    assert "MODEL_OUTPUT_INVALID" in out.reason
+
+
 def test_expected_partial_but_verified_is_a_false_verified() -> None:
     out = score(CASE, "VERIFIED", {"program_name": "Summer Soccer Skills Camp"}, None)
     assert not out.correct and out.false_verified

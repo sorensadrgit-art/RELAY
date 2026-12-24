@@ -34,7 +34,10 @@ def score(
     allowed = [expect["status"]] if isinstance(expect["status"], str) else list(expect["status"])
     false_verified = status == "VERIFIED" and "VERIFIED" not in allowed
     if status not in allowed:
-        return Outcome(False, false_verified, f"status {status} != {'|'.join(allowed)}", status)
+        why = f"status {status} != {'|'.join(allowed)}"
+        if stop_code:
+            why += f"; code {stop_code}"
+        return Outcome(False, false_verified, why, status)
     if "stop_code" in expect and stop_code != expect["stop_code"]:
         return Outcome(False, False, f"stop_code {stop_code} != {expect['stop_code']}", status)
     wrong: list[str] = []

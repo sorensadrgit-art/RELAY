@@ -93,6 +93,16 @@ async def test_http_429_is_malformed_output_not_an_exception() -> None:
 
 
 @pytest.mark.asyncio
+async def test_http_error_reason_names_the_google_status_not_the_message() -> None:
+    """A retired model or a restricted key must be diagnosable from the status alone."""
+    body = {"error": {"code": 404, "message": "models/x is not found", "status": "NOT_FOUND"}}
+    transport = httpx.MockTransport(lambda _req: httpx.Response(404, json=body))
+    out = await _provider(transport).propose_intent("find", {}, {})
+    assert isinstance(out, MalformedOutput)
+    assert out.raw == "http 404 NOT_FOUND"
+
+
+@pytest.mark.asyncio
 async def test_extract_claims_keeps_only_grounded_claims_for_wanted_fields() -> None:
     claims = {
         "claims": [
