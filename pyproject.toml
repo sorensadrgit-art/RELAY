@@ -31,6 +31,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra"
+markers = ["browser: needs a Chromium (RELAY_BROWSER_EXECUTABLE or CI)"]
 filterwarnings = ["error::DeprecationWarning:relay_.*"]
 
 [tool.ruff]

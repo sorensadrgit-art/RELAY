@@ -66,6 +66,7 @@ def test_browser_allowed_when_flag_on() -> None:
     assert controller.check(req("browser_action"), usage(), NOW).allowed
 
 
-def test_browser_settings_defaults() -> None:
+def test_browser_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("RELAY_BROWSER_EXECUTABLE", raising=False)
     s = Settings(environment="test")
     assert (s.browser_time_s, s.browser_min_text_chars, s.browser_executable) == (60, 200, None)
