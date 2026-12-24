@@ -40,7 +40,8 @@ const PREFS = { reduced_motion: false, high_contrast: false, large_text: false }
 const USAGE = { period_start: "2026-12-01T00:00:00Z", tasks_created: 3, tasks_verified: 2, tool_actions: 12, est_cost_cents: 45, limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500 } };
 
 async function mockApi(page: Page) {
-  await page.addInitScript(() => localStorage.setItem("relay.token", "screens"));
+  // JWT-shaped so the Settings profile shows an account id; never verified (API is mocked).
+  await page.addInitScript((t) => localStorage.setItem("relay.token", t), "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiAiOGQzYTJmM2UtMDAwMC00MDAwLTgwMDAtMDAwMDAwMDAwMDA3In0.c2ln");
   await page.route((u) => u.pathname === "/v1/tasks", (r) =>
     r.request().method() === "POST" ? r.fulfill({ json: TASK, status: 202 }) : r.fulfill({ json: { items: [RUNNING, TASK], next_cursor: null } }),
   );

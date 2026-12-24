@@ -46,6 +46,8 @@ describe("SettingsPage", () => {
     expect(await screen.findByText(OWNER)).toBeInTheDocument();
     expect(await screen.findByText("12 of 200")).toBeInTheDocument();
     expect(screen.getByText("$0.45")).toBeInTheDocument();
+    // period_start is a UTC day boundary; it must not slip to the previous day in western zones
+    expect(screen.getByText("12/1/2026")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Reduced motion" })).not.toBeChecked();
     expect(await axe(container)).toHaveNoViolations();
   });
