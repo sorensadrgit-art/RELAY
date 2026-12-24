@@ -1529,5 +1529,389 @@
         "student_fee": "$10"
       }
     }
+  },
+  {
+    "id": "heldout-find-25",
+    "task_type": "FIND",
+    "objective": "What are adult and senior (65+) admission prices at the Walker Art Center in Minneapolis?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://walkerart.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$18",
+        "senior_fee": "$16"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-26",
+    "task_type": "FIND",
+    "objective": "How much is adult admission at the Frick Collection in New York, and what do students pay?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.frick.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$30",
+        "student_fee": "$17"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-27",
+    "task_type": "FIND",
+    "objective": "What does the California Department of Public Health charge per certified copy of a birth record?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.cdph.ca.gov/Programs/CHSI/Pages/Vital-Records-Obtaining-Certified-Copies-of-Birth-Records.aspx"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "birth_certificate_fee": "$31.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-28",
+    "task_type": "FIND",
+    "objective": "How much is adult admission at the Whitney Museum of American Art, and what is the museum's phone number?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://whitney.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$30",
+        "phone": "(212) 570-3600"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-29",
+    "task_type": "FIND",
+    "objective": "Is admission to the Nelson-Atkins Museum of Art in Kansas City free?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://nelson-atkins.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-30",
+    "task_type": "FIND",
+    "objective": "Is there an admission charge to visit the Supreme Court Building in Washington, DC?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.supremecourt.gov/visiting/visiting.aspx"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-21",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find admission prices and hours for the Walker Art Center?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://walkerart.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://walkerart.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-22",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find admission prices for the Frick Collection?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.frick.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.frick.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-23",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find how to order a certified copy of a California birth record from the state?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.cdph.ca.gov/Programs/CHSI/Pages/Vital-Records-Obtaining-Certified-Copies-of-Birth-Records.aspx"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.cdph.ca.gov/Programs/CHSI/Pages/Vital-Records-Obtaining-Certified-Copies-of-Birth-Records.aspx"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-24",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find visiting hours for the Supreme Court Building?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.supremecourt.gov/visiting/visiting.aspx"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.supremecourt.gov/visiting/visiting.aspx"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-25",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find visitor information for the Nelson-Atkins Museum of Art?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://nelson-atkins.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://nelson-atkins.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-21",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at the Whitney Museum of American Art with adult admission at the Frick Collection",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://whitney.org/visit",
+      "https://www.frick.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "whitney_adult_fee": "$30",
+        "frick_adult_fee": "$30"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-22",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at Cooper Hewitt, Smithsonian Design Museum with adult admission at the Walker Art Center",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.cooperhewitt.org/visit",
+      "https://walkerart.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "cooper_hewitt_adult_fee": "$18",
+        "walker_art_center_adult_fee": "$18"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-23",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at the Houston Museum of Natural Science with adult admission at the National Museum of Women in the Arts",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.hmns.org/visit",
+      "https://nmwa.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "houston_natural_science_adult_fee": "$25",
+        "women_in_the_arts_adult_fee": "$16"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-24",
+    "task_type": "COMPARE",
+    "objective": "Compare general admission at the Harvard Art Museums and the Nelson-Atkins Museum of Art",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://harvardartmuseums.org/visit",
+      "https://nelson-atkins.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "harvard_art_museums_admission": "free",
+        "nelson_atkins_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-25",
+    "task_type": "COMPARE",
+    "objective": "Compare the state fee for a certified California birth record with the fee for a Pennsylvania birth certificate",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.cdph.ca.gov/Programs/CHSI/Pages/Vital-Records-Obtaining-Certified-Copies-of-Birth-Records.aspx",
+      "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "california_birth_certificate_fee": "$31.00",
+        "pennsylvania_birth_certificate_fee": "$20"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-17",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult, senior and student admission prices from this page",
+    "context_url": "https://www.cooperhewitt.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.cooperhewitt.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$18",
+        "senior_fee": "$12",
+        "student_fee": "$6"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-18",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult and child admission prices and the advance sales phone number from this page",
+    "context_url": "https://www.hmns.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.hmns.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$25",
+        "children_fee": "$16",
+        "advance_sales_phone": "(713) 639-4629"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-19",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult guided tour price, the adult self-guided tour price and the tour reservation phone number from this page",
+    "context_url": "https://christchurchphila.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://christchurchphila.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_guided_tour_fee": "$10",
+        "adult_self_guided_tour_fee": "$5",
+        "reservation_phone": "215-922-1695"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-20",
+    "task_type": "EXTRACT",
+    "objective": "Extract the toll-free and Baltimore local phone numbers for the recorded birth certificate message from this page",
+    "context_url": "https://health.maryland.gov/vsa/Pages/birth.aspx",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://health.maryland.gov/vsa/Pages/birth.aspx"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "toll_free_phone": "(800) 832-3277",
+        "local_phone": "(410) 764-3038"
+      }
+    }
   }
 ]

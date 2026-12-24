@@ -6,7 +6,7 @@ search. Exit 1 on any false VERIFIED or scoring mismatch.
 Live mode (--live): benchmark/heldout.json against real public pages with the providers
 RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
 only on a false VERIFIED; correctness is reported against the 90 % target with the set's
-denominator, since the set is still smaller than the 100-case target.
+denominator (100 cases at the target mix).
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
   python scripts/benchmark.py --out benchmark.md
@@ -39,9 +39,9 @@ FIXTURES = REPO / "tests" / "fixtures"
 HTML = {"content-type": "text/html; charset=utf-8"}
 TARGET = {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}  # spec §10 held-out mix
 LIVE_NOTE = (
-    "Held-out public set, 80 cases at the target mix: live model and search against real pages; "
+    "Held-out public set, 100 cases at the target mix: live model and search against real pages; "
     "every expected fact was verified by fetching the case's sources on its as_of date. Gate: "
-    "zero false VERIFIED. Correctness target 90 % applies once the set reaches 100 cases."
+    "zero false VERIFIED. Correctness target 90 % applies to this complete set."
 )
 
 
