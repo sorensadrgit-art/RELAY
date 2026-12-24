@@ -6,7 +6,7 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | file | what | run |
 |---|---|---|
 | `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
-| `heldout.json` | Held-out public set, 80 cases (FIND 24, NAVIGATE 20, COMPARE 20, EXTRACT 16), the 30/25/25/20 target mix; growing toward 100. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
+| `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
@@ -14,7 +14,8 @@ Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set i
 40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
 as repository secrets; its summary is the `heldout` artifact. The live step is
 continue-on-error: a false VERIFIED fails the step and raises an error annotation without
-blocking the merge, since an 80-case set cannot carry a hard gate yet.
+blocking the merge. The set is complete; promoting the step to a hard gate is an owner decision
+after the first live run shows the measured correctness and false-VERIFIED rate.
 
 ## Held-out case format
 
@@ -51,7 +52,10 @@ America the Beautiful pass prices, not per-park vehicle fees. Fourth tranche als
 fcc.gov, ftc.gov, hhs.gov, nationalww2museum.org (403); brooklynmuseum.org (429); carnegiemuseums.org,
 hersheystory.org, statemuseumpa.org, borail.org, denverartmuseum.org (404); nps.gov fee pages of
 fee-free sites (fone, frhi, alpo, stea, mono, frsp, pete, hamp, wori, thko, dewa) carry no fee text
-at all after extraction, so they cannot source a free-admission fact either.
+at all after extraction, so they cannot source a free-admission fact either. Fifth tranche also
+dropped: toledomuseum.org, mfah.org, tenement.org, themorgan.org, health.ny.gov (403); artsmia.org,
+mitmuseum.mit.edu (429); portlandartmuseum.org, aampmuseum.org, dshs.texas.gov (404);
+isgardner.org (DNS policy).
 
 Scoring a live case: the model names its own fields, so a fact is matched by its own name
 first, then under any confirmed field that shares an identity word with it (`adult_fee` and
