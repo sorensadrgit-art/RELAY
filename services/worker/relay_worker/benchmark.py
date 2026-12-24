@@ -36,7 +36,8 @@ def score(
         kind = kind_for(field)
         got = confirmed.get(field)
         if got is None or normalize(got, kind) != normalize(want, kind):
-            return Outcome(False, False, f"{field}: {got!r} != {want!r}")
+            # A VERIFIED receipt with the wrong fact is the worst outcome, not a near miss.
+            return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}")
     return Outcome(True, False, "ok")
 
 
@@ -67,13 +68,21 @@ def summarize(by_type: dict[str, list[Outcome]], latencies_s: list[float], cost_
 
 
 def check_inventory(entries: list[dict[str, str]], repo: Path) -> list[str]:
-    """Adversarial entries whose pytest node id names no test function in that file."""
+    """Adversarial entries whose pytest node id names no live test function in that file;
+    a skipped or xfail-marked function does not count as cover."""
     missing = []
     for e in entries:
         path, _, name = e["test"].partition("::")
         file = repo / path
-        if not file.is_file() or not re.search(
-            rf"^(async )?def {re.escape(name)}\(", file.read_text(encoding="utf-8"), re.M
-        ):
+        found = (
+            re.search(
+                rf"((?:^\s*@.*\n)*)^(async )?def {re.escape(name)}\(",
+                file.read_text(encoding="utf-8"),
+                re.M,
+            )
+            if file.is_file()
+            else None
+        )
+        if found is None or re.search(r"mark\.(skip|xfail)", found.group(1)):
             missing.append(f"{e['id']}: {e['test']}")
     return missing

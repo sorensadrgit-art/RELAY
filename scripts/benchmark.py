@@ -11,14 +11,13 @@ import asyncio
 import dataclasses
 import json
 import secrets
-import sys
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import text
+from sqlalchemy import make_url, text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -106,8 +105,8 @@ async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
     password = secrets.token_urlsafe(16)
     async with admin.begin() as conn:
         await conn.execute(text(f"ALTER ROLE relay_worker WITH LOGIN PASSWORD '{password}'"))
-    worker_url = admin_url.replace(
-        admin_url.split("//")[1].split("@")[0], f"relay_worker:{password}"
+    worker_url = (
+        make_url(admin_url).set(username="relay_worker", password=password).render_as_string(False)
     )
     async with admin.begin() as conn:  # leftovers from other suites would be leased first
         await conn.execute(text(f"TRUNCATE {', '.join(APP_TABLES)}"))
@@ -169,9 +168,6 @@ def main() -> int:
         for m in missing:
             print("  missing:", m)
         return 1 if missing or len(entries) < 20 else 0
-    if not args.database_url:
-        print("RELAY_DATABASE_URL is required", file=sys.stderr)
-        return 2
     cases = json.loads((REPO / "benchmark" / "cases.json").read_text(encoding="utf-8"))
     md, failed = asyncio.run(run(cases, args.database_url))
     print(md)

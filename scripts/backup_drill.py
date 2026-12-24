@@ -18,7 +18,7 @@ from sqlalchemy.pool import NullPool
 
 NS = uuid.UUID("8f1c7f2e-3b7a-4a7e-9a0b-0d7111000001")
 OWNER, TASK = uuid.uuid5(NS, "owner"), uuid.uuid5(NS, "task")
-TABLES = (
+TABLES = (  # every app table (scripts/benchmark.py APP_TABLES); a unit test keeps them equal
     "profiles",
     "tasks",
     "task_events",
@@ -28,6 +28,10 @@ TABLES = (
     "usage_ledger",
     "feature_flags",
     "audit_events",
+    "jobs",
+    "idempotency_records",
+    "context_artifacts",
+    "saved_receipts",
 )
 RECEIPT = {
     "status": "PARTIAL",
