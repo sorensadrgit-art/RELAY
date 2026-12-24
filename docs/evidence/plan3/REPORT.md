@@ -99,6 +99,22 @@ Fixed in one pass, each test-first (commit e8f9ce6):
 
 Rulings on the review: in-text links (receipt source links, list objectives) are exempt from the 44 px measurement as WCAG 2.5.8's inline exception; the reviewer's declined-to-judge list stands as out of scope (`next_action` `javascript:` handling is Plan 2 code; no CSP exists for the pre-paint script; zoom emulation fidelity is test-only; hosted identity provider absence; Running filter over loaded pages; 24 h artifact cap; LISTENING as a CSS pulse; disclosure wording; client-side 413 text).
 
+### 8a. Codex review threads on the pull request (merge gate)
+
+The repository ruleset requires every review thread resolved. The Codex review bot left nine P2 threads on PR #8. Two described the owner's branch-update merge commit (double append, double date), which the repair commit ec8a0ed had already removed. Seven were real and fixed test-first in one commit:
+
+| finding | fix | test |
+|---|---|---|
+| Submit allowed while a screenshot upload is pending (task starts without it) | ContextUpload reports busy; Composer disables submit and Enter until the upload settles | Composer "keeps submit disabled until the upload resolves" |
+| Removing a chip during an in-flight upload resurrected it (next task create 422) | ContextUpload updates through functional setters instead of the prop snapshot | ContextUpload "keeps a removal made while another upload is in flight" |
+| Delete task hidden for cancelled/failed tasks (no receipt) | TaskActions renders for every ended task; Save only with a receipt | task page cancelled sequence asserts Delete present, Save absent |
+| Older preference patch response could undo a newer toggle, persisted to the cache | each response settles only its own key | Settings "keeps a newer toggle when an older patch response arrives last" |
+| Activity labelled every stop "Stopping" even when the API finalised it as CANCELLED at once | `cancelTask` returns the acknowledged `CancellationRead`; Activity shows its state | Activity "shows a queued task as cancelled when the stop is final at once" |
+| Phone regex matched the first ten digits of `12155550100`, confirming a truncated number | optional country prefix and digit boundaries | verifier "matches the whole country-prefixed number" |
+| URL trailing-punctuation strip broke links ending in `)` | strip a closing bracket only when the link did not open it | verifier "keeps a closing paren that belongs to the link" |
+
+Three of these (upload snapshot, preference race, phone prefix) had been deferred as minors in section 9; the bot's reachability arguments (422 on task create, persisted mismatch, false support of a wrong number) raised them.
+
 ## 9. Deferred minors
 
 - Progressive-JPEG APPn segments after SOS are copied verbatim by the metadata stripper (bytes are never served).
@@ -106,11 +122,8 @@ Rulings on the review: in-text links (receipt source links, list objectives) are
 - Nav renders on `/signin`; each link bounces back to sign-in.
 - Save/Saved and Start talking/Stop change their label and `aria-pressed` together (screen readers say "Saved, pressed").
 - The event log (`role="log"`) and the status line both announce each state change.
-- ContextUpload calls `onChange` with the prop snapshot; removing a chip while another upload is in flight can resurrect the removed one.
 - Export download clicks a detached anchor and revokes the blob URL synchronously; may no-op in Firefox.
-- Phone provenance misses an unformatted 11-digit excerpt with a leading 1.
 - `contrast.py` does not check button text (background on accent/danger); hand-computed ≥ 6.0 on every set today.
-- Two quick preference toggles can flicker until the second patch returns.
 
 ## 10. Unresolved risks
 

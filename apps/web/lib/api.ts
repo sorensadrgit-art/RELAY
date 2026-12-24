@@ -62,11 +62,14 @@ export async function listEvents(id: string, after: number): Promise<TaskEventRe
   return page.items;
 }
 
-export async function cancelTask(id: string): Promise<void> {
-  const { error, response } = await client.POST("/v1/tasks/{task_id}/cancellations", {
+export type CancellationRead = components["schemas"]["CancellationRead"];
+
+export async function cancelTask(id: string): Promise<CancellationRead> {
+  const { data, error, response } = await client.POST("/v1/tasks/{task_id}/cancellations", {
     params: { path: { task_id: id } },
   });
   if (error) throw new Error(message(error, response.status));
+  return data;
 }
 
 export async function answerTask(id: string, answer: string): Promise<void> {

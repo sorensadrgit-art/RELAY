@@ -70,5 +70,7 @@ describe("TaskPage", () => {
     const statuses = screen.getAllByRole("status");
     expect(statuses).toHaveLength(1);
     expect(statuses[0]).toHaveTextContent("Cancelled");
+    expect(screen.getByRole("button", { name: "Delete task" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Save/ })).not.toBeInTheDocument();
   });
 });

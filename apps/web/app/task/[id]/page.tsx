@@ -100,7 +100,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}
       {receipt && <Receipt receipt={receipt} />}
-      {receipt && task && <TaskActions taskId={id} saved={task.saved} />}
+      {terminal && task && <TaskActions taskId={id} saved={task.saved} canSave={receipt !== null} />}
       <EventList events={events} />
     </div>
   );

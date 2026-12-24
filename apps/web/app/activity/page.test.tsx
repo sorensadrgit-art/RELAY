@@ -53,11 +53,20 @@ describe("ActivityPage", () => {
 
   it("stops a live task", async () => {
     api.listTasks.mockResolvedValue({ items: [task("a1", "RUNNING", "Find the camp")], next_cursor: null });
-    api.cancelTask.mockResolvedValue(undefined);
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED", acknowledged_at: "2026-12-23T10:00:01Z" });
     render(<ActivityPage />);
     await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
     expect(api.cancelTask).toHaveBeenCalledWith("a1");
     await waitFor(() => expect(screen.getByText("Stopping")).toBeInTheDocument());
+  });
+
+  it("shows a queued task as cancelled when the stop is final at once", async () => {
+    api.listTasks.mockResolvedValue({ items: [task("a1", "QUEUED", "Find the camp")], next_cursor: null });
+    api.cancelTask.mockResolvedValue({ state: "CANCELLED", acknowledged_at: "2026-12-23T10:00:01Z" });
+    render(<ActivityPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(screen.getByText("Cancelled")).toBeInTheDocument());
+    expect(screen.queryByText("Stopping")).not.toBeInTheDocument();
   });
 
   it("loads the next page when there is a cursor", async () => {

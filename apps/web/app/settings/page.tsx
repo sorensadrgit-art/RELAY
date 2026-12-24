@@ -54,15 +54,18 @@ export default function SettingsPage() {
     const next = { ...prefs, [key]: value };
     setPrefs(next);
     applyPreferences(next);
+    // Each response settles only its own key: an older response must not undo a newer toggle.
+    const settle = (saved: boolean) =>
+      setPrefs((prev) => {
+        const merged = { ...(prev ?? next), [key]: saved };
+        applyPreferences(merged);
+        cachePreferences(merged);
+        return merged;
+      });
     patchPreferences({ [key]: value })
-      .then((saved) => {
-        setPrefs(saved);
-        applyPreferences(saved);
-        cachePreferences(saved);
-      })
+      .then((saved) => settle(saved[key]))
       .catch((e: unknown) => {
-        setPrefs(prefs);
-        applyPreferences(prefs);
+        settle(!value);
         fail(e);
       });
   }

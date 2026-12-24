@@ -20,9 +20,11 @@ export function ContextUpload({
   artifacts,
   onChange,
   disabled,
+  onBusy = () => {},
 }: {
   artifacts: Artifact[];
-  onChange: (next: Artifact[]) => void;
+  onChange: (update: (prev: Artifact[]) => Artifact[]) => void;
+  onBusy?: (busy: boolean) => void;
   disabled: boolean;
 }) {
   const id = useId();
@@ -35,18 +37,21 @@ export function ContextUpload({
     if (!TYPES.has(file.type)) return setError("Send a PNG, JPEG or WebP image.");
     if (file.size > MAX_BYTES) return setError("Uploads are capped at 10 MB.");
     setBusy(true);
+    onBusy(true);
     try {
-      onChange([...artifacts, await uploadContext(file)]);
+      const added = await uploadContext(file);
+      onChange((prev) => [...prev, added]);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Upload failed");
     } finally {
       setBusy(false);
+      onBusy(false);
     }
   }
 
   function remove(a: Artifact) {
     deleteContext(a.id)
-      .then(() => onChange(artifacts.filter((x) => x.id !== a.id)))
+      .then(() => onChange((prev) => prev.filter((x) => x.id !== a.id)))
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Could not remove"));
   }
 

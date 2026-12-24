@@ -58,6 +58,27 @@ describe("Composer with screenshots", () => {
   });
 });
 
+describe("Composer while a screenshot uploads", () => {
+  it("keeps submit disabled until the upload resolves", async () => {
+    let release!: (r: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((r) => (release = r))));
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Composer onSubmit={onSubmit} disabled={false} />);
+    await userEvent.type(screen.getByLabelText("What do you need to find?"), "soccer camp");
+    await userEvent.upload(
+      screen.getByLabelText("Add a screenshot (optional)"),
+      new File([new Uint8Array(10)], "s.png", { type: "image/png" }),
+    );
+    expect(screen.getByRole("button", { name: "Find it" })).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("What do you need to find?"), "{Enter}");
+    expect(onSubmit).not.toHaveBeenCalled();
+    await act(async () => release(new Response(JSON.stringify({ id: "x", media_type: "image/png", byte_size: 1, width: 1, height: 1, created_at: "", expires_at: "" }), { status: 201 })));
+    await screen.findByText(/PNG · /);
+    expect(screen.getByRole("button", { name: "Find it" })).toBeEnabled();
+    vi.unstubAllGlobals();
+  });
+});
+
 describe("Composer with voice", () => {
   it("appends a transcript to the objective without submitting", async () => {
     class Fake {

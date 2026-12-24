@@ -8,7 +8,15 @@ import { deleteTask, saveTask, unsaveTask } from "@/lib/api";
 import { BUTTON, BUTTON_SECONDARY } from "@/lib/ui";
 
 /** Secondary result actions (spec §5 Result): keep the receipt, or delete the task (M14). */
-export function TaskActions({ taskId, saved: initial }: { taskId: string; saved: boolean }) {
+export function TaskActions({
+  taskId,
+  saved: initial,
+  canSave = true,
+}: {
+  taskId: string;
+  saved: boolean;
+  canSave?: boolean;
+}) {
   const router = useRouter();
   const [saved, setSaved] = useState(initial);
   const [confirming, setConfirming] = useState(false);
@@ -20,6 +28,7 @@ export function TaskActions({ taskId, saved: initial }: { taskId: string; saved:
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-3">
+        {canSave && (
         <button
           type="button"
           aria-pressed={saved}
@@ -33,6 +42,7 @@ export function TaskActions({ taskId, saved: initial }: { taskId: string; saved:
         >
           {saved ? "Saved" : "Save"}
         </button>
+        )}
         {!confirming && (
           <button type="button" className={BUTTON_SECONDARY} onClick={() => setConfirming(true)}>
             Delete task

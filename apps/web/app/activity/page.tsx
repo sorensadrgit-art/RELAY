@@ -39,10 +39,8 @@ export default function ActivityPage() {
 
   async function stop(id: string) {
     try {
-      await cancelTask(id);
-      setTasks((prev) =>
-        prev?.map((t) => (t.id === id ? { ...t, state: "CANCEL_REQUESTED" } : t)) ?? prev,
-      );
+      const { state } = await cancelTask(id);
+      setTasks((prev) => prev?.map((t) => (t.id === id ? { ...t, state } : t)) ?? prev);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not stop the task.");
     }

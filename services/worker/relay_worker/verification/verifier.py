@@ -156,7 +156,16 @@ def _dates_in(text: str) -> set[str]:
     return found
 
 
-_PHONE_RE = re.compile(r"\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}")
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+
+
+def _trim_url(token: str) -> str:
+    """Drop prose punctuation after a link; a closing bracket stays when the link opened it."""
+    opener = {")": "(", "]": "["}
+    token = token.rstrip(".,;:\"'")
+    while token[-1:] in opener and token.count(token[-1]) > token.count(opener[token[-1]]):
+        token = token[:-1].rstrip(".,;:\"'")
+    return token
 
 
 def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
@@ -167,10 +176,7 @@ def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         return normalize(claim.value, "money") in amounts
     if claim.kind == "url":
-        links = {
-            normalize(m[0].rstrip(".,;:)]\"'"), "url")
-            for m in re.finditer(r"https?://\S+", excerpt)
-        }
+        links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
     if claim.kind == "phone":
         phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(excerpt)}

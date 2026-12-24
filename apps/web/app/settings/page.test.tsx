@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,6 +49,19 @@ describe("SettingsPage", () => {
     await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
     expect(localStorage.getItem("relay.prefs")).toBeNull();
     expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
+  it("keeps a newer toggle when an older patch response arrives last", async () => {
+    const pending: Array<(p: typeof PREFS) => void> = [];
+    api.patchPreferences.mockImplementation(() => new Promise<typeof PREFS>((r) => pending.push(r)));
+    render(<SettingsPage />);
+    await userEvent.click(await screen.findByRole("switch", { name: "High contrast" }));
+    await userEvent.click(screen.getByRole("switch", { name: "Large text" }));
+    await act(async () => pending[1]!({ ...PREFS, high_contrast: true, large_text: true }));
+    await act(async () => pending[0]!({ ...PREFS, high_contrast: true }));
+    expect(screen.getByRole("switch", { name: "Large text" })).toBeChecked();
+    expect(document.documentElement.dataset.text).toBe("large");
+    expect(JSON.parse(localStorage.getItem("relay.prefs")!)).toMatchObject({ high_contrast: true, large_text: true });
   });
 
   it("shows the profile, usage and preferences, and is axe clean", async () => {

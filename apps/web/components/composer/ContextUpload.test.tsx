@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { useState } from "react";
@@ -74,6 +74,20 @@ describe("ContextUpload", () => {
     await userEvent.upload(screen.getByLabelText("Add a screenshot (optional)"), png());
     expect(await screen.findByRole("alert")).toHaveTextContent("Server says no");
     expect(screen.queryByRole("listitem")).not.toBeInTheDocument();
+  });
+
+  it("keeps a removal made while another upload is in flight", async () => {
+    let release!: (r: Response) => void;
+    fetchMock
+      .mockImplementationOnce(() => new Promise<Response>((r) => (release = r)))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    render(<Harness initial={[ART]} />);
+    await userEvent.upload(screen.getByLabelText("Add a screenshot (optional)"), png());
+    await userEvent.click(screen.getByRole("button", { name: /^Remove/ }));
+    await waitFor(() => expect(screen.queryByText(/240 KB/)).not.toBeInTheDocument());
+    await act(async () => release(new Response(JSON.stringify({ ...ART, id: "22222222-0000-4000-8000-000000000002", byte_size: 2048 }), { status: 201 })));
+    await screen.findByText(/2 KB/);
+    expect(screen.queryByText(/240 KB/)).not.toBeInTheDocument();
   });
 
   it("blocks a sixth screenshot", () => {

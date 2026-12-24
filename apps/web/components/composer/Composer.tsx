@@ -24,8 +24,9 @@ export function Composer({
   const [url, setUrl] = useState("");
   const [artifacts, setArtifacts] = useState<Artifact[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canSubmit = objective.trim().length > 0 && !disabled && !submitting;
+  const canSubmit = objective.trim().length > 0 && !disabled && !submitting && !uploading;
 
   async function submit() {
     if (!canSubmit) return;
@@ -85,7 +86,7 @@ export function Composer({
           placeholder="https://"
         />
       </label>
-      <ContextUpload artifacts={artifacts} onChange={setArtifacts} disabled={disabled || submitting} />
+      <ContextUpload artifacts={artifacts} onChange={setArtifacts} onBusy={setUploading} disabled={disabled || submitting} />
       {error && <Alert>{error}</Alert>}
       <button
         type="submit"

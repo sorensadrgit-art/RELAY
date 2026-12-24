@@ -391,6 +391,30 @@ def test_phone_claim_needs_a_phone_shaped_token_in_the_excerpt() -> None:
     assert v.supported
 
 
+def test_phone_claim_matches_the_whole_country_prefixed_number() -> None:
+    doc = "Call 12155550100 today"
+    ev = evidence(doc)
+    [v] = verify([claim("contact_phone", "(215) 555-0100", ev)], ev, docs={DOC_SHA: doc})
+    assert v.supported
+    [v] = verify([claim("contact_phone", "(121) 555-5010", ev)], ev, docs={DOC_SHA: doc})
+    assert not v.supported
+
+
+def test_url_claim_keeps_a_closing_paren_that_belongs_to_the_link() -> None:
+    link = "https://example.org/programs/Soccer_(ages_7-9)"
+    ev = evidence(link)
+    [v] = verify([claim("destination_url", link, ev)], ev, docs={DOC_SHA: link})
+    assert v.supported
+    [v] = verify([claim("destination_url", link[:-1], ev)], ev, docs={DOC_SHA: link})
+    assert not v.supported
+    doc = "(see https://fixture.example/register)."
+    ev = evidence(doc)
+    [v] = verify(
+        [claim("destination_url", "https://fixture.example/register", ev)], ev, docs={DOC_SHA: doc}
+    )
+    assert v.supported
+
+
 def test_url_claim_ignores_trailing_punctuation_in_the_excerpt() -> None:
     doc = "Register at https://fixture.example/register."
     ev = evidence(doc)
