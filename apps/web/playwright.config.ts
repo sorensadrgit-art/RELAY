@@ -8,6 +8,9 @@ export default defineConfig({
   reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : "list",
   use: {
     baseURL: "http://localhost:3000",
+    // Playwright defaults to a light OS scheme, which would flip the evidence screenshots
+    // to the light token set; the spec's default look is dark.
+    colorScheme: "dark",
     trace: "retain-on-failure",
     // Local override to reuse an already-installed Chromium instead of downloading one.
     launchOptions: process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {},

@@ -81,7 +81,6 @@ export function PushToTalk({
       <div className="flex items-center gap-3">
         <button
           type="button"
-          aria-pressed={listening}
           className={BUTTON_SECONDARY}
           onClick={() => (listening ? recognition.current?.stop() : start())}
         >

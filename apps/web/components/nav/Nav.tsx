@@ -13,6 +13,7 @@ const ITEMS = [
 /** Bottom bar on phones, left rail from md (spec §5). Exactly four items. */
 export function Nav() {
   const pathname = usePathname() ?? "/";
+  if (pathname === "/signin") return null; // every destination would bounce straight back here
   return (
     <nav
       aria-label="Main"
