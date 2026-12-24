@@ -79,7 +79,7 @@ review findings landed. Both findings were real and are fixed on `minors/review-
   the cancel branch in `_step` now finalizes that action as CANCELLED. Test:
   `test_cancel_that_lands_as_the_visit_succeeds_finalizes_both_actions`.
 
-CI: test-only head 58ee350 [51556112079](https://github.com/sorensadrgit-art/RELAY/actions/runs/51556112079), integration 2 failed / 135 passed (`assert 'BLOCKED' != 'BLOCKED'`, browser action `IN_FLIGHT`); fix head FIX_RUN_PLACEHOLDER.
+CI: test-only head 58ee350 [51556112079](https://github.com/sorensadrgit-art/RELAY/actions/runs/51556112079), integration 2 failed / 135 passed (`assert 'BLOCKED' != 'BLOCKED'`, browser action `IN_FLIGHT`); fix head 32c4963 [51556620136](https://github.com/sorensadrgit-art/RELAY/actions/runs/51556620136), all eleven jobs green.
 
 ## 6. Still deferred after this batch
 

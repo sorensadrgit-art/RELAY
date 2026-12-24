@@ -167,4 +167,5 @@ Branch `minors/plans-3-5` (cut from `main` at 8cdc450). Evidence: docs/evidence/
 - [x] Browser adapter guards (zero deadline, malformed child output), orchestrator stop-code/cancel/budget/ledger fixes, browser marker + iframe signals
 - [x] Benchmark scorer and inventory, drill table list, staging env/dockerignore/migrate
 - [x] Web: light-scheme fallback, no nav on /signin, label-only toggles, Firefox-safe export; contrast button check
-- [x] CI green on head ab7b3a4 (run 51549798067), PR #14 opened for approval (not merged)
+- [x] CI green on head ab7b3a4 (run 51549798067); owner merged PR #14 at that head (main dd3ee5a) before the docs and the Codex findings
+- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); awaiting owner approval, not merged
