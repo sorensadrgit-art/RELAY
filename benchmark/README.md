@@ -9,9 +9,12 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | `heldout.json` | Held-out public set, seed tranche of 21 cases (FIND 8, NAVIGATE 5, COMPARE 3, EXTRACT 5) toward the 30/25/25/20 target. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
-Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs them in the `integration`
-job; the live run only when the owner has set `RELAY_GEMINI_API_KEY` and
-`RELAY_TAVILY_API_KEY` as repository secrets.
+Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
+`integration` job on every push. The live set runs in the `providers-live` job (own Postgres,
+40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
+as repository secrets; its summary is the `heldout` artifact. The live step is
+continue-on-error: a false VERIFIED fails the step and raises an error annotation without
+blocking the merge, since a 21-case tranche cannot carry a hard gate yet.
 
 ## Held-out case format
 
@@ -38,5 +41,7 @@ whitespace and case folding). Pages that returned 403, empty text or a JavaScrip
 on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
 most phila.gov department pages (intermittent connection errors), ansp.org visit pages.
 
-A VERIFIED receipt whose fact is wrong is a false VERIFIED whatever the expected status;
-a fact the model could not confirm is PARTIAL, which the set accepts.
+Scoring a live case: the model names its own fields, so a fact is matched by name first and
+then by normalized value under any name; free text matches when the confirmed value contains
+the expected phrase. A VERIFIED receipt carrying a fact that contradicts the expected one is a
+false VERIFIED; a fact the model never confirmed makes the case incorrect but not false.
