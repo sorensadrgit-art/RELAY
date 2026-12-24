@@ -229,6 +229,38 @@ async def test_flag_off_denies_the_browser_action_without_spawning(
         admin_engine, "SELECT result FROM tool_actions WHERE task_id = :t AND seq = 1001", tid
     )
     assert denied.result == {"code": "POLICY_TOOL_DISABLED"}
+    # M17: disabling the browser keeps the fetch-only flow; it is not a stop like a budget.
+    assert (
+        await _one(admin_engine, "SELECT state FROM tasks WHERE id = :t", tid)
+    ).state != "BLOCKED"
+    assert (1, "safe_public_fetch", "COMPLETED") in actions
+
+
+async def test_cancel_that_lands_as_the_visit_succeeds_finalizes_both_actions(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The adapter accepts a finished child even when the cancel event is already set, so
+    _browse can return a rendered page after a cancel. Both rows must still end CANCELLED;
+    an IN_FLIGHT row left behind would sit in the execution history and the data export."""
+    tid = await _seed(admin_engine, URL)
+
+    class CancelledLate(FakeBrowser):
+        async def visit(
+            self, url: str, *, deadline_s: float, cancel: asyncio.Event
+        ) -> BrowserResult:
+            async with admin_engine.begin() as conn:
+                await conn.execute(
+                    text("UPDATE tasks SET state = 'CANCEL_REQUESTED' WHERE id = :t"), {"t": tid}
+                )
+            cancel.set()
+            return await super().visit(url, deadline_s=deadline_s, cancel=cancel)
+
+    assert await run_once(worker_engine, browser_deps(CancelledLate(rendered())), "w1")
+    assert await _actions(admin_engine, tid) == [
+        (1, "safe_public_fetch", "CANCELLED"),
+        (1001, "browser_action", "CANCELLED"),
+    ]
+    assert (await _events(admin_engine, tid))[-1].type == "task.cancelled"
 
 
 async def test_no_adapter_means_fetch_only(
