@@ -6,10 +6,10 @@ Branch `plan-4/browser-adapter` over `main` e83fdbc. Flag `RELAY_BROWSER_ENABLED
 
 | job | what | count | run |
 |---|---|---|---|
-| unit | policy flags, helpers, adapter with a fake child, build_deps | 221 | RUN_PLACEHOLDER |
-| browser | child runner against a hostile fixture host (new job) | 10 | RUN_PLACEHOLDER |
-| integration | orchestrator fallback, stop path, flag-off path (4 new) | 124 | RUN_PLACEHOLDER |
-| web, e2e | unchanged | 71, 7 | RUN_PLACEHOLDER |
+| unit | policy flags, helpers, adapter with a fake child, build_deps | 221 | [51481240001](https://github.com/sorensadrgit-art/RELAY/actions/runs/51481240001) |
+| browser | child runner against a hostile fixture host (new job) | 10 | [51481240001](https://github.com/sorensadrgit-art/RELAY/actions/runs/51481240001) |
+| integration | orchestrator fallback, stop path, flag-off path (4 new) | 124 | [51481240001](https://github.com/sorensadrgit-art/RELAY/actions/runs/51481240001) |
+| web, e2e | unchanged | 71, 7 | [51481240001](https://github.com/sorensadrgit-art/RELAY/actions/runs/51481240001) |
 
 Local: unit 221 and browser 10 green on Chromium 1255 via `RELAY_BROWSER_EXECUTABLE`; integration CI-only (no Postgres on the workstation).
 
