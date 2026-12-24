@@ -39,7 +39,7 @@ FIXTURES = REPO / "tests" / "fixtures"
 HTML = {"content-type": "text/html; charset=utf-8"}
 TARGET = {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}  # spec §10 held-out mix
 LIVE_NOTE = (
-    "Held-out public set, 60 cases at the target mix: live model and search against real pages; "
+    "Held-out public set, 80 cases at the target mix: live model and search against real pages; "
     "every expected fact was verified by fetching the case's sources on its as_of date. Gate: "
     "zero false VERIFIED. Correctness target 90 % applies once the set reaches 100 cases."
 )

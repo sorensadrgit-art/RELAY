@@ -1146,5 +1146,388 @@
         "student_fee": "$10"
       }
     }
+  },
+  {
+    "id": "heldout-find-19",
+    "task_type": "FIND",
+    "objective": "Is admission to the Walters Art Museum in Baltimore free?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://thewalters.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-20",
+    "task_type": "FIND",
+    "objective": "What are adult and youth (ages 5 to 20) general admission prices at the National Aquarium in Baltimore?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://aqua.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$49.95",
+        "youth_fee": "$39.95"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-21",
+    "task_type": "FIND",
+    "objective": "What are adult and senior (62+) admission prices at the Phillips Collection in Washington, DC?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.phillipscollection.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$20",
+        "senior_fee": "$15"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-22",
+    "task_type": "FIND",
+    "objective": "What is general admission at the Museum of Fine Arts, Boston for adults and for youths aged 7 to 17?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.mfa.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$30",
+        "youth_fee": "$14"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-23",
+    "task_type": "FIND",
+    "objective": "What phone number do consumers call to reach the Consumer Financial Protection Bureau?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.consumerfinance.gov/about-us/contact-us/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "cfpb_phone": "(855) 411-2372"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-24",
+    "task_type": "FIND",
+    "objective": "What IRS automated phone number requests a tax transcript by mail?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.irs.gov/individuals/get-transcript"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "transcript_phone": "800-908-9946"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-16",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find visitor information for the Walters Art Museum?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://thewalters.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://thewalters.org/visit/"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-17",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find ticket prices and directions for the National Aquarium in Baltimore?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://aqua.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://aqua.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-18",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the Consumer Financial Protection Bureau's contact phone numbers?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.consumerfinance.gov/about-us/contact-us/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.consumerfinance.gov/about-us/contact-us/"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-19",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I request an IRS tax transcript online or by mail?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.irs.gov/individuals/get-transcript"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.irs.gov/individuals/get-transcript"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-20",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find admission prices for the Museum of Fine Arts, Boston?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.mfa.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.mfa.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-16",
+    "task_type": "COMPARE",
+    "objective": "Compare general admission at the Walters Art Museum and the Baltimore Museum of Art",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://thewalters.org/visit/",
+      "https://artbma.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "walters_admission": "free",
+        "bma_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-17",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at the Phillips Collection with adult admission at the American Visionary Art Museum in Baltimore",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.phillipscollection.org/visit",
+      "https://www.avam.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "phillips_collection_adult_fee": "$20",
+        "visionary_art_museum_adult_fee": "$20"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-18",
+    "task_type": "COMPARE",
+    "objective": "Compare adult general admission at the Museum of Fine Arts, Boston with adult admission at the Museum of the City of New York",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.mfa.org/visit",
+      "https://www.mcny.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "mfa_boston_adult_fee": "$30",
+        "museum_of_the_city_of_new_york_adult_fee": "$23"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-19",
+    "task_type": "COMPARE",
+    "objective": "Compare adult general admission at the National Aquarium in Baltimore with adult admission at the Exploratorium in San Francisco",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://aqua.org/visit",
+      "https://www.exploratorium.edu/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "national_aquarium_adult_fee": "$49.95",
+        "exploratorium_adult_fee": "$39.95"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-20",
+    "task_type": "COMPARE",
+    "objective": "Compare general admission at the Getty Center and the Walters Art Museum",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.getty.edu/visit/",
+      "https://thewalters.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "getty_center_admission": "free",
+        "walters_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-13",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult admission price and the street address from this page",
+    "context_url": "https://www.mcny.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.mcny.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$23",
+        "address": "1220 Fifth Avenue"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-14",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult and senior general admission prices and whether children 4 and under pay from this page",
+    "context_url": "https://aqua.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://aqua.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$49.95",
+        "senior_fee": "$39.95",
+        "children_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-15",
+    "task_type": "EXTRACT",
+    "objective": "Extract the main consumer phone number and the TTY number from this page",
+    "context_url": "https://www.consumerfinance.gov/about-us/contact-us/",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.consumerfinance.gov/about-us/contact-us/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "phone": "(855) 411-2372",
+        "tty_phone": "(855) 729-2372"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-16",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult, senior and student admission prices from this page",
+    "context_url": "https://www.phillipscollection.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.phillipscollection.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$20",
+        "senior_fee": "$15",
+        "student_fee": "$10"
+      }
+    }
   }
 ]
