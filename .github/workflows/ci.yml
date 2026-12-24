@@ -92,6 +92,8 @@ jobs:
       postgres:
         image: postgres:17
         env:
+      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
+      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
           POSTGRES_USER: relay_admin
           POSTGRES_PASSWORD: relay_admin_ci
           POSTGRES_DB: relay_test
@@ -125,11 +127,19 @@ jobs:
         run: |
           uv run python scripts/benchmark.py --out benchmark.md
           uv run python scripts/benchmark.py --adversarial
+      - name: Held-out live benchmark (needs provider keys; fails only on a false VERIFIED)
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        env:
+          RELAY_MODEL_PROVIDER: gemini
+          RELAY_SEARCH_PROVIDER: tavily
+        run: uv run python scripts/benchmark.py --live --out heldout.md
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: benchmark
-          path: benchmark.md
+          path: |
+            benchmark.md
+            heldout.md
           if-no-files-found: ignore
       - name: Backup/restore drill (pg_dump -> pg_restore into a second database -> compare)
         run: |
