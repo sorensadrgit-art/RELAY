@@ -150,13 +150,42 @@ jobs:
 
   staging:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
       - name: Staging compose definition is valid
         run: >
           POSTGRES_PASSWORD=x RELAY_API_DB_PASSWORD=x RELAY_WORKER_DB_PASSWORD=x
           docker compose -f deploy/staging/compose.yml config -q
+      - name: Bring staging up (build both images, migrate, api, worker)
+        run: |
+          uv run python scripts/dev_token.py > tok.json
+          export RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
+          export POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          export RELAY_API_DB_PASSWORD="$(openssl rand -hex 16)"
+          export RELAY_WORKER_DB_PASSWORD="$(openssl rand -hex 16)"
+          docker compose -f deploy/staging/compose.yml up -d --build
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8000/v1/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8000/v1/health
+      - name: Smoke (health, task round trip, events, receipt, cancel, 401)
+        run: RELAY_SMOKE_TOKEN="$(jq -r .token tok.json)" uv run python scripts/staging_smoke.py http
+      - name: No objective or page text in container logs
+        run: |
+          docker compose -f deploy/staging/compose.yml logs --no-color api worker migrate > staging.log
+          uv run python scripts/staging_smoke.py logs staging.log
+          echo "staging.log $(wc -l < staging.log) lines"
+      - name: Container state and log tail on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/staging/compose.yml ps -a
+          docker compose -f deploy/staging/compose.yml logs --no-color --tail 40 migrate api worker 2>&1 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=staging logs::/'; echo
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/staging/compose.yml down -v --remove-orphans
 
   web:
     # Staged: runs only once the web app exists (Task 16). tests-ok tolerates
