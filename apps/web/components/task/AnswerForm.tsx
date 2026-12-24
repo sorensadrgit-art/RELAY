@@ -14,7 +14,8 @@ export function AnswerForm({ question, onSubmit }: Props) {
   const [answer, setAnswer] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const canSubmit = answer.trim().length > 0 && !submitting;
+  const [sent, setSent] = useState(false);
+  const canSubmit = answer.trim().length > 0 && !submitting && !sent;
 
   async function submit() {
     if (!canSubmit) return;
@@ -22,6 +23,7 @@ export function AnswerForm({ question, onSubmit }: Props) {
     setError(null);
     try {
       await onSubmit(answer.trim());
+      setSent(true); // one answer per question; the task moves on and this form unmounts
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -46,7 +48,7 @@ export function AnswerForm({ question, onSubmit }: Props) {
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
               void submit();
             }
@@ -61,7 +63,7 @@ export function AnswerForm({ question, onSubmit }: Props) {
         disabled={!canSubmit}
         className={`${BUTTON} self-start`}
       >
-        {submitting ? "Sending…" : "Send answer"}
+        {sent ? "Sent" : submitting ? "Sending…" : "Send answer"}
       </button>
     </form>
   );

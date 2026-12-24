@@ -2,6 +2,7 @@
 audit G-6). Uploads are raw image bytes; the stored copy is the stripped copy."""
 
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -306,3 +307,23 @@ async def test_idle_worker_sweeps_expired_artifacts_of_absent_owners(
         worker_engine, make_deps(), "w-sweep", sweep_interval_s=0
     )  # nothing queued; sweep_interval_s=0 forces the retention sweep
     assert await _count(admin_engine) == 0
+
+
+async def test_sixth_upload_is_refused_before_the_body_is_read(
+    api_client: httpx.AsyncClient, mint_token: MintToken
+) -> None:
+    token = mint_token()
+    for _ in range(5):
+        assert (await _upload(api_client, token, png())).status_code == 201
+
+    async def body() -> AsyncIterator[bytes]:
+        raise AssertionError("body was read before the cap check")
+        yield b""  # makes this an async generator; never reached
+
+    r = await api_client.post(
+        "/v1/contexts",
+        content=body(),
+        headers={**_auth(token), "Content-Type": "image/png", "Content-Length": "100"},
+    )
+    assert r.status_code == 409
+    assert r.json()["code"] == "CONTEXT_LIMIT"

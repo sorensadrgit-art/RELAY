@@ -22,7 +22,11 @@ export default function ActivityPage() {
   const [error, setError] = useState<string | null>(null);
 
   function applyPage(page: TaskList) {
-    setTasks((prev) => [...(prev ?? []), ...page.items]);
+    // Dedupe by id: the dev double-effect and a "Load more" race can both replay a page.
+    setTasks((prev) => {
+      const seen = new Set((prev ?? []).map((t) => t.id));
+      return [...(prev ?? []), ...page.items.filter((t) => !seen.has(t.id))];
+    });
     setCursor(page.next_cursor ?? null);
   }
   function fail(e: unknown) {
@@ -35,10 +39,8 @@ export default function ActivityPage() {
 
   async function stop(id: string) {
     try {
-      await cancelTask(id);
-      setTasks((prev) =>
-        prev?.map((t) => (t.id === id ? { ...t, state: "CANCEL_REQUESTED" } : t)) ?? prev,
-      );
+      const { state } = await cancelTask(id);
+      setTasks((prev) => prev?.map((t) => (t.id === id ? { ...t, state } : t)) ?? prev);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not stop the task.");
     }

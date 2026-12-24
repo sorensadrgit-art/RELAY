@@ -19,6 +19,17 @@ _INSERT = (
 _SELECT = f"SELECT {_COLUMNS} FROM context_artifacts WHERE id = :i"  # noqa: S608
 
 
+async def check_limit(conn: AsyncConnection, owner_id: UUID) -> None:
+    """Refuse a sixth pending upload. `store` repeats this under the profile lock;
+    this early call lets the router answer before reading the body."""
+    unattached = await conn.scalar(
+        text("SELECT count(*) FROM context_artifacts WHERE owner_id = :o AND task_id IS NULL"),
+        {"o": owner_id},
+    )
+    if int(unattached or 0) >= UNATTACHED_LIMIT:
+        raise ApiError(409, "CONTEXT_LIMIT", f"At most {UNATTACHED_LIMIT} pending uploads")
+
+
 async def sweep_expired(conn: AsyncConnection) -> int:
     """Delete expired rows visible to this connection (the owner's under RLS)."""
     result = await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
@@ -45,12 +56,7 @@ async def store(
     await conn.execute(
         text("SELECT 1 FROM profiles WHERE owner_id = :o FOR UPDATE"), {"o": owner_id}
     )
-    unattached = await conn.scalar(
-        text("SELECT count(*) FROM context_artifacts WHERE owner_id = :o AND task_id IS NULL"),
-        {"o": owner_id},
-    )
-    if int(unattached or 0) >= UNATTACHED_LIMIT:
-        raise ApiError(409, "CONTEXT_LIMIT", f"At most {UNATTACHED_LIMIT} pending uploads")
+    await check_limit(conn, owner_id)
     row = (
         await conn.execute(
             text(_INSERT),

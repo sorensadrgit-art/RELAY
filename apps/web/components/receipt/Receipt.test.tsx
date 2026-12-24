@@ -52,3 +52,27 @@ describe("Receipt", () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe("Receipt with a denied destination", () => {
+  it("says the destination is not public and never prints the private address", () => {
+    const denied: ReceiptData = {
+      ...partial,
+      confirmed: [],
+      uncertain: [
+        {
+          field: "destination_url",
+          value: "http://10.0.0.5/admin",
+          evidence_id: "3f1e0c2a-0000-4000-8000-000000000009",
+          kind: "url",
+          url: null,
+          retrieved_at: null,
+          reason: "destination not public",
+        },
+      ],
+      next_action: null,
+    };
+    render(<Receipt receipt={denied} />);
+    expect(screen.getByRole("row", { name: /destination url/i })).toHaveTextContent("destination not public");
+    expect(screen.queryByText(/10\.0\.0\.5/)).not.toBeInTheDocument();
+  });
+});

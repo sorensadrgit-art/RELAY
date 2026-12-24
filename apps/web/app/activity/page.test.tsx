@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,11 +53,20 @@ describe("ActivityPage", () => {
 
   it("stops a live task", async () => {
     api.listTasks.mockResolvedValue({ items: [task("a1", "RUNNING", "Find the camp")], next_cursor: null });
-    api.cancelTask.mockResolvedValue(undefined);
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED", acknowledged_at: "2026-12-23T10:00:01Z" });
     render(<ActivityPage />);
     await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
     expect(api.cancelTask).toHaveBeenCalledWith("a1");
     await waitFor(() => expect(screen.getByText("Stopping")).toBeInTheDocument());
+  });
+
+  it("shows a queued task as cancelled when the stop is final at once", async () => {
+    api.listTasks.mockResolvedValue({ items: [task("a1", "QUEUED", "Find the camp")], next_cursor: null });
+    api.cancelTask.mockResolvedValue({ state: "CANCELLED", acknowledged_at: "2026-12-23T10:00:01Z" });
+    render(<ActivityPage />);
+    await userEvent.click(await screen.findByRole("button", { name: /^Stop/ }));
+    await waitFor(() => expect(screen.getByText("Cancelled")).toBeInTheDocument());
+    expect(screen.queryByText("Stopping")).not.toBeInTheDocument();
   });
 
   it("loads the next page when there is a cursor", async () => {
@@ -79,5 +89,20 @@ describe("ActivityPage", () => {
     api.listTasks.mockRejectedValueOnce(new Error("Sign-in token missing or expired."));
     render(<ActivityPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in token missing or expired.");
+  });
+});
+
+const RUNNING_TASK = task("11111111-0000-4000-8000-000000000001", "RUNNING", "Compare two art classes");
+
+describe("ActivityPage under StrictMode", () => {
+  it("lists each task once even when the load effect runs twice", async () => {
+    api.listTasks.mockResolvedValue({ items: [RUNNING_TASK], next_cursor: null });
+    render(
+      <StrictMode>
+        <ActivityPage />
+      </StrictMode>,
+    );
+    await screen.findByRole("link", { name: RUNNING_TASK.objective });
+    expect(screen.getAllByRole("link", { name: RUNNING_TASK.objective })).toHaveLength(1);
   });
 });

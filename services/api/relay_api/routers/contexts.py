@@ -50,9 +50,11 @@ async def post_context(
         raise ApiError(411, "LENGTH_REQUIRED", "Content-Length is required")
     if content_length > MAX_BYTES:
         raise ApiError(413, "CONTEXT_TOO_LARGE", f"Uploads are capped at {MAX_BYTES} bytes")
-    data = await _read_capped(request)
     async with owner_transaction(eng, principal.owner_id) as conn:
         await contexts.sweep_expired(conn)
+        await contexts.check_limit(conn, principal.owner_id)
+    data = await _read_capped(request)
+    async with owner_transaction(eng, principal.owner_id) as conn:
         return await contexts.store(conn, principal.owner_id, media_type, data)
 
 

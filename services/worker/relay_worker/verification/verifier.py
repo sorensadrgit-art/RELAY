@@ -95,6 +95,7 @@ class ReceiptClaim(Claim):
 
     url: str | None = None
     retrieved_at: datetime | None = None
+    reason: str | None = None  # why the claim is uncertain; None when confirmed
 
 
 def _receipt_claim(v: VerifiedClaim) -> ReceiptClaim:
@@ -103,6 +104,7 @@ def _receipt_claim(v: VerifiedClaim) -> ReceiptClaim:
         **v.claim.model_dump(),
         url=ev.url if ev else None,
         retrieved_at=ev.retrieved_at if ev else None,
+        reason=None if v.supported else v.reason,
     )
 
 
@@ -154,6 +156,18 @@ def _dates_in(text: str) -> set[str]:
     return found
 
 
+_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+
+
+def _trim_url(token: str) -> str:
+    """Drop prose punctuation after a link; a closing bracket stays when the link opened it."""
+    opener = {")": "(", "]": "["}
+    token = token.rstrip(".,;:\"'")
+    while token[-1:] in opener and token.count(token[-1]) > token.count(opener[token[-1]]):
+        token = token[:-1].rstrip(".,;:\"'")
+    return token
+
+
 def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
@@ -162,10 +176,11 @@ def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         return normalize(claim.value, "money") in amounts
     if claim.kind == "url":
-        links = {normalize(m[0], "url") for m in re.finditer(r"https?://\S+", excerpt)}
+        links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
     if claim.kind == "phone":
-        return normalize(claim.value, "phone") in re.sub(r"\D", "", excerpt)
+        phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(excerpt)}
+        return normalize(claim.value, "phone") in phones
     return normalize(claim.value, "text") in normalize(excerpt, "text")
 
 

@@ -5,9 +5,10 @@ export interface ReceiptClaim {
   field: string;
   value: string;
   evidence_id: string;
-  kind: "text" | "date" | "money";
+  kind: "text" | "date" | "money" | "url" | "phone";
   url: string | null;
   retrieved_at: string | null;
+  reason?: string | null;
 }
 
 export interface ReceiptData {
@@ -71,3 +72,9 @@ export const STATE_LABELS: Record<TaskState, string> = {
   CANCELLED: "Cancelled",
   OUTCOME_UNKNOWN: "Outcome unknown",
 };
+
+/** `task.<state>` → the state; null for events that are not state changes (step, heartbeat…). */
+export function stateFromEvent(type: string): TaskState | null {
+  const s = type.replace(/^task\./, "").toUpperCase();
+  return s in STATE_LABELS ? (s as TaskState) : null;
+}

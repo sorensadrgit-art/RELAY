@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { describe, expect, it, vi } from "vitest";
@@ -38,5 +38,21 @@ describe("AnswerForm", () => {
   it("has no axe violations", async () => {
     const { container } = render(<AnswerForm question={QUESTION} onSubmit={vi.fn()} />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe("AnswerForm after a submit", () => {
+  it("stays disabled after a successful submit and ignores Enter while composing", async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<AnswerForm question={QUESTION} onSubmit={onSubmit} />);
+    const input = screen.getByLabelText("Your answer");
+    await userEvent.type(input, "Philadelphia");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("button", { name: /Sent/ })).toBeDisabled());
+    await userEvent.keyboard("{Enter}");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,25 +1,12 @@
 import type { TaskEventRead } from "@/lib/api";
-
-const LABELS: Record<string, string> = {
-  "task.received": "Request received",
-  "task.queued": "Queued",
-  "task.needs_input": "Needs your input",
-  "task.running": "Working",
-  "task.verifying": "Checking sources",
-  "task.verified": "Verified",
-  "task.partial": "Partial result",
-  "task.blocked": "Blocked",
-  "task.failed": "Failed",
-  "task.cancel_requested": "Stopping",
-  "task.cancelled": "Cancelled",
-  "task.outcome_unknown": "Outcome unknown",
-};
+import { STATE_LABELS, stateFromEvent } from "@/lib/receipt";
 
 export function eventText(e: TaskEventRead): string {
   const { text, question } = e.payload as { text?: unknown; question?: unknown };
   if (typeof text === "string") return text;
   if (e.type === "task.needs_input" && typeof question === "string") return question;
-  return LABELS[e.type] ?? e.type;
+  const state = stateFromEvent(e.type);
+  return state ? STATE_LABELS[state] : e.type;
 }
 
 export function EventList({ events }: { events: TaskEventRead[] }) {

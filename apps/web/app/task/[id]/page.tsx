@@ -2,6 +2,7 @@
 
 import { use, useEffect, useRef, useState } from "react";
 
+import { Orb } from "@/components/orb/Orb";
 import { Receipt } from "@/components/receipt/Receipt";
 import { AnswerForm } from "@/components/task/AnswerForm";
 import { EventList } from "@/components/task/EventList";
@@ -15,7 +16,7 @@ import {
   type TaskEventRead,
   type TaskRead,
 } from "@/lib/api";
-import { TERMINAL_TYPES, type ReceiptData } from "@/lib/receipt";
+import { STATE_LABELS, stateFromEvent, TERMINAL_TYPES, type ReceiptData, type TaskState } from "@/lib/receipt";
 import { BUTTON_SECONDARY } from "@/lib/ui";
 
 const POLL_MS = 1000; // progress must reach the screen within 2 s
@@ -34,6 +35,13 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
     !terminal && latest?.type === "task.needs_input"
       ? (latest.payload as { question?: unknown }).question
       : undefined;
+  const taskState: TaskState =
+    (latest?.type === "task.step"
+      ? "RUNNING"
+      : latest?.type === "task.input_received"
+        ? "QUEUED"
+        : latest && stateFromEvent(latest.type)) ||
+    ((task?.state as TaskState | undefined) ?? "RECEIVED");
 
   useEffect(() => {
     let stop = false;
@@ -65,7 +73,18 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   return (
     <div className="flex flex-col gap-6 py-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <h1 className="text-xl font-semibold">{task?.objective ?? "Your request"}</h1>
+        <div className="flex min-w-0 items-center gap-4">
+          <Orb state={taskState} />
+          <div className="min-w-0">
+            <h1 className="text-xl font-semibold">{task?.objective ?? "Your request"}</h1>
+            {/* The receipt owns role=status once there is one; a cancel or failure has none. */}
+            {!receipt && (
+              <p role="status" className="text-muted">
+                {STATE_LABELS[taskState]}
+              </p>
+            )}
+          </div>
+        </div>
         {!terminal && (
           <button
             type="button"
@@ -81,7 +100,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}
       {receipt && <Receipt receipt={receipt} />}
-      {receipt && task && <TaskActions taskId={id} saved={task.saved} />}
+      {terminal && task && <TaskActions taskId={id} saved={task.saved} canSave={receipt !== null} />}
       <EventList events={events} />
     </div>
   );

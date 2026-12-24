@@ -78,3 +78,63 @@ html[data-motion="reduce"] *::after {
   animation: none !important;
   transition: none !important;
 }
+
+/* Orb (spec §6). Shape and colour come from data-state; motion is a layer on top
+   that the reduced-motion rules above remove, leaving the static shape and label. */
+.orb {
+  --orb: var(--color-accent);
+  position: relative;
+  width: 3.5rem;
+  height: 3.5rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+.orb-lg {
+  width: 7rem;
+  height: 7rem;
+}
+.orb > span {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.orb-core {
+  background: radial-gradient(circle at 35% 35%, var(--orb), color-mix(in oklab, var(--orb) 35%, var(--color-background)));
+  box-shadow: inset 0 0 0.5rem color-mix(in oklab, var(--orb) 40%, transparent);
+}
+.orb-ring {
+  inset: -0.375rem;
+  border: 2px solid color-mix(in oklab, var(--orb) 45%, transparent);
+  border-top-color: var(--orb);
+}
+.orb-halo {
+  inset: -0.875rem;
+  background: radial-gradient(circle, color-mix(in oklab, var(--orb) 30%, transparent), transparent 70%);
+}
+
+.orb[data-state="IDLE"] .orb-core { animation: orb-breathe 4s ease-in-out infinite; }
+.orb[data-state="LISTENING"] .orb-halo { animation: orb-pulse 1s ease-in-out infinite; }
+.orb[data-state="RECEIVED"] .orb-ring,
+.orb[data-state="QUEUED"] .orb-ring { animation: orb-orbit 6s linear infinite; }
+.orb[data-state="RUNNING"] .orb-ring { animation: orb-orbit 2s linear infinite; }
+.orb[data-state="VERIFYING"] .orb-halo { animation: orb-settle 1.5s ease-out infinite; }
+.orb[data-state="VERIFIED"] { --orb: var(--color-success); }
+.orb[data-state="VERIFIED"] .orb-core { animation: orb-spring 350ms cubic-bezier(0.34, 1.56, 0.64, 1) 1; }
+.orb[data-state="NEEDS_INPUT"] { --orb: var(--color-warning); }
+.orb[data-state="NEEDS_INPUT"] .orb-ring { border-color: var(--orb); }
+.orb[data-state="PARTIAL"] { --orb: var(--color-warning); }
+.orb[data-state="BLOCKED"],
+.orb[data-state="FAILED"],
+.orb[data-state="OUTCOME_UNKNOWN"] { --orb: var(--color-danger); }
+.orb[data-state="BLOCKED"] .orb-core,
+.orb[data-state="FAILED"] .orb-core,
+.orb[data-state="OUTCOME_UNKNOWN"] .orb-core { animation: orb-contract 300ms ease-out 1 forwards; }
+.orb[data-state="CANCEL_REQUESTED"],
+.orb[data-state="CANCELLED"] { --orb: var(--color-muted); opacity: 0.6; }
+
+@keyframes orb-breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
+@keyframes orb-pulse { 0%, 100% { transform: scale(1); opacity: 0.6; } 50% { transform: scale(1.15); opacity: 1; } }
+@keyframes orb-orbit { to { transform: rotate(360deg); } }
+@keyframes orb-settle { from { transform: scale(1.25); opacity: 0.2; } to { transform: scale(1); opacity: 0.8; } }
+@keyframes orb-spring { 0% { transform: scale(1); } 50% { transform: scale(1.15); } 100% { transform: scale(1); } }
+@keyframes orb-contract { to { transform: scale(0.9); } }
