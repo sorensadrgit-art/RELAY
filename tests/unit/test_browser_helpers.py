@@ -15,8 +15,7 @@ def test_child_env_keeps_only_runtime_basics() -> None:
 
 def test_resolver_rules_pin_one_host_and_drop_the_rest() -> None:
     assert (
-        resolver_rules("a.example", "203.0.113.5")
-        == "MAP a.example 203.0.113.5, MAP * ~NOTFOUND"
+        resolver_rules("a.example", "203.0.113.5") == "MAP a.example 203.0.113.5, MAP * ~NOTFOUND"
     )
 
 
