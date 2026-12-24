@@ -84,8 +84,12 @@ OTel with an attribute allowlist, fixture benchmark, backup drill, hardened stag
 
 ## Next after Plan 6 merges
 
-1. Owner sets the secrets above; re-run CI; read `hosted-auth`, `providers-live` and the
-   `benchmark` artifact (`heldout.md`). Fix what the live run shows.
+1. Owner adds the four repository secrets above (GitHub: Settings, Secrets and variables,
+   Actions, New repository secret; names exactly `RELAY_SUPABASE_URL`,
+   `RELAY_SUPABASE_PUBLISHABLE_KEY`, `RELAY_GEMINI_API_KEY`, `RELAY_TAVILY_API_KEY`). Adding a
+   secret starts nothing: open Actions, the latest `main` run, Re-run all jobs (or push). Then
+   read the `hosted-auth` and `providers-live` job logs and download the `heldout` artifact
+   (`heldout.md`). The session fixes what the live run shows.
 2. `benchmark/heldout.json` is complete at 100 cases (PRs #19 to #22); the four Plan 6 deferred
-   minors are fixed in `minors/plan-6`.
+   minors are fixed (PR #23).
 3. Only then consider the 90 % gate binding and a persistent staging host with TLS.
