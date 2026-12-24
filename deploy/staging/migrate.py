@@ -17,6 +17,9 @@ async def main() -> None:
     engine = create_async_engine(url, poolclass=NullPool)
     try:
         async with engine.begin() as conn:
+            # relay_admin is the cluster superuser (POSTGRES_USER), so this is allowed; the
+            # ALTER ROLE below carries a password and must not reach the server log.
+            await conn.execute(text("SET LOCAL log_statement = 'none'"))
             for role, var in (
                 ("relay_api", "RELAY_API_DB_PASSWORD"),
                 ("relay_worker", "RELAY_WORKER_DB_PASSWORD"),
