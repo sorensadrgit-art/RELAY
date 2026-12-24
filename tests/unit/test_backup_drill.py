@@ -30,3 +30,10 @@ def test_digest_mismatch_is_a_failure() -> None:
 
 def test_verdict_passes_when_everything_matches() -> None:
     assert verdict({"tasks": 1, "receipts": 1}, {"tasks": 1, "receipts": 1}, "abc", "abc") == []
+
+
+def test_drill_compares_every_app_table() -> None:
+    from scripts.backup_drill import TABLES
+    from scripts.benchmark import APP_TABLES
+
+    assert set(TABLES) == set(APP_TABLES)

@@ -74,3 +74,24 @@ def test_adversarial_inventory_names_existing_tests() -> None:
 def test_check_inventory_reports_a_missing_test() -> None:
     bad = [{"id": "x", "class": "ssrf", "test": "tests/unit/test_fetch.py::test_does_not_exist"}]
     assert check_inventory(bad, REPO) == ["x: tests/unit/test_fetch.py::test_does_not_exist"]
+
+
+def test_expected_verified_with_wrong_values_is_a_false_verified() -> None:
+    case = {"id": "v", "expect": {"status": "VERIFIED", "confirmed": {"fee": "$5"}}}
+    out = score(case, "VERIFIED", {"fee": "$50"}, None)
+    assert not out.correct and out.false_verified  # verified, but of the wrong fact
+
+
+def test_check_inventory_rejects_a_skipped_or_xfailed_test(tmp_path: Path) -> None:
+    f = tmp_path / "tests" / "unit" / "test_x.py"
+    f.parent.mkdir(parents=True)
+    f.write_text(
+        "import pytest\n\n\n@pytest.mark.skip(reason='later')\ndef test_a() -> None: ...\n\n\n"
+        "@pytest.mark.xfail\nasync def test_b() -> None: ...\n\n\ndef test_c() -> None: ...\n",
+        encoding="utf-8",
+    )
+    entries = [{"id": i, "class": "c", "test": f"tests/unit/test_x.py::test_{i}"} for i in "abc"]
+    assert check_inventory(entries, tmp_path) == [
+        "a: tests/unit/test_x.py::test_a",
+        "b: tests/unit/test_x.py::test_b",
+    ]

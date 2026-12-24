@@ -43,7 +43,7 @@ describe("PushToTalk", () => {
     const { container } = render(<PushToTalk enabled onTranscript={onTranscript} onListening={onListening} />);
     expect(screen.getByText(/transcribed by your browser's speech service, not by RELAY/)).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Start talking" });
-    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(button).not.toHaveAttribute("aria-pressed"); // the label changes, so a pressed state would double it
     expect(await axe(container)).toHaveNoViolations();
 
     await userEvent.click(button);
@@ -53,7 +53,7 @@ describe("PushToTalk", () => {
     expect(last().lang).toBe(navigator.language);
     expect(onListening).toHaveBeenLastCalledWith(true);
     expect(screen.getByRole("status")).toHaveTextContent("Listening…");
-    expect(screen.getByRole("button", { name: "Stop" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Stop" })).not.toHaveAttribute("aria-pressed");
 
     act(() => last().onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "soccer camp" } }] }));
     expect(onTranscript).toHaveBeenCalledWith("soccer camp");

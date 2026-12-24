@@ -18,13 +18,13 @@ describe("TaskActions", () => {
     nav.replace.mockReset();
   });
 
-  it("saves and unsaves, reflecting the pressed state", async () => {
+  it("saves and unsaves; the label carries the state, so no aria-pressed doubles it", async () => {
     const { container } = render(<TaskActions taskId="t1" saved={false} />);
     const save = screen.getByRole("button", { name: "Save" });
-    expect(save).toHaveAttribute("aria-pressed", "false");
+    expect(save).not.toHaveAttribute("aria-pressed");
     await userEvent.click(save);
     expect(api.saveTask).toHaveBeenCalledWith("t1");
-    await waitFor(() => expect(screen.getByRole("button", { name: "Saved" })).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Saved" })).not.toHaveAttribute("aria-pressed"));
     await userEvent.click(screen.getByRole("button", { name: "Saved" }));
     expect(api.unsaveTask).toHaveBeenCalledWith("t1");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument());
@@ -50,6 +50,6 @@ describe("TaskActions", () => {
     render(<TaskActions taskId="t1" saved={false} />);
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Receipt not ready");
-    expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("button", { name: "Save" })).not.toHaveAttribute("aria-pressed");
   });
 });

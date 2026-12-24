@@ -18,6 +18,12 @@ describe("Nav", () => {
     expect(screen.getByRole("link", { name: "Home" })).not.toHaveAttribute("aria-current");
   });
 
+  it("renders nothing on the sign-in page, where every destination would bounce back", () => {
+    pathname.current = "/signin";
+    const { container } = render(<Nav />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it("treats a task page as part of Home and is axe clean", async () => {
     pathname.current = "/task/abc";
     const { container } = render(<Nav />);

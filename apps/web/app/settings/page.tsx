@@ -81,8 +81,10 @@ export default function SettingsPage() {
     const a = document.createElement("a");
     a.href = url;
     a.download = `relay-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a); // Firefox ignores a click on a detached anchor
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0); // after the click has been handled
   }
 
   return (

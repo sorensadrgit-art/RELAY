@@ -94,7 +94,10 @@ async def run_child_process(
         raise
     if proc.returncode != 0 or not out:
         raise BrowserDenied("BROWSER_FAILED")
-    result: dict[str, Any] = json.loads(out)
+    try:
+        result: dict[str, Any] = json.loads(out)
+    except ValueError as exc:
+        raise BrowserDenied("BROWSER_FAILED") from exc
     return result
 
 
@@ -108,11 +111,14 @@ class BrowserAdapter:
         target = await self._policy.resolve_and_check(url)  # PolicyDenied propagates
         pinned = f"[{target.ip}]" if ":" in target.ip else target.ip
         budget = max(min(deadline_s, self._s.browser_time_s), 0)
+        deadline_ms = int(budget * 1000)
+        if deadline_ms <= 0:  # Playwright reads 0 as "no timeout"
+            raise BrowserDenied("BROWSER_TIMEOUT")
         request = {
             "url": url,
             "host": target.host,
             "pinned": pinned,
-            "deadline_ms": int(budget * 1000),
+            "deadline_ms": deadline_ms,
             "executable": self._s.browser_executable,
             "port": target.port,
         }
@@ -134,21 +140,26 @@ class BrowserAdapter:
             waiter.cancel()
         if not result.get("ok"):
             raise BrowserDenied(str(result.get("code") or "BROWSER_FAILED"))
-        text = str(result["text"])
-        signals = result["signals"]
+        try:
+            text = str(result["text"])
+            signals = result["signals"]
+            counts = tuple(
+                int(signals[k]) for k in ("password_fields", "captcha_markers", "card_fields")
+            )
+            rendered = BrowserResult(
+                url_final=str(result["url_final"]),
+                status=int(result["status"]),
+                title=str(result["title"]),
+                text=text,
+                links=[str(link) for link in result["links"]],
+                retrieved_at=datetime.now(UTC),
+                sha256=hashlib.sha256(text.encode()).hexdigest(),
+            )
+        except (KeyError, TypeError, ValueError) as exc:  # a child that printed garbage
+            raise BrowserDenied("BROWSER_FAILED") from exc
         # A login form or CAPTCHA badge on a content-rich page is a widget; a wall has
         # nothing else to show.
-        code = classify_signals(
-            signals["password_fields"], signals["captcha_markers"], signals["card_fields"]
-        )
+        code = classify_signals(*counts)
         if code is not None and len(text) < self._s.browser_min_text_chars:
             raise BrowserStop(code)
-        return BrowserResult(
-            url_final=str(result["url_final"]),
-            status=int(result["status"]),
-            title=str(result["title"]),
-            text=text,
-            links=[str(link) for link in result["links"]],
-            retrieved_at=datetime.now(UTC),
-            sha256=hashlib.sha256(text.encode()).hexdigest(),
-        )
+        return rendered

@@ -31,7 +31,6 @@ export function TaskActions({
         {canSave && (
         <button
           type="button"
-          aria-pressed={saved}
           className={BUTTON_SECONDARY}
           onClick={() =>
             run(async () => {

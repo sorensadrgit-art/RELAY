@@ -93,15 +93,23 @@ describe("SettingsPage", () => {
     expect(document.documentElement.dataset.text).toBeUndefined();
   });
 
-  it("downloads an export", async () => {
+  it("downloads an export through an attached anchor and revokes the blob URL afterwards", async () => {
     const createObjectURL = vi.fn(() => "blob:x");
-    Object.assign(URL, { createObjectURL, revokeObjectURL: vi.fn() });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const revokeObjectURL = vi.fn();
+    Object.assign(URL, { createObjectURL, revokeObjectURL });
+    let atClick: { connected: boolean; revoked: number } | null = null;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      atClick = { connected: this.isConnected, revoked: revokeObjectURL.mock.calls.length };
+    });
     render(<SettingsPage />);
     await userEvent.click(await screen.findByRole("button", { name: "Export my data" }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(api.exportData).toHaveBeenCalled();
     expect(createObjectURL).toHaveBeenCalled();
+    // Firefox ignores a click on a detached anchor, and a URL revoked before the click lands downloads nothing.
+    expect(atClick).toEqual({ connected: true, revoked: 0 });
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:x"));
+    expect(document.querySelector("a[download]")).toBeNull();
   });
 
   it("deletes everything only after a confirm step, then signs out", async () => {

@@ -10,6 +10,7 @@ import sys
 
 TEXT = ("foreground", "muted", "accent", "info", "warning", "success", "danger")
 SURFACES = ("background", "surface", "elevated")
+BUTTON_FILLS = ("accent", "danger")  # filled buttons set `text-background` on these
 MIN = {"dark": 4.5, "light": 4.5, "contrast": 7.0}
 _BLOCK = re.compile(r'(@theme|\[data-theme="(\w+)"\])\s*\{([^}]*)\}', re.S)
 _TOKEN = re.compile(r"--color-([a-z]+):\s*(#[0-9a-fA-F]{6})")
@@ -48,6 +49,11 @@ def check(themes: dict[str, dict[str, str]]) -> list[str]:
                     r = ratio(tokens[text], tokens[surface])
                     if r < floor:
                         failures.append(f"{theme}: {text} on {surface} = {r:.2f} < {floor}")
+        for fill in BUTTON_FILLS:
+            if "background" in tokens and fill in tokens:
+                r = ratio(tokens["background"], tokens[fill])
+                if r < floor:
+                    failures.append(f"{theme}: background on {fill} = {r:.2f} < {floor}")
     return failures
 
 
@@ -59,6 +65,8 @@ def main(argv: list[str]) -> int:
         for text in TEXT:
             row = "  ".join(f"{ratio(tokens[text], tokens[s]):5.2f}" for s in SURFACES)
             print(f"  {text:<11} {row}   (on {', '.join(SURFACES)})")
+        row = "  ".join(f"{ratio(tokens['background'], tokens[f]):5.2f}" for f in BUTTON_FILLS)
+        print(f"  {'background':<11} {row}   (button text on {', '.join(BUTTON_FILLS)})")
     failures = check(themes)
     for f in failures:
         print("FAIL", f)

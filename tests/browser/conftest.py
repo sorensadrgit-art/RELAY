@@ -14,7 +14,6 @@ import pytest
 from relay_worker.browser import child_env
 
 EXECUTABLE = os.environ.get("RELAY_BROWSER_EXECUTABLE")
-pytestmark = pytest.mark.browser
 
 if not (EXECUTABLE or os.environ.get("CI")):
     pytest.skip(
@@ -34,6 +33,7 @@ def pages(port: int) -> dict[str, bytes]:
             '<a href="/register">Register</a>'
         ),
         "/login": _html("<form><input name=u><input type=password name=p></form>"),
+        "/login-in-frame": _html("<p>Members area</p><iframe src='/login'></iframe>"),
         "/captcha": _html(
             '<p>Prove you are human</p><iframe src="https://www.google.com/recaptcha/api2/anchor"></iframe>'
         ),
