@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     model_provider: Literal["mock"] = "mock"
     search_provider: Literal["fixture"] = "fixture"
     browser_enabled: bool = False
+    browser_time_s: int = 60  # spec default: browser time per visit
+    browser_min_text_chars: int = 200  # fetch text shorter than this tries the browser
+    browser_executable: str | None = None  # local Chromium; unset uses Playwright's install
     max_tool_actions: int = 15
     task_deadline_s: int = 90
     cost_cap_cents: int = 10

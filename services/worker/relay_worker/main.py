@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.db import make_engine
 from relay_api.settings import Settings
+from relay_worker.browser import BrowserAdapter
 from relay_worker.orchestrator import Deps, run_job
 from relay_worker.policy import PolicyController, UrlPolicy
 from relay_worker.providers.model import MockModelProvider
@@ -91,6 +92,7 @@ def build_deps(settings: Settings) -> Deps:
         policy=PolicyController(settings),
         url_policy=url_policy,
         transport=transport,
+        browser=BrowserAdapter(settings, url_policy) if settings.browser_enabled else None,
     )
 
 

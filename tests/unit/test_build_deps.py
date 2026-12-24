@@ -28,3 +28,12 @@ async def test_fixture_web_serves_fixture_page_for_any_host() -> None:
 def test_default_deps_use_real_network() -> None:
     deps = build_deps(Settings(environment="test"))
     assert deps.transport is None
+
+
+def test_browser_adapter_only_when_enabled() -> None:
+    from relay_worker.browser import BrowserAdapter
+
+    assert build_deps(Settings(environment="test")).browser is None
+    assert isinstance(
+        build_deps(Settings(environment="test", browser_enabled=True)).browser, BrowserAdapter
+    )

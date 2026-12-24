@@ -42,3 +42,7 @@ uv run uvicorn relay_api.main:create_app --factory --reload   # local API on :80
 Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integration suite is not a pass; the CI job `integration` fails on any skip. The required status check is the `tests-ok` job, which aggregates every job explicitly.
 
 All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls.
+
+### Browser path (off by default)
+
+`RELAY_BROWSER_ENABLED=true` lets the worker render a page in Chromium when the fetch adapter gets fewer than `RELAY_BROWSER_MIN_TEXT_CHARS` (200) characters of text. The visit runs in a child process with a scrubbed environment; Chromium can resolve only the policy-checked host, the request guard aborts anything that is not a GET to that host, and a login, CAPTCHA or payment form stops the task as BLOCKED. Each visit gets `RELAY_BROWSER_TIME_S` (60) seconds. Browser tests need a Chromium: `uv run playwright install chromium`, or point `RELAY_BROWSER_EXECUTABLE` at one, then `uv run pytest tests/browser -q`; they skip without either outside CI.
