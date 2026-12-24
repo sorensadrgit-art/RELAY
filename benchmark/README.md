@@ -1,0 +1,42 @@
+# Benchmark sets
+
+Spec §10 gates: ≥ 90 % correct, ≥ 95 % source-claim correctness, zero false VERIFIED,
+p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
+
+| file | what | run |
+|---|---|---|
+| `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
+| `heldout.json` | Held-out public set, seed tranche of 21 cases (FIND 8, NAVIGATE 5, COMPARE 3, EXTRACT 5) toward the 30/25/25/20 target. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
+| `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
+
+Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs them in the `integration`
+job; the live run only when the owner has set `RELAY_GEMINI_API_KEY` and
+`RELAY_TAVILY_API_KEY` as repository secrets.
+
+## Held-out case format
+
+```json
+{
+  "id": "heldout-find-1",
+  "task_type": "FIND",
+  "objective": "…",
+  "context_url": "https://…",          // EXTRACT only: the page the user named
+  "as_of": "2026-12-24",               // the day every source was fetched and the facts read
+  "sources": ["https://…"],            // public pages the expected facts come from
+  "expect": {
+    "status": ["VERIFIED", "PARTIAL"],  // any listed status is right when the facts match
+    "confirmed": {"adult_fee": "$29.00"}
+  }
+}
+```
+
+Rules for adding cases: public https pages only, fetchable without JavaScript or a login
+(check with a plain HTTP GET and trafilatura, as the worker does); facts copied verbatim
+from the page on `as_of`; fields named so `kind_for` normalizes them (`*_fee`/`*_price`
+money, `*_phone` phone, `*_url` url, `*date*`/`deadline` date, else exact text after
+whitespace and case folding). Pages that returned 403, empty text or a JavaScript shell
+on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
+most phila.gov department pages (intermittent connection errors), ansp.org visit pages.
+
+A VERIFIED receipt whose fact is wrong is a false VERIFIED whatever the expected status;
+a fact the model could not confirm is PARTIAL, which the set accepts.

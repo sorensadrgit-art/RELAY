@@ -1,9 +1,16 @@
-"""Fixture benchmark (spec §10, Plan 5 Task 5). Seeds every case in benchmark/cases.json,
-runs the worker once per case against mock pages, scores deterministically and writes a
-markdown summary. Exit 1 on any false VERIFIED or scoring mismatch.
+"""Benchmark harness (spec §10). Seeds every case, runs the worker once per case, scores
+deterministically and writes a markdown summary.
+
+Fixture mode (default): benchmark/cases.json against mock pages, mock model, fixture
+search. Exit 1 on any false VERIFIED or scoring mismatch.
+Live mode (--live): benchmark/heldout.json against real public pages with the providers
+RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
+only on a false VERIFIED; correctness is reported against the 90 % target with the set's
+denominator, since the seed tranche is smaller than the 30/25/25/20 target.
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
   python scripts/benchmark.py --out benchmark.md
+  python scripts/benchmark.py --live --out heldout.md
   python scripts/benchmark.py --adversarial   # inventory check only, no database"""
 
 import argparse
@@ -30,6 +37,12 @@ from relay_worker.policy import UrlPolicy
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = REPO / "tests" / "fixtures"
 HTML = {"content-type": "text/html; charset=utf-8"}
+TARGET = {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}  # spec §10 held-out mix
+LIVE_NOTE = (
+    "Held-out public set, seed tranche: live model and search against real pages; every "
+    "expected fact was verified by fetching the case's sources on its as_of date. Gate: zero "
+    "false VERIFIED. Correctness target 90 % applies once the set reaches the target mix."
+)
 
 
 async def seed(conn: Any, case: dict[str, Any]) -> uuid.UUID:
@@ -82,6 +95,13 @@ def deps_for(case: dict[str, Any], engine: AsyncEngine) -> Any:
     )
 
 
+def deps_for_live(engine: AsyncEngine | None) -> Any:
+    settings = Settings()  # providers and keys from RELAY_* env; nothing mocked
+    if settings.fixture_web:
+        raise RuntimeError("live mode uses the network: unset RELAY_FIXTURE_WEB")
+    return build_deps(settings, engine)
+
+
 APP_TABLES = (
     "saved_receipts",
     "context_artifacts",
@@ -99,7 +119,9 @@ APP_TABLES = (
 )
 
 
-async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
+async def run(
+    cases: list[dict[str, Any]], admin_url: str, live: bool = False
+) -> tuple[str, dict[str, list[Outcome]]]:
     await upgrade_to_head(admin_url)
     admin = create_async_engine(admin_url, poolclass=NullPool)
     password = secrets.token_urlsafe(16)
@@ -119,7 +141,8 @@ async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
             async with admin.begin() as conn:
                 tid = await seed(conn, case)
             t0 = time.perf_counter()
-            assert await run_once(worker, deps_for(case, worker), f"bench:{case['id']}")  # noqa: S101
+            deps = deps_for_live(worker) if live else deps_for(case, worker)
+            assert await run_once(worker, deps, f"bench:{case['id']}")  # noqa: S101
             latencies.append(time.perf_counter() - t0)
             async with admin.connect() as conn:
                 receipt = (
@@ -150,15 +173,26 @@ async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
     finally:
         await worker.dispose()
         await admin.dispose()
-    md = summarize(by_type, latencies, cost)
-    failed = any(not o.correct for outs in by_type.values() for o in outs)
-    return md, failed
+    if live:
+        settings = Settings()
+        md = summarize(
+            by_type,
+            latencies,
+            cost,
+            providers=f"{settings.model_provider} model, {settings.search_provider} search",
+            target=TARGET,
+            note=LIVE_NOTE,
+        )
+    else:
+        md = summarize(by_type, latencies, cost)
+    return md, by_type
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path)
     ap.add_argument("--adversarial", action="store_true")
+    ap.add_argument("--live", action="store_true", help="held-out set, live providers")
     ap.add_argument("--database-url", default=Settings().database_url)
     args = ap.parse_args()
     if args.adversarial:
@@ -168,12 +202,19 @@ def main() -> int:
         for m in missing:
             print("  missing:", m)
         return 1 if missing or len(entries) < 20 else 0
-    cases = json.loads((REPO / "benchmark" / "cases.json").read_text(encoding="utf-8"))
-    md, failed = asyncio.run(run(cases, args.database_url))
+    name = "heldout.json" if args.live else "cases.json"
+    cases = json.loads((REPO / "benchmark" / name).read_text(encoding="utf-8"))
+    md, by_type = asyncio.run(run(cases, args.database_url, live=args.live))
     print(md)
     if args.out:
         args.out.write_text(md, encoding="utf-8")
-    return 1 if failed else 0
+    outs = [o for group in by_type.values() for o in group]
+    false_verified = any(o.false_verified for o in outs)
+    if args.live:
+        ok = sum(o.correct for o in outs)
+        print(f"correct {ok}/{len(outs)} ({100 * ok / max(len(outs), 1):.0f} %, target 90 %)")
+        return 1 if false_verified else 0
+    return 1 if false_verified or any(not o.correct for o in outs) else 0
 
 
 if __name__ == "__main__":

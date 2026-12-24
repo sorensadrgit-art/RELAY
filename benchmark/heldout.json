@@ -1,0 +1,408 @@
+[
+  {
+    "id": "heldout-find-1",
+    "task_type": "FIND",
+    "objective": "What does it cost for an adult and a child aged 3 to 12 to visit the Franklin Institute in Philadelphia?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://fi.edu/en/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$29.00",
+        "child_fee": "$23.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-2",
+    "task_type": "FIND",
+    "objective": "Is Smith Memorial Playground in Philadelphia free to visit?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.smithplayground.org/",
+      "https://www.smithplayground.org/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-3",
+    "task_type": "FIND",
+    "objective": "How much is general admission at the Please Touch Museum in Philadelphia, and what are its Wednesday hours?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pleasetouchmuseum.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "general_admission_fee": "$24",
+        "wednesday_hours": "9 a.m. to 4:30 p.m."
+      }
+    }
+  },
+  {
+    "id": "heldout-find-4",
+    "task_type": "FIND",
+    "objective": "What days and hours is the Philadelphia Zoo open during the day right now?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.philadelphiazoo.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "days_open": "Thursday through Monday",
+        "hours": "9:30 AM to 3 PM"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-5",
+    "task_type": "FIND",
+    "objective": "What phone number do I call for PennDOT Driver and Vehicle Services in Pennsylvania?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/dmv"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "contact_phone": "717-412-5300"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-6",
+    "task_type": "FIND",
+    "objective": "What is the Penn Museum's address in Philadelphia and when is it open?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.penn.museum/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "address": "3260 South Street, Philadelphia, PA 19014",
+        "hours": "Tuesday through Sunday: 10:00 am – 5:00 pm"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-7",
+    "task_type": "FIND",
+    "objective": "Does Valley Forge National Historical Park charge an entrance fee?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/vafo/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "entrance_fee": "Free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-8",
+    "task_type": "FIND",
+    "objective": "How much does a Pennsylvania birth certificate cost, including the processing fee?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "certificate_fee": "$20",
+        "processing_fee": "$10"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-1",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the Franklin Institute's admission prices and address?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://fi.edu/en/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://fi.edu/en/plan-your-visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-2",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I check the Please Touch Museum's hours and ticket prices?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pleasetouchmuseum.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.pleasetouchmuseum.org/visit/"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-3",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I order a Pennsylvania birth certificate from the state?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-4",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I see the hours for Valley Forge National Historical Park?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/vafo/planyourvisit/hours.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.nps.gov/vafo/planyourvisit/hours.htm"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-5",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I start a first-time passport application at the post office?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.usps.com/international/passports.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.usps.com/international/passports.htm"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-1",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission prices at the Franklin Institute and the Please Touch Museum in Philadelphia",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://fi.edu/en/plan-your-visit",
+      "https://www.pleasetouchmuseum.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "option1_name": "The Franklin Institute",
+        "option1_fee": "$29.00",
+        "option2_name": "Please Touch Museum",
+        "option2_fee": "$24"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-2",
+    "task_type": "COMPARE",
+    "objective": "Compare the child ticket price at the Franklin Institute (ages 3 to 12) with the Please Touch Museum child ticket",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://fi.edu/en/plan-your-visit",
+      "https://www.pleasetouchmuseum.org/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "option1_name": "The Franklin Institute",
+        "option1_fee": "$23.00",
+        "option2_name": "Please Touch Museum",
+        "option2_fee": "$24"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-3",
+    "task_type": "COMPARE",
+    "objective": "Compare entrance fees at Independence National Historical Park and Valley Forge National Historical Park",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/inde/planyourvisit/fees.htm",
+      "https://www.nps.gov/vafo/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "option1_name": "Independence National Historical Park",
+        "option1_fee": "free",
+        "option2_name": "Valley Forge National Historical Park",
+        "option2_fee": "Free"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-1",
+    "task_type": "EXTRACT",
+    "objective": "Extract the main entrance address, the adult ticket price and the child (3 to 12) ticket price from this page",
+    "context_url": "https://fi.edu/en/plan-your-visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://fi.edu/en/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "address": "222 N 20th Street",
+        "adult_fee": "$29.00",
+        "child_fee": "$23.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-2",
+    "task_type": "EXTRACT",
+    "objective": "Extract the park grounds hours and the visitor center phone number from this page",
+    "context_url": "https://www.nps.gov/vafo/planyourvisit/hours.htm",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/vafo/planyourvisit/hours.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "grounds_hours": "7 AM to dark",
+        "contact_phone": "(610) 783-1099"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-3",
+    "task_type": "EXTRACT",
+    "objective": "Extract the guest support phone number from this page",
+    "context_url": "https://easternstate.org/historic-site/know-before-you-go",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://easternstate.org/historic-site/know-before-you-go"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "contact_phone": "(215) 236-3300"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-4",
+    "task_type": "EXTRACT",
+    "objective": "Extract the School District of Philadelphia's street address and phone number from this page",
+    "context_url": "https://www.philasd.org/",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.philasd.org/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "address": "440 N. Broad Street, Philadelphia, PA 19130",
+        "contact_phone": "215-400-4000"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-5",
+    "task_type": "EXTRACT",
+    "objective": "Extract the birth certificate fee and the processing fee from this page",
+    "context_url": "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "certificate_fee": "$20",
+        "processing_fee": "$10"
+      }
+    }
+  }
+]

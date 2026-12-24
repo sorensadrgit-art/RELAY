@@ -4,6 +4,7 @@ value; a VERIFIED receipt the case did not expect is a false VERIFIED. No judge 
 
 import re
 import statistics
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,24 +22,28 @@ class Outcome:
     correct: bool
     false_verified: bool
     reason: str
+    status: str = ""
 
 
 def score(
     case: dict[str, Any], status: str, confirmed: dict[str, str], stop_code: str | None
 ) -> Outcome:
     expect = case["expect"]
-    false_verified = status == "VERIFIED" and expect["status"] != "VERIFIED"
-    if status != expect["status"]:
-        return Outcome(False, false_verified, f"status {status} != {expect['status']}")
+    # Live cases list the statuses that are right when the facts match (the model picks
+    # the success predicate, so VERIFIED and PARTIAL are both honest outcomes).
+    allowed = [expect["status"]] if isinstance(expect["status"], str) else list(expect["status"])
+    false_verified = status == "VERIFIED" and "VERIFIED" not in allowed
+    if status not in allowed:
+        return Outcome(False, false_verified, f"status {status} != {'|'.join(allowed)}", status)
     if "stop_code" in expect and stop_code != expect["stop_code"]:
-        return Outcome(False, False, f"stop_code {stop_code} != {expect['stop_code']}")
+        return Outcome(False, False, f"stop_code {stop_code} != {expect['stop_code']}", status)
     for field, want in expect.get("confirmed", {}).items():
         kind = kind_for(field)
         got = confirmed.get(field)
         if got is None or normalize(got, kind) != normalize(want, kind):
             # A VERIFIED receipt with the wrong fact is the worst outcome, not a near miss.
-            return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}")
-    return Outcome(True, False, "ok")
+            return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}", status)
+    return Outcome(True, False, "ok", status)
 
 
 def _pct(values: list[float], p: float) -> float:
@@ -48,7 +53,15 @@ def _pct(values: list[float], p: float) -> float:
     return ordered[min(len(ordered) - 1, round(p * (len(ordered) - 1)))]
 
 
-def summarize(by_type: dict[str, list[Outcome]], latencies_s: list[float], cost_cents: int) -> str:
+def summarize(
+    by_type: dict[str, list[Outcome]],
+    latencies_s: list[float],
+    cost_cents: int,
+    *,
+    providers: str = "mock model, fixture search",
+    target: dict[str, int] | None = None,
+    note: str = DISCLAIMER,
+) -> str:
     lines = ["| type | n | correct | incorrect | false VERIFIED |", "|---|---|---|---|---|"]
     total = [o for outs in by_type.values() for o in outs]
     for name, outs in [*sorted(by_type.items()), ("total", total)]:
@@ -60,10 +73,14 @@ def summarize(by_type: dict[str, list[Outcome]], latencies_s: list[float], cost_
         f"false VERIFIED: {sum(o.false_verified for o in total)} (gate: 0)",
         f"latency p50 {statistics.median(latencies_s) if latencies_s else 0:.2f} s, "
         f"p95 {_pct(latencies_s, 0.95):.2f} s over {len(latencies_s)} runs",
-        f"cost reserved: {cost_cents} cents (mock model, fixture search)",
-        "",
-        DISCLAIMER,
+        f"cost reserved: {cost_cents} cents ({providers})",
     ]
+    if statuses := Counter(o.status for o in total if o.status):
+        lines.append("statuses: " + ", ".join(f"{k} {v}" for k, v in sorted(statuses.items())))
+    if target:
+        per_type = ", ".join(f"{t} {len(by_type.get(t, []))}/{n}" for t, n in target.items())
+        lines.append(f"set: {len(total)} of {sum(target.values())} target cases ({per_type})")
+    lines += ["", note]
     return "\n".join(lines) + "\n"
 
 

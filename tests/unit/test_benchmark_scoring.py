@@ -95,3 +95,27 @@ def test_check_inventory_rejects_a_skipped_or_xfailed_test(tmp_path: Path) -> No
         "a: tests/unit/test_x.py::test_a",
         "b: tests/unit/test_x.py::test_b",
     ]
+
+
+def test_score_accepts_any_listed_status_and_records_the_status() -> None:
+    # Live cases: the model picks the success predicate, so VERIFIED or PARTIAL may both be
+    # right when the facts match; a false VERIFIED is still VERIFIED with a wrong fact.
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"address": "1 Main St"}}}
+    assert score(case, "PARTIAL", {"address": "1 Main St"}, None).correct
+    out = score(case, "BLOCKED", {}, None)
+    assert (out.correct, out.false_verified, out.status) == (False, False, "BLOCKED")
+    assert score(case, "VERIFIED", {"address": "2 Main St"}, None).false_verified
+
+
+def test_live_summary_reports_status_counts_and_the_set_denominator() -> None:
+    by_type = {
+        "FIND": [Outcome(True, False, "ok", "VERIFIED"), Outcome(False, False, "x", "BLOCKED")],
+        "EXTRACT": [Outcome(True, False, "ok", "PARTIAL")],
+    }
+    target = {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}
+    md = summarize(
+        by_type, [1.0, 2.0, 3.0], 3, providers="gemini, tavily", target=target, note="Seed tranche."
+    )
+    assert "VERIFIED 1" in md and "PARTIAL 1" in md and "BLOCKED 1" in md
+    assert "FIND 2/30" in md and "NAVIGATE 0/25" in md and "3 of 100" in md
+    assert "gemini, tavily" in md and "Seed tranche." in md and "Fixture benchmark" not in md
