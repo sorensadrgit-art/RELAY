@@ -117,6 +117,8 @@ Three of these (upload snapshot, preference race, phone prefix) had been deferre
 
 ## 9. Deferred minors
 
+> Resolved in the minors batch (`minors/plans-3-5`, see [../minors/REPORT.md](../minors/REPORT.md)): every item below is fixed there except those it rules out.
+
 - Progressive-JPEG APPn segments after SOS are copied verbatim by the metadata stripper (bytes are never served).
 - Light token set is unreachable: no `prefers-color-scheme: light` fallback and no appearance preference (Task 1 pins the tokens; nothing wires them).
 - Nav renders on `/signin`; each link bounces back to sign-in.

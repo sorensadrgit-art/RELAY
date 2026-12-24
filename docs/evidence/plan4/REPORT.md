@@ -59,6 +59,8 @@ The reviewer's probes confirmed the resolver pin is airtight for cross-host egre
 
 ## 6. Deferred minors
 
+> Resolved in the minors batch (`minors/plans-3-5`, see [../minors/REPORT.md](../minors/REPORT.md)): every item below is fixed there except those it rules out.
+
 - replay after a crash between a browser stop and _finish loses the stop code (fetch row COMPLETED with empty verified) → receipt says Not published instead of BLOCKED
 - cancel mid-browser still runs extraction on the fetch text and marks the fetch action COMPLETED; event text "Could not render a page" misleading for a user cancel
 - _browse policy denials (POLICY_DEADLINE/BUDGET/STEP_LIMIT) append to denied only, never set stop_code; same outcome one candidate later
