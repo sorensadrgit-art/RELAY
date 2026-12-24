@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     # adapters; their keys are SecretStr read from env and never printed.
     model_provider: Literal["mock", "gemini"] = "mock"
     gemini_api_key: SecretStr | None = None
-    gemini_model: str = "gemini-2.5-flash-lite"
+    gemini_model: str = "gemini-3.5-flash-lite"
     # flat reserve charged once per task after intent, against cost_cap_cents
     model_cost_cents: int = 1
     search_provider: Literal["fixture", "tavily"] = "fixture"

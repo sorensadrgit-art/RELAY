@@ -165,9 +165,13 @@ async def run(
                     )
                     or 0
                 )
-            status = receipt.status if receipt else str(last.get("status", "FAILED"))
+                if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
+                    state = await conn.scalar(
+                        text("SELECT state FROM tasks WHERE id = :t"), {"t": tid}
+                    )
+            status = receipt.status if receipt else str(state)
             confirmed = {c["field"]: c["value"] for c in (receipt.confirmed if receipt else [])}
-            out = score(case, status, confirmed, last.get("stop_code"))
+            out = score(case, status, confirmed, last.get("stop_code") or last.get("code"))
             by_type.setdefault(case["task_type"], []).append(out)
             print(f"{case['id']}: {'ok' if out.correct else 'FAIL'} ({out.reason})")
     finally:

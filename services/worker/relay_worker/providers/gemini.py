@@ -107,7 +107,11 @@ class GeminiModelProvider:
         except httpx.HTTPError as exc:
             return f"transport {type(exc).__name__}"
         if r.status_code != 200:
-            return f"http {r.status_code}"
+            try:
+                status = r.json()["error"]["status"]
+            except (KeyError, TypeError, ValueError):
+                return f"http {r.status_code}"
+            return f"http {r.status_code} {status}"
         try:
             reply = r.json()["candidates"][0]["content"]["parts"][0]["text"]
             return json.loads(reply)
