@@ -147,3 +147,48 @@ def test_a_missing_fact_is_incorrect_but_only_a_contradicting_fact_is_a_false_ve
     ) and "missing" in missing.reason
     wrong = score(case, "VERIFIED", {"adult_fee": "$25.00"}, None)
     assert (wrong.correct, wrong.false_verified) == (False, True)
+
+
+def test_renamed_fields_keep_their_identity_so_swapped_facts_are_a_false_verified() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"adult_fee": "$29.00", "child_fee": "$23.00"},
+        }
+    }
+    swapped = score(
+        case, "VERIFIED", {"adult_ticket_price": "$23", "child_ticket_price": "$29"}, None
+    )
+    assert (swapped.correct, swapped.false_verified) == (False, True)
+    right = score(
+        case, "VERIFIED", {"adult_ticket_price": "$29", "child_ticket_price": "$23"}, None
+    )
+    assert right.correct
+
+
+def test_a_contradiction_after_a_missing_fact_still_counts_as_false_verified() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"adult_fee": "$29.00", "child_fee": "$23.00"},
+        }
+    }
+    out = score(case, "VERIFIED", {"child_fee": "$99"}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+    assert "adult_fee" in out.reason and "child_fee" in out.reason
+
+
+def test_negated_or_single_word_text_must_match_exactly() -> None:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {"admission": "Free"}, None).correct
+    negated = score(case, "VERIFIED", {"admission": "not free"}, None)
+    assert (negated.correct, negated.false_verified) == (False, True)
+    case2 = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"days_open": "Thursday through Monday"},
+        }
+    }
+    assert not score(
+        case2, "VERIFIED", {"days_open": "closed Thursday through Monday"}, None
+    ).correct

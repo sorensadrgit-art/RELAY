@@ -89,7 +89,7 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "contact_phone": "717-412-5300"
+        "phone": "717-412-5300"
       }
     }
   },
@@ -126,7 +126,7 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "entrance_fee": "Free"
+        "entrance_admission": "free"
       }
     }
   },
@@ -254,10 +254,8 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "option1_name": "The Franklin Institute",
-        "option1_fee": "$29.00",
-        "option2_name": "Please Touch Museum",
-        "option2_fee": "$24"
+        "franklin_institute_adult_fee": "$29.00",
+        "please_touch_museum_adult_fee": "$24"
       }
     }
   },
@@ -276,10 +274,8 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "option1_name": "The Franklin Institute",
-        "option1_fee": "$23.00",
-        "option2_name": "Please Touch Museum",
-        "option2_fee": "$24"
+        "franklin_institute_child_fee": "$23.00",
+        "please_touch_museum_child_fee": "$24"
       }
     }
   },
@@ -298,10 +294,8 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "option1_name": "Independence National Historical Park",
-        "option1_fee": "free",
-        "option2_name": "Valley Forge National Historical Park",
-        "option2_fee": "Free"
+        "independence_admission": "free",
+        "valley_forge_admission": "free"
       }
     }
   },
@@ -342,7 +336,7 @@
       ],
       "confirmed": {
         "grounds_hours": "7 AM to dark",
-        "contact_phone": "(610) 783-1099"
+        "phone": "(610) 783-1099"
       }
     }
   },
@@ -361,7 +355,7 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "contact_phone": "(215) 236-3300"
+        "phone": "(215) 236-3300"
       }
     }
   },
@@ -381,7 +375,7 @@
       ],
       "confirmed": {
         "address": "440 N. Broad Street, Philadelphia, PA 19130",
-        "contact_phone": "215-400-4000"
+        "phone": "215-400-4000"
       }
     }
   },

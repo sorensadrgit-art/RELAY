@@ -53,6 +53,8 @@ Fresh reviewer (most capable model) on `698612a..c32d2b1` with the plan's Review
 | 3 | Secret-gated live jobs are in `tests-ok.needs`, so a provider outage or 429 turns a merge red (Important, Important) | `continue-on-error` on the three live steps; live false VERIFIED raises an error annotation | ruling 7 |
 | 4 | Staging compose forwards neither `RELAY_JWT_ROLE_CLAIM` nor any provider setting, so a Supabase-backed staging 401s every login and `RELAY_MODEL_PROVIDER=gemini` silently runs the mock (Important, Important) | compose forwards the role claim to the api and six provider vars to the worker with safe defaults; `.env.example` lists them | compose test RED→GREEN |
 
+Codex review threads on the PR (three, all on the live scorer after fix 1), fixed test-first in one commit: renamed-field matching keeps fact identity (a confirmed field must share an identity word with the expected one, so swapped adult/child prices are a false VERIFIED, not a match); every expected fact is checked before scoring, so a contradiction after a missing fact still counts; single-word free text must match exactly and multi-word phrases are rejected inside negated text. Held-out COMPARE and phone fields renamed to carry identity words (`franklin_institute_adult_fee`, `phone`). Three tests RED→GREEN, suite 297/297.
+
 Fixture benchmark output now carries a `statuses:` line too (every outcome records its status); exit code and gate unchanged, so a diff in the `benchmark` artifact is expected, not a regression.
 
 ## 6. Deferred minors

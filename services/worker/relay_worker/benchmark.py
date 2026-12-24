@@ -37,27 +37,51 @@ def score(
         return Outcome(False, false_verified, f"status {status} != {'|'.join(allowed)}", status)
     if "stop_code" in expect and stop_code != expect["stop_code"]:
         return Outcome(False, False, f"stop_code {stop_code} != {expect['stop_code']}", status)
+    wrong: list[str] = []
+    missing: list[str] = []
     for field, want in expect.get("confirmed", {}).items():
         kind = kind_for(field)
         got = confirmed.get(field)
-        if got is not None:
-            if not _matches(got, want, kind):
-                # A VERIFIED receipt with a contradicting fact is the worst outcome.
-                return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}", status)
-            continue
-        # A live model names its own fields; the fact may sit under another name.
-        if any(_matches(v, want, kind) for v in confirmed.values()):
-            continue
+        # A live model names its own fields: a fact may sit under another name that
+        # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
+        candidates = [got] if got is not None else _same_identity(field, confirmed)
+        if not candidates:
+            missing.append(field)
+        elif not any(_matches(c, want, kind) for c in candidates):
+            wrong.append(f"{field}: {candidates[0]!r} != {want!r}")
+    if wrong:
+        # A VERIFIED receipt with a contradicting fact is the worst outcome.
         return Outcome(
-            False, False, f"{field}: missing (nothing confirmed equals {want!r})", status
+            False,
+            status == "VERIFIED",
+            "; ".join(wrong + [f"{m}: missing" for m in missing]),
+            status,
         )
+    if missing:
+        return Outcome(False, False, "missing: " + ", ".join(missing), status)
     return Outcome(True, False, "ok", status)
+
+
+_KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
+_NEGATION = re.compile(r"\b(not|no|never|closed|except)\b|n't")
+
+
+def _identity(field: str) -> set[str]:
+    return set(field.lower().split("_")) - _KIND_WORDS
+
+
+def _same_identity(field: str, confirmed: dict[str, str]) -> list[str]:
+    ident = _identity(field)
+    return [v for k, v in confirmed.items() if not ident or ident & _identity(k)]
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
     g, w = normalize(got, kind), normalize(want, kind)
-    # Free text is model-phrased: the expected phrase inside the confirmed value counts.
-    return bool(g) and (w in g if kind == "text" else g == w)
+    if not g or kind != "text" or g == w:
+        return bool(g) and g == w
+    # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to
+    # per-case accepted formulations once the live set shows real phrasings.
+    return len(w.split()) > 1 and w in g and not _NEGATION.search(g)
 
 
 def _pct(values: list[float], p: float) -> float:

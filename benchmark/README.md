@@ -41,7 +41,11 @@ whitespace and case folding). Pages that returned 403, empty text or a JavaScrip
 on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
 most phila.gov department pages (intermittent connection errors), ansp.org visit pages.
 
-Scoring a live case: the model names its own fields, so a fact is matched by name first and
-then by normalized value under any name; free text matches when the confirmed value contains
-the expected phrase. A VERIFIED receipt carrying a fact that contradicts the expected one is a
+Scoring a live case: the model names its own fields, so a fact is matched by its own name
+first, then under any confirmed field that shares an identity word with it (`adult_fee` and
+`adult_ticket_price`; kind words such as fee, price, phone, url do not count), never as an
+unordered bag of values. Name expected fields with the identity words the objective uses
+(`franklin_institute_adult_fee`, not `option1_fee`). Single-word free text must match exactly
+after normalization; a multi-word phrase matches inside un-negated model text. Every expected
+fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
 false VERIFIED; a fact the model never confirmed makes the case incorrect but not false.
