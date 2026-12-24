@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     model_provider: Literal["mock", "gemini"] = "mock"
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-2.5-flash-lite"
-    model_cost_cents: int = 1  # flat reserve per live model call against cost_cap_cents
+    # flat reserve charged once per task after intent, against cost_cap_cents
+    model_cost_cents: int = 1
     search_provider: Literal["fixture", "tavily"] = "fixture"
     tavily_api_key: SecretStr | None = None
     browser_enabled: bool = False

@@ -3,7 +3,7 @@ else. Keys come from a JWKS URL, or from a dev public key that Settings refuses
 to accept in prod. Only asymmetric algorithms are allowed (no alg confusion)."""
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 import jwt
@@ -61,9 +61,9 @@ class TokenVerifier:
         role = _claim_path(claims, self._settings.jwt_role_claim)
         if role is None:
             role = "user"
-        if role not in _ROLES:
+        if not isinstance(role, str) or role not in _ROLES:
             raise _unauthenticated("InvalidRole")
-        return Principal(owner_id=owner_id, role=role)
+        return Principal(owner_id=owner_id, role=cast(Role, role))
 
 
 def _claim_path(claims: dict[str, Any], path: str) -> Any:

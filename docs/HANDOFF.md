@@ -86,5 +86,6 @@ OTel with an attribute allowlist, fixture benchmark, backup drill, hardened stag
 
 1. Owner sets the secrets above; re-run CI; read `hosted-auth`, `providers-live` and the
    `benchmark` artifact (`heldout.md`). Fix what the live run shows.
-2. Grow `benchmark/heldout.json` toward 30/25/25/20 following `benchmark/README.md`.
+2. `benchmark/heldout.json` is complete at 100 cases (PRs #19 to #22); the four Plan 6 deferred
+   minors are fixed in `minors/plan-6`.
 3. Only then consider the 90 % gate binding and a persistent staging host with TLS.

@@ -59,6 +59,9 @@ Fixture benchmark output now carries a `statuses:` line too (every outcome recor
 
 ## 6. Deferred minors
 
+All four resolved after merge in `minors/plan-6` (2026-12-24): a non-string role claim now fails as 401 `InvalidRole` (test `test_non_string_role_claim_is_401_not_500`); a Gemini constraint pair without `value` is dropped like a non-dict pair (test `test_constraint_pair_without_a_value_is_dropped_not_an_exception`); the runbook notes the one anonymous user per hosted-auth run; the `model_cost_cents` comment says once per task.
+
+Original list:
 - A non-string role claim (list or dict at the claim path) raises `TypeError` in the API and returns 500 instead of 401; needs an issuer-signed token, so not forgeable. Fix when touched: `isinstance(role, str)` check plus a test.
 - `GeminiModelProvider.propose_intent` indexes `p["value"]` after checking only `"key" in p`; a constraint pair without `value` raises `KeyError` out of `interpret()` and fails the job instead of yielding `MalformedOutput`. The response schema marks both required, so unlikely.
 - `scripts/hosted_auth_check.py` creates one anonymous Supabase user per run; add a cleanup note to the runbook once the project exists.

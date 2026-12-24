@@ -100,7 +100,7 @@ downgrade`, which goes to base and destroys the schema (the alembic CLI is delib
 | staging brought up and smoke-tested (images built, migrate, api, worker, task round trip, log-leak check) | every push | `staging` job |
 | staging on a persistent host behind TLS | not done: needs a host | owner |
 | staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
-| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | runs once `RELAY_SUPABASE_URL` and `RELAY_SUPABASE_PUBLISHABLE_KEY` secrets exist | `hosted-auth` job |
+| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | runs once `RELAY_SUPABASE_URL` and `RELAY_SUPABASE_PUBLISHABLE_KEY` secrets exist; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
 | live provider smoke (Gemini intent + grounded extraction, Tavily search) | runs once provider key secrets exist | `providers-live` job |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |
