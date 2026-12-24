@@ -6,7 +6,7 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | file | what | run |
 |---|---|---|
 | `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
-| `heldout.json` | Held-out public set, 40 cases (FIND 12, NAVIGATE 10, COMPARE 10, EXTRACT 8), the 30/25/25/20 target mix; growing toward 100. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
+| `heldout.json` | Held-out public set, 60 cases (FIND 18, NAVIGATE 15, COMPARE 15, EXTRACT 12), the 30/25/25/20 target mix; growing toward 100. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
@@ -14,7 +14,7 @@ Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set i
 40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
 as repository secrets; its summary is the `heldout` artifact. The live step is
 continue-on-error: a false VERIFIED fails the step and raises an error annotation without
-blocking the merge, since a 40-case set cannot carry a hard gate yet.
+blocking the merge, since a 60-case set cannot carry a hard gate yet.
 
 ## Held-out case format
 
@@ -43,7 +43,11 @@ on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fa
 most phila.gov department pages (intermittent connection errors), ansp.org visit pages; on the
 second tranche also ssa.gov, si.edu/visit, americanhistory.si.edu, nga.gov, metmuseum.org (403 or
 429), and pa.gov DMV fee pages, penn.museum/visit, archives.gov/museum (404). nps.gov returns
-intermittent connection errors; retry once before dropping a page.
+intermittent connection errors; retry once before dropping a page. Third tranche also dropped: nmaahc,
+npg, postalmuseum and hirshhorn .si.edu, monticello.org (403 or timeout); mountvernon.org, amrevmuseum.org,
+911memorial.org, cdc.gov/contact, philamuseum.org/visit/tickets (404). Park-specific entrance fees on
+nps.gov fee pages are not in the extracted text (only the interagency pass table is), so use the
+America the Beautiful pass prices, not per-park vehicle fees.
 
 Scoring a live case: the model names its own fields, so a fact is matched by its own name
 first, then under any confirmed field that shares an identity word with it (`adult_fee` and
