@@ -41,14 +41,15 @@ uv run uvicorn relay_api.main:create_app --factory --reload   # local API on :80
 
 Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integration suite is not a pass; the CI job `integration` fails on any skip. The required status check is the `tests-ok` job, which aggregates every job explicitly.
 
-All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls.
+All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls. Live free-tier providers exist behind `RELAY_MODEL_PROVIDER=gemini` (+ `RELAY_GEMINI_API_KEY`) and `RELAY_SEARCH_PROVIDER=tavily` (+ `RELAY_TAVILY_API_KEY`); the worker refuses to start with a live provider and no key.
 
 ### Operations (Plan 5)
 
 - **Kill switches**: `GET/PUT /v1/admin/flags` (JWT `role=admin`) toggles `tasks.accept` (new tasks get 503 `SERVICE_PAUSED`), `tool.safe_public_fetch`, `tool.public_search` and `tool.browser_action` (a disabled tool stops the task as BLOCKED `POLICY_TOOL_DISABLED`). The worker re-reads flags every 5 s and keeps the last values if the database is unreachable. `RELAY_BROWSER_ENABLED` remains the master switch for the browser; a flag can only turn it off.
 - **Telemetry**: `RELAY_OTEL_EXPORTER=none|console|otlp` (+ `RELAY_OTEL_ENDPOINT`), `RELAY_LOG_LEVEL`. Spans `http.request`, `task.run`, `tool.action` carry only allowlisted attributes (ids, types, states, codes, hosts); every log line carries `trace=<id>`. No objective, page text or URL path is ever exported.
 - **Benchmark**: `uv run python scripts/benchmark.py --out benchmark.md` (needs Postgres) runs `benchmark/cases.json` through the worker and fails on any false VERIFIED; `--adversarial` checks `benchmark/adversarial.json` names real tests. CI uploads `benchmark.md`.
-- **Staging and backups**: `deploy/staging/` (compose, hardened api and worker containers) and `scripts/backup_drill.py`; CI validates the compose file and runs a pg_dump/pg_restore drill on every push. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+- **Staging and backups**: `deploy/staging/` (compose, hardened api and worker containers). CI builds both images, brings the stack up, runs `scripts/staging_smoke.py` (health, task round trip, events, receipt, cancel, 401, no objective or page text in container logs) and tears it down on every push; `scripts/backup_drill.py` runs a pg_dump/pg_restore drill. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+- **Hosted auth and live providers (Plan 6)**: `RELAY_JWT_ROLE_CLAIM` (dotted path, e.g. `app_metadata.relay_role` for Supabase) selects RELAY's role claim; `scripts/hosted_auth_check.py`, `scripts/provider_smoke.py` and `scripts/benchmark.py --live` run in CI only when the owner has set the matching secrets. State and blockers: [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ### Browser path (off by default)
 

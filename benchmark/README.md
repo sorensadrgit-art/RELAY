@@ -1,0 +1,51 @@
+# Benchmark sets
+
+Spec §10 gates: ≥ 90 % correct, ≥ 95 % source-claim correctness, zero false VERIFIED,
+p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
+
+| file | what | run |
+|---|---|---|
+| `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
+| `heldout.json` | Held-out public set, seed tranche of 21 cases (FIND 8, NAVIGATE 5, COMPARE 3, EXTRACT 5) toward the 30/25/25/20 target. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
+| `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
+
+Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
+`integration` job on every push. The live set runs in the `providers-live` job (own Postgres,
+40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
+as repository secrets; its summary is the `heldout` artifact. The live step is
+continue-on-error: a false VERIFIED fails the step and raises an error annotation without
+blocking the merge, since a 21-case tranche cannot carry a hard gate yet.
+
+## Held-out case format
+
+```json
+{
+  "id": "heldout-find-1",
+  "task_type": "FIND",
+  "objective": "…",
+  "context_url": "https://…",          // EXTRACT only: the page the user named
+  "as_of": "2026-12-24",               // the day every source was fetched and the facts read
+  "sources": ["https://…"],            // public pages the expected facts come from
+  "expect": {
+    "status": ["VERIFIED", "PARTIAL"],  // any listed status is right when the facts match
+    "confirmed": {"adult_fee": "$29.00"}
+  }
+}
+```
+
+Rules for adding cases: public https pages only, fetchable without JavaScript or a login
+(check with a plain HTTP GET and trafilatura, as the worker does); facts copied verbatim
+from the page on `as_of`; fields named so `kind_for` normalizes them (`*_fee`/`*_price`
+money, `*_phone` phone, `*_url` url, `*date*`/`deadline` date, else exact text after
+whitespace and case folding). Pages that returned 403, empty text or a JavaScript shell
+on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
+most phila.gov department pages (intermittent connection errors), ansp.org visit pages.
+
+Scoring a live case: the model names its own fields, so a fact is matched by its own name
+first, then under any confirmed field that shares an identity word with it (`adult_fee` and
+`adult_ticket_price`; kind words such as fee, price, phone, url do not count), never as an
+unordered bag of values. Name expected fields with the identity words the objective uses
+(`franklin_institute_adult_fee`, not `option1_fee`). Single-word free text must match exactly
+after normalization; a multi-word phrase matches inside un-negated model text. Every expected
+fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
+false VERIFIED; a fact the model never confirmed makes the case incorrect but not false.

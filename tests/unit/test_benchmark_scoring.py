@@ -95,3 +95,100 @@ def test_check_inventory_rejects_a_skipped_or_xfailed_test(tmp_path: Path) -> No
         "a: tests/unit/test_x.py::test_a",
         "b: tests/unit/test_x.py::test_b",
     ]
+
+
+def test_score_accepts_any_listed_status_and_records_the_status() -> None:
+    # Live cases: the model picks the success predicate, so VERIFIED or PARTIAL may both be
+    # right when the facts match; a false VERIFIED is still VERIFIED with a wrong fact.
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"address": "1 Main St"}}}
+    assert score(case, "PARTIAL", {"address": "1 Main St"}, None).correct
+    out = score(case, "BLOCKED", {}, None)
+    assert (out.correct, out.false_verified, out.status) == (False, False, "BLOCKED")
+    assert score(case, "VERIFIED", {"address": "2 Main St"}, None).false_verified
+
+
+def test_live_summary_reports_status_counts_and_the_set_denominator() -> None:
+    by_type = {
+        "FIND": [Outcome(True, False, "ok", "VERIFIED"), Outcome(False, False, "x", "BLOCKED")],
+        "EXTRACT": [Outcome(True, False, "ok", "PARTIAL")],
+    }
+    target = {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}
+    md = summarize(
+        by_type, [1.0, 2.0, 3.0], 3, providers="gemini, tavily", target=target, note="Seed tranche."
+    )
+    assert "VERIFIED 1" in md and "PARTIAL 1" in md and "BLOCKED 1" in md
+    assert "FIND 2/30" in md and "NAVIGATE 0/25" in md and "3 of 100" in md
+    assert "gemini, tavily" in md and "Seed tranche." in md and "Fixture benchmark" not in md
+
+
+def test_live_scoring_matches_a_fact_by_value_when_the_model_named_the_field_differently() -> None:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"adult_fee": "$29.00"}}}
+    out = score(case, "VERIFIED", {"adult_admission_price": "$29"}, None)
+    assert (out.correct, out.false_verified) == (True, False)
+
+
+def test_live_scoring_accepts_text_that_contains_the_expected_phrase() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"days_open": "Thursday through Monday"},
+        }
+    }
+    out = score(case, "PARTIAL", {"days_open": "Open Thursday through Monday from 9:30 AM"}, None)
+    assert out.correct
+
+
+def test_a_missing_fact_is_incorrect_but_only_a_contradicting_fact_is_a_false_verified() -> None:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"adult_fee": "$29.00"}}}
+    missing = score(case, "VERIFIED", {"hours": "9:30 am - 5:00 pm"}, None)
+    assert (missing.correct, missing.false_verified) == (
+        False,
+        False,
+    ) and "missing" in missing.reason
+    wrong = score(case, "VERIFIED", {"adult_fee": "$25.00"}, None)
+    assert (wrong.correct, wrong.false_verified) == (False, True)
+
+
+def test_renamed_fields_keep_their_identity_so_swapped_facts_are_a_false_verified() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"adult_fee": "$29.00", "child_fee": "$23.00"},
+        }
+    }
+    swapped = score(
+        case, "VERIFIED", {"adult_ticket_price": "$23", "child_ticket_price": "$29"}, None
+    )
+    assert (swapped.correct, swapped.false_verified) == (False, True)
+    right = score(
+        case, "VERIFIED", {"adult_ticket_price": "$29", "child_ticket_price": "$23"}, None
+    )
+    assert right.correct
+
+
+def test_a_contradiction_after_a_missing_fact_still_counts_as_false_verified() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"adult_fee": "$29.00", "child_fee": "$23.00"},
+        }
+    }
+    out = score(case, "VERIFIED", {"child_fee": "$99"}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+    assert "adult_fee" in out.reason and "child_fee" in out.reason
+
+
+def test_negated_or_single_word_text_must_match_exactly() -> None:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {"admission": "Free"}, None).correct
+    negated = score(case, "VERIFIED", {"admission": "not free"}, None)
+    assert (negated.correct, negated.false_verified) == (False, True)
+    case2 = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"days_open": "Thursday through Monday"},
+        }
+    }
+    assert not score(
+        case2, "VERIFIED", {"days_open": "closed Thursday through Monday"}, None
+    ).correct

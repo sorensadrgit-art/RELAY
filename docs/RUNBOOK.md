@@ -10,7 +10,7 @@ here is offline by default: mock model, fixture search, browser off, no paid cal
 | local | `uv run uvicorn relay_api.main:create_app --factory --port 8000` and `RELAY_WORKER_DATABASE_URL=... uv run python -m relay_worker.main` | Ctrl-C; the worker finishes or abandons its current lease (30 s) |
 | staging | `docker compose -f deploy/staging/compose.yml --env-file deploy/staging/.env up -d --build` | `... down` (keeps the `relay_db` volume); `... down -v` destroys data, ask first |
 
-Health: `curl -fs http://127.0.0.1:8000/v1/health`. Migrations run in the `migrate` service before
+Health: `curl -fs http://127.0.0.1:8000/v1/health`. Smoke after a bring-up: `RELAY_SMOKE_TOKEN=<jwt> uv run python scripts/staging_smoke.py http` then `docker compose -f deploy/staging/compose.yml logs --no-color api worker > staging.log && uv run python scripts/staging_smoke.py logs staging.log`. Token verification in staging needs `RELAY_JWT_JWKS_URL` (hosted issuer) or `RELAY_JWT_DEV_PUBLIC_KEY_PEM`; the API refuses to start without one. Migrations run in the `migrate` service before
 api/worker start; locally run `uv run python -m relay_api.migrate upgrade` with the admin URL.
 
 ## Kill switches
@@ -92,12 +92,15 @@ downgrade`, which goes to base and destroys the schema (the alembic CLI is delib
 | unit / integration / browser / web / e2e green | required check `tests-ok` | CI |
 | zero false VERIFIED | 0 on the 13 fixture cases | `benchmark.md` artifact |
 | adversarial inventory ≥ 20 real tests | 33 | `scripts/benchmark.py --adversarial` |
-| ≥ 90% correct held-out, ≥ 95% claim correctness | not measured (needs live model + public pages) | — |
+| ≥ 90% correct held-out, ≥ 95% claim correctness | seed tranche of 21/100 target cases in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in CI once `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` secrets exist; fails its step (non-blocking) on a false VERIFIED until the set is complete | `providers-live` job, `heldout` artifact |
 | p50 ≤ 15 s, p95 ≤ 60 s simple task | fixture latency in `benchmark.md`; e2e p50 gate green | CI |
 | progress event ≤ 2 s, stop ack ≤ 2 s | met | e2e latency step |
 | cost ledger | reserved cents per case in `benchmark.md` (mock model) | CI |
 | backup/restore drill | passes on every push | `backup-drill` artifact |
-| staging definition valid | `staging` job | CI |
-| staging brought up with TLS proxy | not done | owner |
+| staging brought up and smoke-tested (images built, migrate, api, worker, task round trip, log-leak check) | every push | `staging` job |
+| staging on a persistent host behind TLS | not done: needs a host | owner |
+| staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
+| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | runs once `RELAY_SUPABASE_URL` and `RELAY_SUPABASE_PUBLISHABLE_KEY` secrets exist | `hosted-auth` job |
+| live provider smoke (Gemini intent + grounded extraction, Tavily search) | runs once provider key secrets exist | `providers-live` job |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |
