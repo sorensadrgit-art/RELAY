@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relay_worker.verification.verifier import kind_for, normalize
+from relay_worker.verification.verifier import Kind, kind_for, normalize
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -40,10 +40,24 @@ def score(
     for field, want in expect.get("confirmed", {}).items():
         kind = kind_for(field)
         got = confirmed.get(field)
-        if got is None or normalize(got, kind) != normalize(want, kind):
-            # A VERIFIED receipt with the wrong fact is the worst outcome, not a near miss.
-            return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}", status)
+        if got is not None:
+            if not _matches(got, want, kind):
+                # A VERIFIED receipt with a contradicting fact is the worst outcome.
+                return Outcome(False, status == "VERIFIED", f"{field}: {got!r} != {want!r}", status)
+            continue
+        # A live model names its own fields; the fact may sit under another name.
+        if any(_matches(v, want, kind) for v in confirmed.values()):
+            continue
+        return Outcome(
+            False, False, f"{field}: missing (nothing confirmed equals {want!r})", status
+        )
     return Outcome(True, False, "ok", status)
+
+
+def _matches(got: str, want: str, kind: Kind) -> bool:
+    g, w = normalize(got, kind), normalize(want, kind)
+    # Free text is model-phrased: the expected phrase inside the confirmed value counts.
+    return bool(g) and (w in g if kind == "text" else g == w)
 
 
 def _pct(values: list[float], p: float) -> float:

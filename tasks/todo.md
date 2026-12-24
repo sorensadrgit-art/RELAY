@@ -72,11 +72,11 @@ All tasks unchecked and unassigned. Initial release is a proposed read-only publ
 ## New research-driven adoption gates (before M01 or relevant implementation slice)
 - [ ] U01 Confirm selected dependency version, source SHA, actual license/NOTICE, transitive/model/artifact terms, advisories, provenance and rollback. Document in dependency register. No dependencies authorized by research.
 - [ ] U02 Test one durable queue (PGMQ preferred if supported) against lease expiry, replay, cancel, duplicate input and tenant isolation. Replace alternatives rather than stacking them.
-- [ ] U03 Establish fixture-only public safe-fetch + Trafilatura baseline, source evidence/links/tables, cost and accuracy. No paid provider calls without approval.
-- [ ] U04 Prove model schema validation, bounded tools and independent authorization; direct SDK/Pydantic default, optional PydanticAI only if measured benefit.
+- [ ] U03 Establish fixture-only public safe-fetch + Trafilatura baseline, source evidence/links/tables, cost and accuracy. No paid provider calls without approval. — Plan 6: fixture baseline stands; Tavily free-tier search adapter added behind a key, no paid calls.
+- [ ] U04 Prove model schema validation, bounded tools and independent authorization; direct SDK/Pydantic default, optional PydanticAI only if measured benefit. — Plan 6: Gemini adapter uses a response schema and Pydantic validation; claims kept only when excerpt-grounded and asked for; HTTP errors degrade, never raise.
 - [ ] U05 Prove browser worker isolation, network deny, mutation deny, prompt injection, no credentials, stop/cleanup with isolated fixtures; keep feature flag OFF unless all pass. Never use MCP as consumer runtime boundary.
 - [ ] U06 Evaluate optional self-hosted Tesseract.js/pypdf with labeled fixtures, resource limits and consent preview; reject if leaks/misses unacceptable; no unsupported document ingestion.
-- [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental C — harness part done in Plan 5 (fixture benchmark, 13 cases, 33-entry adversarial inventory, false-VERIFIED gate in CI); the held-out public run needs a live model and public pages, not authorizedI tooling, no raw data, no paid run without approval.
+- [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental C — harness part done in Plan 5 (fixture benchmark, 13 cases, 33-entry adversarial inventory, false-VERIFIED gate in CI); the held-out public run needs a live model and public pages, not authorizedI tooling, no raw data, no paid run without approval. — Plan 6: held-out seed tranche 21/100 (`benchmark/heldout.json`), live harness mode; run pending provider keys.
 - [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval. — orb (Plan 3) and OTel attribute allowlist + backup/restore drill + migration downgrade (Plan 5) done; SHA/SBOM pinning and a staging recovery rehearsal remain
 - [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
 See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
@@ -169,3 +169,17 @@ Branch `minors/plans-3-5` (cut from `main` at 8cdc450). Evidence: docs/evidence/
 - [x] Web: light-scheme fallback, no nav on /signin, label-only toggles, Firefox-safe export; contrast button check
 - [x] CI green on head ab7b3a4 (run 51549798067); owner merged PR #14 at that head (main dd3ee5a) before the docs and the Codex findings
 - [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); awaiting owner approval, not merged
+
+## Plan 6 execution log (actual state, updated per task)
+Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). Plan: docs/superpowers/plans/2026-12-24-relay-p0-plan-6-private-alpha-readiness.md. Durable state: docs/HANDOFF.md.
+
+- [x] Task 1: `environment=staging` literal; compose forwards JWT settings to the api (unit 5)
+- [x] Task 2: CI `staging` job builds both images, brings the stack up, runs `scripts/staging_smoke.py`, log-leak check, tear down (unit 1; first live run exposed the Task 1 validator exiting the worker at boot, fixed in Task 6)
+- [x] Task 3: `RELAY_JWT_ROLE_CLAIM` dotted claim path (Supabase `role=authenticated` no longer 401s); `scripts/hosted_auth_check.py`; secret-gated `hosted-auth` job (unit 1)
+- [x] Task 4: `GeminiModelProvider` over httpx, response schema, grounding, degradation (unit 8)
+- [x] Task 5: `TavilySearchProvider` over httpx, URLs only (unit 4)
+- [x] Task 6: provider selection in Settings (`SecretStr` keys), `build_deps` wiring, key-presence check moved to the API `TokenVerifier`, `scripts/provider_smoke.py`, secret-gated `providers-live` job (unit 5)
+- [x] Task 7: `benchmark/heldout.json` 21 cases verified by fetch on 2026-12-24, `scripts/benchmark.py --live`, statuses + denominator in the summary, gated live step in `integration` (unit 5)
+- [ ] Task 8: HANDOFF.md, evidence report, review fix pass, PR for approval
+- [ ] Owner: Supabase project + secrets; Gemini and Tavily keys as secrets; persistent staging host (see docs/HANDOFF.md)
+

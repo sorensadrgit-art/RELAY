@@ -48,3 +48,22 @@ def test_compose_forwards_jwt_settings_to_the_api() -> None:
     expected = ("JWT_ISSUER", "JWT_AUDIENCE", "JWT_JWKS_URL", "JWT_DEV_PUBLIC_KEY_PEM")
     for var in (f"RELAY_{name}" for name in expected):
         assert f"{var}: ${{{var}" in api, var
+
+
+def test_compose_forwards_the_role_claim_to_the_api_and_provider_settings_to_the_worker() -> None:
+    text = COMPOSE.read_text(encoding="utf-8")
+    api = text.split("\n  api:\n", 1)[1].split("\n  worker:\n", 1)[0]
+    worker = text.split("\n  worker:\n", 1)[1]
+    assert "RELAY_JWT_ROLE_CLAIM: ${RELAY_JWT_ROLE_CLAIM:-role}" in api
+    for var in (
+        "MODEL_PROVIDER",
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "MODEL_COST_CENTS",
+        "SEARCH_PROVIDER",
+        "TAVILY_API_KEY",
+    ):
+        assert f"RELAY_{var}: ${{RELAY_{var}" in worker, var
+    example = (COMPOSE.parent / ".env.example").read_text(encoding="utf-8")
+    for var in ("RELAY_JWT_ROLE_CLAIM", "RELAY_MODEL_PROVIDER", "RELAY_SEARCH_PROVIDER"):
+        assert f"{var}=" in example, var
