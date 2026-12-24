@@ -145,3 +145,21 @@ async def test_signal_on_a_content_rich_page_is_a_widget_not_a_wall() -> None:
         "https://a.example/p", deadline_s=30, cancel=asyncio.Event()
     )
     assert result.text.startswith("public text")
+
+
+async def test_exhausted_budget_is_a_timeout_before_any_child_starts() -> None:
+    async def spawn(request: dict[str, Any], env: dict[str, str], timeout_s: float) -> Any:
+        raise AssertionError("a child must not start with no time left")
+
+    with pytest.raises(BrowserDenied) as exc:
+        await adapter(spawn).visit("https://a.example/", deadline_s=0, cancel=asyncio.Event())
+    assert exc.value.code == "BROWSER_TIMEOUT"
+
+
+async def test_malformed_child_result_is_a_browser_failure() -> None:
+    async def spawn(request: dict[str, Any], env: dict[str, str], timeout_s: float) -> Any:
+        return {"ok": True, "text": "a result without signals"}
+
+    with pytest.raises(BrowserDenied) as exc:
+        await adapter(spawn).visit("https://a.example/", deadline_s=30, cancel=asyncio.Event())
+    assert exc.value.code == "BROWSER_FAILED"

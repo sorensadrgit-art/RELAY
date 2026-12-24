@@ -1,7 +1,9 @@
 """Browser child process. Reads one JSON request on stdin, prints one JSON result on
-stdout, nothing else. Imports only playwright and the standard library so the
-process carries no RELAY settings, database access or secrets. The page is read,
-never acted on: no click, fill, type, press or file input anywhere in this file."""
+stdout, nothing else. This module imports only playwright and the standard library;
+`python -m` also runs the package __init__, which imports relay_api.settings but
+never instantiates it, and the parent scrubs the environment, so the process holds
+no RELAY settings, database access or secrets. The page is read, never acted on: no
+click, fill, type, press or file input anywhere in this file."""
 
 import asyncio
 import json
