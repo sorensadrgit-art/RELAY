@@ -17,7 +17,6 @@ import {
   type TaskRead,
 } from "@/lib/api";
 import { STATE_LABELS, stateFromEvent, TERMINAL_TYPES, type ReceiptData, type TaskState } from "@/lib/receipt";
-import { TERMINAL_TYPES, type ReceiptData } from "@/lib/receipt";
 import { BUTTON_SECONDARY } from "@/lib/ui";
 
 const POLL_MS = 1000; // progress must reach the screen within 2 s

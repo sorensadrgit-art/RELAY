@@ -6,7 +6,6 @@ import { useEffect, useSyncExternalStore } from "react";
 import { getPreferences } from "@/lib/api";
 import { getToken } from "@/lib/auth";
 import { applyPreferences, cachePreferences } from "@/lib/prefs";
-import { getToken } from "@/lib/auth";
 
 const subscribe = (cb: () => void) => {
   window.addEventListener("storage", cb);

@@ -18,7 +18,6 @@ export default function SavedPage() {
       const seen = new Set((prev ?? []).map((i) => i.task_id));
       return [...(prev ?? []), ...page.items.filter((i) => !seen.has(i.task_id))];
     });
-    setItems((prev) => [...(prev ?? []), ...page.items]);
     setCursor(page.next_cursor ?? null);
   }
   function fail(e: unknown) {

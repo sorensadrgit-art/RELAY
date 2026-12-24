@@ -6,12 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ getPreferences: vi.fn() }));
 vi.mock("@/lib/api", () => api);
-import { render, screen } from "@testing-library/react";
-import { act } from "react";
-import { hydrateRoot } from "react-dom/client";
-import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
-
 const nav = vi.hoisted(() => ({ pathname: "/", replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
@@ -39,9 +33,6 @@ describe("AuthGate", () => {
     render(<AuthGate><p>secret</p></AuthGate>);
     await waitFor(() => expect(document.documentElement.dataset.text).toBe("large"));
     expect(api.getPreferences).toHaveBeenCalledTimes(1);
-  afterEach(() => {
-    localStorage.clear();
-    nav.replace.mockReset();
   });
 
   it("sends a visitor without a token to /signin and renders nothing", () => {

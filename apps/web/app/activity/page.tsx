@@ -27,7 +27,6 @@ export default function ActivityPage() {
       const seen = new Set((prev ?? []).map((t) => t.id));
       return [...(prev ?? []), ...page.items.filter((t) => !seen.has(t.id))];
     });
-    setTasks((prev) => [...(prev ?? []), ...page.items]);
     setCursor(page.next_cursor ?? null);
   }
   function fail(e: unknown) {
