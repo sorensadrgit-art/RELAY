@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,8 +29,14 @@ class Settings(BaseSettings):
     # use `role` for their own value (Supabase: "authenticated"), so point this elsewhere,
     # e.g. app_metadata.relay_role.
     jwt_role_claim: str = "role"
-    model_provider: Literal["mock"] = "mock"
-    search_provider: Literal["fixture"] = "fixture"
+    # Providers: mock/fixture are the offline defaults. gemini and tavily are free-tier live
+    # adapters; their keys are SecretStr read from env and never printed.
+    model_provider: Literal["mock", "gemini"] = "mock"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash-lite"
+    model_cost_cents: int = 1  # flat reserve per live model call against cost_cap_cents
+    search_provider: Literal["fixture", "tavily"] = "fixture"
+    tavily_api_key: SecretStr | None = None
     browser_enabled: bool = False
     browser_time_s: int = 60  # spec default: browser time per visit
     browser_min_text_chars: int = 200  # fetch text shorter than this tries the browser
@@ -46,12 +52,6 @@ class Settings(BaseSettings):
     def _dev_issuer_never_in_prod(self) -> "Settings":
         if self.environment == "prod" and self.jwt_dev_public_key_pem is not None:
             raise ValueError("RELAY_JWT_DEV_PUBLIC_KEY_PEM must not be set in prod")
-        if self.environment == "prod" and self.jwt_jwks_url is None:
-            raise ValueError("RELAY_JWT_JWKS_URL is required in prod")
-        if (
-            self.environment == "staging"
-            and self.jwt_jwks_url is None
-            and self.jwt_dev_public_key_pem is None
-        ):
-            raise ValueError("staging needs RELAY_JWT_JWKS_URL or RELAY_JWT_DEV_PUBLIC_KEY_PEM")
+        # Key presence is checked by the API's TokenVerifier, not here: the worker shares
+        # these settings and never verifies a token.
         return self

@@ -19,8 +19,10 @@ from relay_worker.browser import BrowserAdapter
 from relay_worker.flags import FlagSource
 from relay_worker.orchestrator import Deps, run_job
 from relay_worker.policy import PolicyController, UrlPolicy
-from relay_worker.providers.model import MockModelProvider
-from relay_worker.providers.search import FixtureSearchProvider
+from relay_worker.providers.gemini import GeminiModelProvider
+from relay_worker.providers.model import MockModelProvider, ModelProvider
+from relay_worker.providers.search import FixtureSearchProvider, SearchProvider
+from relay_worker.providers.tavily import TavilySearchProvider
 from relay_worker.queue import LeaseLost, complete, fail, lease_job
 
 IDLE_S = 0.5
@@ -75,11 +77,27 @@ async def run_once(
     return True
 
 
-def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
-    if settings.model_provider != "mock" or settings.search_provider != "fixture":
-        raise RuntimeError(
-            "P0 worker supports only RELAY_MODEL_PROVIDER=mock and RELAY_SEARCH_PROVIDER=fixture"
+def _model(settings: Settings, fixtures: Path) -> ModelProvider:
+    if settings.model_provider == "gemini":
+        if settings.gemini_api_key is None:
+            raise RuntimeError("RELAY_MODEL_PROVIDER=gemini needs RELAY_GEMINI_API_KEY")
+        return GeminiModelProvider(
+            settings.gemini_api_key.get_secret_value(),
+            settings.gemini_model,
+            cost_cents=settings.model_cost_cents,
         )
+    return MockModelProvider(fixtures / "model")
+
+
+def _search(settings: Settings, fixtures: Path) -> SearchProvider:
+    if settings.search_provider == "tavily":
+        if settings.tavily_api_key is None:
+            raise RuntimeError("RELAY_SEARCH_PROVIDER=tavily needs RELAY_TAVILY_API_KEY")
+        return TavilySearchProvider(settings.tavily_api_key.get_secret_value())
+    return FixtureSearchProvider(fixtures / "search" / "find.json")
+
+
+def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
     fixtures = Path(settings.fixture_dir)
     url_policy, transport = UrlPolicy(), None
     if settings.fixture_web:
@@ -96,8 +114,8 @@ def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
         url_policy, transport = UrlPolicy(resolver=fixture_dns), httpx.MockTransport(serve)
     return Deps(
         settings=settings,
-        model=MockModelProvider(fixtures / "model"),
-        search=FixtureSearchProvider(fixtures / "search" / "find.json"),
+        model=_model(settings, fixtures),
+        search=_search(settings, fixtures),
         policy=PolicyController(
             settings, flags=FlagSource.for_engine(engine) if engine is not None else None
         ),

@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
+from relay_api.auth import TokenVerifier
 from relay_api.settings import Settings
 
 COMPOSE = Path(__file__).resolve().parents[2] / "deploy" / "staging" / "compose.yml"
@@ -16,9 +17,16 @@ def test_staging_is_a_valid_environment_with_a_dev_key() -> None:
     assert s.environment == "staging"
 
 
-def test_staging_without_any_key_is_refused() -> None:
-    with pytest.raises(ValidationError, match="JWKS"):
-        Settings(environment="staging")
+def test_worker_settings_in_staging_or_prod_need_no_jwt_key() -> None:
+    # The worker shares Settings and never verifies tokens; only the API needs a key.
+    assert Settings(environment="staging").jwt_jwks_url is None
+    assert Settings(environment="prod").jwt_jwks_url is None
+
+
+@pytest.mark.parametrize("env", ["staging", "prod"])
+def test_the_api_verifier_refuses_to_start_without_any_key(env: str) -> None:
+    with pytest.raises(RuntimeError, match="JWKS"):
+        TokenVerifier(Settings(environment=env))
 
 
 def test_prod_still_refuses_a_dev_key() -> None:

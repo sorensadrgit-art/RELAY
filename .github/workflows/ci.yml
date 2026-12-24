@@ -164,10 +164,17 @@ jobs:
       - name: Bring staging up (build both images, migrate, api, worker)
         run: |
           uv run python scripts/dev_token.py > tok.json
-          export RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
-          export POSTGRES_PASSWORD="$(openssl rand -hex 16)"
-          export RELAY_API_DB_PASSWORD="$(openssl rand -hex 16)"
-          export RELAY_WORKER_DB_PASSWORD="$(openssl rand -hex 16)"
+          POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_API_DB_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_WORKER_DB_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
+          export POSTGRES_PASSWORD RELAY_API_DB_PASSWORD RELAY_WORKER_DB_PASSWORD RELAY_JWT_DEV_PUBLIC_KEY_PEM
+          # Later steps (logs, tear down) interpolate the same variables: ephemeral
+          # random passwords and a public key, so the job env may carry them.
+          for v in POSTGRES_PASSWORD RELAY_API_DB_PASSWORD RELAY_WORKER_DB_PASSWORD; do
+            echo "$v=${!v}" >> "$GITHUB_ENV"
+          done
+          { echo "RELAY_JWT_DEV_PUBLIC_KEY_PEM<<PEM_EOF"; echo "$RELAY_JWT_DEV_PUBLIC_KEY_PEM"; echo "PEM_EOF"; } >> "$GITHUB_ENV"
           docker compose -f deploy/staging/compose.yml up -d --build
           for i in $(seq 1 90); do curl -fs http://127.0.0.1:8000/v1/health && break; sleep 2; done
           curl -fs http://127.0.0.1:8000/v1/health
@@ -320,10 +327,33 @@ jobs:
         if: env.RELAY_SUPABASE_URL != ''
         run: uv run python scripts/hosted_auth_check.py
 
+  providers-live:
+    # Free-tier live providers (Gemini, Tavily). Runs only when the owner has set both
+    # keys as secrets; otherwise the steps are skipped and the job still succeeds.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
+      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
+    steps:
+      - if: env.RELAY_GEMINI_API_KEY == '' || env.RELAY_TAVILY_API_KEY == ''
+        run: echo "::notice title=providers-live::RELAY_GEMINI_API_KEY / RELAY_TAVILY_API_KEY not set, live provider smoke skipped"
+      - uses: actions/checkout@v7
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        with:
+          enable-cache: true
+      - if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        run: uv sync --all-groups
+      - name: One intent, one extraction, one search against the live free tiers
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        run: uv run python scripts/provider_smoke.py
+
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, hosted-auth, web, e2e]
+    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, hosted-auth, providers-live, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

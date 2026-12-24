@@ -27,6 +27,15 @@ class Principal:
 class TokenVerifier:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        if (
+            settings.environment in ("staging", "prod")
+            and settings.jwt_jwks_url is None
+            and settings.jwt_dev_public_key_pem is None
+        ):
+            raise RuntimeError(
+                f"{settings.environment} API needs RELAY_JWT_JWKS_URL"
+                + (" or RELAY_JWT_DEV_PUBLIC_KEY_PEM" if settings.environment == "staging" else "")
+            )
         self._jwks = jwt.PyJWKClient(settings.jwt_jwks_url) if settings.jwt_jwks_url else None
 
     def _key(self, token: str) -> Any:
