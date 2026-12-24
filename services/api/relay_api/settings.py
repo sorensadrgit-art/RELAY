@@ -9,7 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RELAY_", extra="ignore", env_ignore_empty=True)
 
-    environment: Literal["dev", "test", "prod"] = "dev"
+    environment: Literal["dev", "test", "staging", "prod"] = "dev"
     # Admin (migrations). The API never connects with this.
     database_url: str = "postgresql+asyncpg://relay:relay@127.0.0.1:5432/relay"
     # relay_api role (RLS enforced). Unset => the API fails closed with 503.
@@ -44,4 +44,10 @@ class Settings(BaseSettings):
             raise ValueError("RELAY_JWT_DEV_PUBLIC_KEY_PEM must not be set in prod")
         if self.environment == "prod" and self.jwt_jwks_url is None:
             raise ValueError("RELAY_JWT_JWKS_URL is required in prod")
+        if (
+            self.environment == "staging"
+            and self.jwt_jwks_url is None
+            and self.jwt_dev_public_key_pem is None
+        ):
+            raise ValueError("staging needs RELAY_JWT_JWKS_URL or RELAY_JWT_DEV_PUBLIC_KEY_PEM")
         return self
