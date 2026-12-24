@@ -45,6 +45,10 @@ OTel with an attribute allowlist, fixture benchmark, backup drill, hardened stag
    Grant admin by setting `app_metadata.relay_role = "admin"` on a user; absent means `user`.
 2. **Provider keys.** A Gemini key (Google AI Studio free tier) and a Tavily key (free plan,
    1,000 credits a month) as repository secrets `RELAY_GEMINI_API_KEY`, `RELAY_TAVILY_API_KEY`.
+   The Gemini key must come from an AI Studio project with **no billing account linked**: a key
+   under a Paid Tier (prepay) account with a zero balance fails every call with
+   `402 RESOURCE_EXHAUSTED` (seen on the 2026-12-24 live runs), and nothing on the free tier is
+   reachable through it. The smoke prints that status word when it happens.
    The `providers-live` smoke and the held-out live benchmark run on the next push. Both
    adapters are rate-limit tolerant (a 429 degrades to MalformedOutput or no candidates).
    Live steps never block a merge (continue-on-error); read their logs and the `heldout`

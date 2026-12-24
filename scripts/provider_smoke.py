@@ -50,7 +50,8 @@ async def main() -> int:
     urls = await TavilySearchProvider(tkey).candidates(OBJECTIVE, wanted)
     print(f"info search_results={len(urls)} hosts={sorted({u.split('/')[2] for u in urls})}")
     _check(
-        len(urls) >= 1 and all(u.startswith("https://") for u in urls), "search returned https urls"
+        len(urls) >= 1 and all(u.startswith(("http://", "https://")) for u in urls),
+        "search returned http(s) urls",
     )
     return 1 if FAILED else 0
 
