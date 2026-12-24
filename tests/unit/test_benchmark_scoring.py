@@ -1,9 +1,19 @@
 """Benchmark scoring (spec §10): deterministic, denominators reported, false VERIFIED counted."""
 
 import json
+from collections import Counter
 from pathlib import Path
 
-from relay_worker.benchmark import Outcome, check_inventory, score, summarize
+import pytest
+
+from relay_worker.benchmark import (
+    Outcome,
+    check_inventory,
+    drive,
+    pace_delay,
+    score,
+    summarize,
+)
 
 REPO = Path(__file__).resolve().parents[2]
 CASE = {
@@ -198,3 +208,104 @@ def test_negated_or_single_word_text_must_match_exactly() -> None:
     assert not score(
         case2, "VERIFIED", {"days_open": "closed Thursday through Monday"}, None
     ).correct
+
+
+LIVE_TARGET = {"FIND": 2}
+
+
+def test_score_counts_judged_claims_apart_from_missing_and_unjudged_ones() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"adult_fee": "$29", "child_fee": "$23", "senior_fee": "$25"},
+        }
+    }
+    got = {"adult_fee": "$29", "child_fee": "$99", "hours": "9 to 5"}
+    out = score(case, "PARTIAL", got, None)
+    assert (out.claims_right, out.claims_judged, out.claims_unjudged) == (1, 2, 1)
+
+
+def test_a_correct_case_counts_its_claims() -> None:
+    case = {"expect": {"status": ["PARTIAL"], "confirmed": {"adult_fee": "$29"}}}
+    out = score(case, "PARTIAL", {"adult_fee": "$29.00"}, None)
+    assert out.correct and (out.claims_right, out.claims_judged) == (1, 1)
+
+
+def test_live_summary_reports_claim_correctness_with_its_denominator() -> None:
+    outs = [
+        Outcome(True, False, "ok", "PARTIAL", 3, 3, 1),
+        Outcome(False, False, "x", "PARTIAL", 0, 1, 2),
+    ]
+    md = summarize({"FIND": outs}, [1.0, 2.0], 0, target=LIVE_TARGET, note="n")
+    assert "claim correctness: 3/4 judged claims (75 %, target 95 %)" in md
+    assert "3 confirmed claims had no ground truth" in md
+
+
+def test_claim_correctness_without_a_judged_claim_is_not_a_percentage() -> None:
+    outs = [Outcome(False, False, "x", "BLOCKED")]
+    md = summarize({"FIND": outs}, [1.0], 0, target=LIVE_TARGET, note="n")
+    assert "claim correctness: not measured (0 judged claims)" in md
+
+
+def test_summary_of_an_unfinished_run_says_so_first() -> None:
+    outs = [Outcome(True, False, "ok", "PARTIAL")]
+    md = summarize({"FIND": outs}, [1.0], 0, target=LIVE_TARGET, note="n", not_run=1)
+    assert md.startswith("INCOMPLETE: 1 of 2 cases not run")
+
+
+def test_summary_names_provider_failures_and_how_many_cases_they_touched() -> None:
+    outs = [Outcome(False, False, "x", "BLOCKED")]
+    failures = Counter({"http 429 RESOURCE_EXHAUSTED": 4})
+    md = summarize(
+        {"FIND": outs}, [1.0], 0, target=LIVE_TARGET, note="n", failures=failures, touched=1
+    )
+    assert "provider failures: http 429 RESOURCE_EXHAUSTED 4 (in 1 of 1 cases)" in md
+
+
+def test_pace_spreads_a_cases_calls_over_the_minute_and_credits_the_time_it_took() -> None:
+    assert pace_delay(calls=4, rpm=10, elapsed_s=4.0) == 20.0
+    assert pace_delay(calls=1, rpm=10, elapsed_s=30.0) == 0.0
+
+
+class _Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    async def sleep(self, s: float) -> None:
+        self.now += s
+
+
+@pytest.mark.asyncio
+async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
+    clock, starts, reports = _Clock(), [], []
+
+    async def run_case(case: dict[str, str]) -> int:
+        starts.append(clock.now)
+        clock.now += 2.0
+        return 2
+
+    not_run = await drive(
+        [{"id": i} for i in "abc"], run_case, reports.append, rpm=10, clock=clock, sleep=clock.sleep
+    )
+    assert not_run == 0
+    assert starts == [0.0, 12.0, 24.0]
+    assert reports == [2, 1, 0]  # cases still to run, written each time
+    assert clock.now == 26.0  # nothing to wait for after the last case
+
+
+@pytest.mark.asyncio
+async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
+    clock, ran = _Clock(), []
+
+    async def run_case(case: dict[str, str]) -> int:
+        ran.append(case["id"])
+        clock.now += 40.0
+        return 1
+
+    not_run = await drive(
+        [{"id": i} for i in "abcd"], run_case, lambda _n: None, budget_s=60, clock=clock
+    )
+    assert ran == ["a", "b"] and not_run == 2

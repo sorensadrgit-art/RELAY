@@ -371,16 +371,19 @@ jobs:
       - name: Held-out live benchmark (exit 1 only on a false VERIFIED; shown, not blocking)
         if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
         continue-on-error: true
+        # --max-minutes < this < the job's 40: the report must be uploaded before a kill.
+        # --rpm 10 is an assumption: set it below the key's own limit in AI Studio.
+        timeout-minutes: 37
         env:
           RELAY_MODEL_PROVIDER: gemini
           RELAY_SEARCH_PROVIDER: tavily
         run: |
-          uv run python scripts/benchmark.py --live --out heldout.md
-          status=$?
+          status=0  # the runner uses bash -e: without || the annotation below never prints
+          uv run python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35 || status=$?
           [ "$status" -eq 0 ] || echo "::error title=held-out benchmark::false VERIFIED or harness failure, read the heldout artifact"
           exit "$status"
       - uses: actions/upload-artifact@v7
-        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        if: always() && env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
         with:
           name: heldout
           path: heldout.md

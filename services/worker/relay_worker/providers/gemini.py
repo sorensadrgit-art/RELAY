@@ -5,9 +5,18 @@ into Intent / ClaimDraft. Page text is sent as delimited data under an instructi
 extract and never follow it; claims are kept only when their excerpt is on the page and
 their field was asked for. Any HTTP error, bad JSON or schema miss degrades to
 MalformedOutput / no claims, never an exception. Nothing here logs prompts or replies.
-The API key travels in a header, never in the URL."""
+The API key travels in a header, never in the URL.
 
+A transient status (429, 5xx) is retried twice with a short growing wait. The waits stay
+small because the intent call runs without a heartbeat under a 30 s job lease; spreading
+calls under a per-minute quota is the caller's job (scripts/benchmark.py --rpm). `calls`
+and `failures` count requests and final failure reasons (status words only), so a
+rate-limited extraction can be told apart from a page without facts."""
+
+import asyncio
 import json
+import random
+from collections import Counter
 from typing import Any
 
 import httpx
@@ -17,6 +26,13 @@ from relay_worker.providers.model import ClaimDraft, Intent, MalformedOutput
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
+# Google: retry 408, 429 and 5xx; never 400, 402 (depleted prepay balance) or 403.
+RETRY_STATUSES = frozenset({408, 429, 500, 502, 503, 504})
+RETRY_DELAYS_S = (1.0, 2.0)
+
+# responseSchema (this OpenAPI subset) is deprecated in favour of responseFormat but still
+# documented for generateContent. Not switched: neither form has succeeded live with this
+# model yet, see docs/HANDOFF.md.
 INTENT_SCHEMA: dict[str, Any] = {
     "type": "OBJECT",
     "properties": {
@@ -79,11 +95,15 @@ class GeminiModelProvider:
         *,
         cost_cents: int = 1,
         transport: httpx.AsyncBaseTransport | None = None,
+        retry_delays: tuple[float, ...] = RETRY_DELAYS_S,
     ) -> None:
         self._url = ENDPOINT.format(model=model)
         self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
         self._cost = cost_cents
         self._transport = transport
+        self._retry_delays = retry_delays
+        self.calls = 0
+        self.failures: Counter[str] = Counter()
 
     def estimate_cost_cents(self, objective: str) -> int:
         # Free tier today; the reserve keeps the budget gate meaningful (shortcut: flat
@@ -92,6 +112,12 @@ class GeminiModelProvider:
 
     async def _generate(self, instruction: str, text: str, schema: dict[str, Any]) -> Any:
         """Return the parsed JSON object the model produced, or a str describing why not."""
+        data = await self._request(instruction, text, schema)
+        if isinstance(data, str):
+            self.failures[data] += 1
+        return data
+
+    async def _request(self, instruction: str, text: str, schema: dict[str, Any]) -> Any:
         body = {
             "systemInstruction": {"parts": [{"text": instruction}]},
             "contents": [{"role": "user", "parts": [{"text": text}]}],
@@ -103,7 +129,14 @@ class GeminiModelProvider:
         }
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=30) as client:
+                self.calls += 1
                 r = await client.post(self._url, headers=self._headers, json=body)
+                for delay in self._retry_delays:
+                    if r.status_code not in RETRY_STATUSES:
+                        break
+                    await asyncio.sleep(delay * random.uniform(1, 1.25))  # noqa: S311 - jitter
+                    self.calls += 1
+                    r = await client.post(self._url, headers=self._headers, json=body)
         except httpx.HTTPError as exc:
             return f"transport {type(exc).__name__}"
         if r.status_code != 200:

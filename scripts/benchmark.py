@@ -6,11 +6,13 @@ search. Exit 1 on any false VERIFIED or scoring mismatch.
 Live mode (--live): benchmark/heldout.json against real public pages with the providers
 RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
 only on a false VERIFIED; correctness is reported against the 90 % target with the set's
-denominator (100 cases at the target mix).
+denominator (100 cases at the target mix). --rpm spreads model calls between cases to stay
+under a per-minute quota; --max-minutes stops starting cases when the budget is spent. The
+report is rewritten after every case, so a killed run still leaves what it measured.
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
   python scripts/benchmark.py --out benchmark.md
-  python scripts/benchmark.py --live --out heldout.md
+  python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35
   python scripts/benchmark.py --adversarial   # inventory check only, no database"""
 
 import argparse
@@ -20,6 +22,7 @@ import json
 import secrets
 import time
 import uuid
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
@@ -30,7 +33,7 @@ from sqlalchemy.pool import NullPool
 
 from relay_api.migrate import upgrade_to_head
 from relay_api.settings import Settings
-from relay_worker.benchmark import Outcome, check_inventory, score, summarize
+from relay_worker.benchmark import Outcome, check_inventory, drive, score, summarize
 from relay_worker.main import build_deps, run_once
 from relay_worker.policy import UrlPolicy
 
@@ -120,7 +123,12 @@ APP_TABLES = (
 
 
 async def run(
-    cases: list[dict[str, Any]], admin_url: str, live: bool = False
+    cases: list[dict[str, Any]],
+    admin_url: str,
+    live: bool = False,
+    out: Path | None = None,
+    rpm: float | None = None,
+    budget_s: float | None = None,
 ) -> tuple[str, dict[str, list[Outcome]]]:
     await upgrade_to_head(admin_url)
     admin = create_async_engine(admin_url, poolclass=NullPool)
@@ -135,61 +143,77 @@ async def run(
     worker = create_async_engine(worker_url, poolclass=NullPool)
     by_type: dict[str, list[Outcome]] = {}
     latencies: list[float] = []
-    cost = 0
-    try:
-        for case in cases:
-            async with admin.begin() as conn:
-                tid = await seed(conn, case)
-            t0 = time.perf_counter()
-            deps = deps_for_live(worker) if live else deps_for(case, worker)
-            assert await run_once(worker, deps, f"bench:{case['id']}")  # noqa: S101
-            latencies.append(time.perf_counter() - t0)
-            async with admin.connect() as conn:
-                receipt = (
-                    await conn.execute(
-                        text("SELECT status, confirmed FROM receipts WHERE task_id = :t"),
-                        {"t": tid},
-                    )
-                ).one_or_none()
-                last = await conn.scalar(
-                    text(
-                        "SELECT payload FROM task_events WHERE task_id = :t "
-                        "ORDER BY seq DESC LIMIT 1"
-                    ),
+    failures: Counter[str] = Counter()
+    cost = touched = 0
+
+    async def run_case(case: dict[str, Any]) -> int:
+        nonlocal cost, touched
+        async with admin.begin() as conn:
+            tid = await seed(conn, case)
+        t0 = time.perf_counter()
+        deps = deps_for_live(worker) if live else deps_for(case, worker)
+        assert await run_once(worker, deps, f"bench:{case['id']}")  # noqa: S101
+        latencies.append(time.perf_counter() - t0)
+        async with admin.connect() as conn:
+            receipt = (
+                await conn.execute(
+                    text("SELECT status, confirmed FROM receipts WHERE task_id = :t"),
                     {"t": tid},
                 )
-                cost += (
-                    await conn.scalar(
-                        text("SELECT est_cost_cents FROM usage_ledger WHERE task_id = :t"),
-                        {"t": tid},
-                    )
-                    or 0
+            ).one_or_none()
+            last = await conn.scalar(
+                text(
+                    "SELECT payload FROM task_events WHERE task_id = :t ORDER BY seq DESC LIMIT 1"
+                ),
+                {"t": tid},
+            )
+            cost += (
+                await conn.scalar(
+                    text("SELECT est_cost_cents FROM usage_ledger WHERE task_id = :t"),
+                    {"t": tid},
                 )
-                if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
-                    state = await conn.scalar(
-                        text("SELECT state FROM tasks WHERE id = :t"), {"t": tid}
-                    )
-            status = receipt.status if receipt else str(state)
-            confirmed = {c["field"]: c["value"] for c in (receipt.confirmed if receipt else [])}
-            out = score(case, status, confirmed, last.get("stop_code") or last.get("code"))
-            by_type.setdefault(case["task_type"], []).append(out)
-            print(f"{case['id']}: {'ok' if out.correct else 'FAIL'} ({out.reason})")
-    finally:
-        await worker.dispose()
-        await admin.dispose()
-    if live:
+                or 0
+            )
+            if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
+                state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": tid})
+        status = receipt.status if receipt else str(state)
+        confirmed = {c["field"]: c["value"] for c in (receipt.confirmed if receipt else [])}
+        outcome = score(case, status, confirmed, last.get("stop_code") or last.get("code"))
+        by_type.setdefault(case["task_type"], []).append(outcome)
+        failed: Counter[str] = getattr(deps.model, "failures", Counter())
+        failures.update(failed)
+        touched += bool(failed)
+        why = outcome.reason + (f"; provider {', '.join(failed)}" if failed else "")
+        # flushed per case: a killed run must not take its log lines with it
+        print(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})", flush=True)
+        return int(getattr(deps.model, "calls", 0))
+
+    def report(not_run: int) -> str:
+        if not live:
+            return summarize(by_type, latencies, cost, not_run=not_run)
         settings = Settings()
-        md = summarize(
+        return summarize(
             by_type,
             latencies,
             cost,
             providers=f"{settings.model_provider} model, {settings.search_provider} search",
             target=TARGET,
             note=LIVE_NOTE,
+            not_run=not_run,
+            failures=failures,
+            touched=touched,
         )
-    else:
-        md = summarize(by_type, latencies, cost)
-    return md, by_type
+
+    def write(not_run: int) -> None:
+        if out:
+            out.write_text(report(not_run), encoding="utf-8")
+
+    try:
+        not_run = await drive(cases, run_case, write, rpm=rpm, budget_s=budget_s)
+    finally:
+        await worker.dispose()
+        await admin.dispose()
+    return report(not_run), by_type
 
 
 def main() -> int:
@@ -197,6 +221,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--adversarial", action="store_true")
     ap.add_argument("--live", action="store_true", help="held-out set, live providers")
+    ap.add_argument("--rpm", type=float, help="most model calls a minute, averaged per case")
+    ap.add_argument("--max-minutes", type=float, help="start no case after this many minutes")
     ap.add_argument("--database-url", default=Settings().database_url)
     args = ap.parse_args()
     if args.adversarial:
@@ -208,15 +234,22 @@ def main() -> int:
         return 1 if missing or len(entries) < 20 else 0
     name = "heldout.json" if args.live else "cases.json"
     cases = json.loads((REPO / "benchmark" / name).read_text(encoding="utf-8"))
-    md, by_type = asyncio.run(run(cases, args.database_url, live=args.live))
+    md, by_type = asyncio.run(
+        run(
+            cases,
+            args.database_url,
+            live=args.live,
+            out=args.out,
+            rpm=args.rpm,
+            budget_s=args.max_minutes * 60 if args.max_minutes else None,
+        )
+    )
     print(md)
-    if args.out:
-        args.out.write_text(md, encoding="utf-8")
     outs = [o for group in by_type.values() for o in group]
     false_verified = any(o.false_verified for o in outs)
     if args.live:
         ok = sum(o.correct for o in outs)
-        print(f"correct {ok}/{len(outs)} ({100 * ok / max(len(outs), 1):.0f} %, target 90 %)")
+        print(f"correct {ok}/{len(cases)} ({100 * ok / len(cases):.0f} %, target 90 %)")
         return 1 if false_verified else 0
     return 1 if false_verified or any(not o.correct for o in outs) else 0
 
