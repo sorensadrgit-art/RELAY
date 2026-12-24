@@ -1,8 +1,11 @@
 from collections.abc import Callable
 
+import pytest
+
 from .conftest import Host
 
 Run = Callable[[str], dict[str, object]]
+pytestmark = pytest.mark.browser  # here, not in conftest, so -m "not browser" deselects the suite
 
 
 def test_plain_page_returns_title_text_links_and_no_signals(run_child: Run) -> None:
@@ -53,6 +56,10 @@ def test_other_port_on_the_pinned_host_is_blocked(run_child: Run, host: Host) ->
     r = run_child("/other-port")
     assert r["blocked"] >= 1  # type: ignore[operator]
     assert host.log == [("GET", "fixture.example", "/other-port")]
+
+
+def test_login_form_inside_a_same_host_frame_is_a_signal(run_child: Run) -> None:
+    assert run_child("/login-in-frame")["signals"]["password_fields"] == 1  # type: ignore[index]
 
 
 def test_hidden_password_field_is_not_a_signal(run_child: Run) -> None:

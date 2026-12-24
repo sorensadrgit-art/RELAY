@@ -84,6 +84,12 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
                 code = "BROWSER_EGRESS_DENIED" if egress else "BROWSER_FAILED"
                 return {"ok": False, "code": code, "detail": exc.message.splitlines()[0][:120]}
             await page.wait_for_timeout(SETTLE_MS)
+
+            async def count(selector: str) -> int:
+                # Same-host frames count too: a login wall inside an iframe is this page's wall.
+                frames = [f for f in page.frames if urlsplit(f.url).hostname == host]
+                return sum([await f.locator(selector).count() for f in frames])
+
             return {
                 "ok": True,
                 "url_final": page.url,
@@ -94,9 +100,9 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
                     await page.eval_on_selector_all("a[href]", "els => els.map(e => e.href)")
                 )[:MAX_LINKS],
                 "signals": {
-                    "password_fields": await page.locator(LOGIN_FIELD).count(),
-                    "captcha_markers": await page.locator(CAPTCHA).count(),
-                    "card_fields": await page.locator(CARD).count(),
+                    "password_fields": await count(LOGIN_FIELD),
+                    "captcha_markers": await count(CAPTCHA),
+                    "card_fields": await count(CARD),
                 },
                 "blocked": blocked,
             }
