@@ -10,13 +10,17 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Request, Route, async_playwright
+from playwright.async_api import Page, Request, Route, WebSocketRoute, async_playwright
 
 CAPTCHA = (
     "iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], "
     ".g-recaptcha, .h-captcha, .cf-turnstile"
 )
-CARD = "input[autocomplete='cc-number'], input[name*='card' i][name*='number' i]"
+CARD = "input[autocomplete='cc-number']:visible, input[name*='card' i][name*='number' i]:visible"
+LOGIN_FIELD = "input[type='password']:visible"  # a hidden login dropdown is a widget, not a wall
+MAX_TEXT = 5_000_000  # mirrors safe_public_fetch max_bytes
+MAX_LINKS = 5_000
+DEFAULT_PORTS = {80, 443}
 SETTLE_MS = 300  # let page scripts fire their requests so the guard can count them
 
 
@@ -24,14 +28,30 @@ def _rules(host: str, pinned: str) -> str:  # mirrors relay_worker.browser.resol
     return f"MAP {host} {pinned}, MAP * ~NOTFOUND"
 
 
+async def _drop_socket(ws: WebSocketRoute) -> None:
+    await ws.close()  # a socket is a write channel, never a read-only GET
+
+
+def _close_popup(page: Page) -> None:
+    asyncio.ensure_future(page.close())
+
+
 async def visit(req: dict[str, Any]) -> dict[str, Any]:
     host: str = req["host"]
+    port: int = req["port"]
+    ports = DEFAULT_PORTS if port in DEFAULT_PORTS else {port}  # http->https upgrade only
     blocked = 0
     blocked_navigation = False
 
+    def allowed(url: str) -> bool:
+        u = urlsplit(url)
+        if u.scheme not in ("http", "https") or u.hostname != host:
+            return False
+        return (u.port or (443 if u.scheme == "https" else 80)) in ports
+
     async def guard(route: Route, request: Request) -> None:
         nonlocal blocked, blocked_navigation
-        if request.method != "GET" or urlsplit(request.url).hostname != host:
+        if request.method != "GET" or not allowed(request.url):
             blocked += 1
             blocked_navigation |= request.is_navigation_request()
             await route.abort()
@@ -46,8 +66,11 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
         )
         try:
             context = await browser.new_context(accept_downloads=False, service_workers="block")
+            # Guards live on the context: a popup is a new Page and would skip a page route.
+            await context.route("**/*", guard)
+            await context.route_web_socket("**", _drop_socket)
             page = await context.new_page()
-            await page.route("**/*", guard)
+            context.on("page", _close_popup)
             try:
                 response = await page.goto(
                     req["url"], wait_until="load", timeout=req["deadline_ms"]
@@ -64,10 +87,12 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
                 "url_final": page.url,
                 "status": response.status if response else 0,
                 "title": await page.title(),
-                "text": await page.inner_text("body"),
-                "links": await page.eval_on_selector_all("a[href]", "els => els.map(e => e.href)"),
+                "text": (await page.inner_text("body"))[:MAX_TEXT],
+                "links": (
+                    await page.eval_on_selector_all("a[href]", "els => els.map(e => e.href)")
+                )[:MAX_LINKS],
                 "signals": {
-                    "password_fields": await page.locator("input[type='password']").count(),
+                    "password_fields": await page.locator(LOGIN_FIELD).count(),
                     "captcha_markers": await page.locator(CAPTCHA).count(),
                     "card_fields": await page.locator(CARD).count(),
                 },

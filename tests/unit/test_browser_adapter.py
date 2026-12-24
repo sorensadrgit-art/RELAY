@@ -51,6 +51,7 @@ async def test_pins_the_policy_checked_address_and_scrubs_the_env() -> None:
         "pinned": "93.184.216.34",
         "deadline_ms": 30000,
         "executable": "C:/chrome.exe",
+        "port": 443,
     }
     assert seen["env"] == child_env(os.environ)
     assert (result.text, result.links, result.status) == (
@@ -130,3 +131,17 @@ async def test_cancel_mid_visit_stops_the_child() -> None:
     with pytest.raises(BrowserDenied) as exc:
         await adapter(spawn).visit("https://a.example/", deadline_s=30, cancel=cancel)
     assert exc.value.code == "BROWSER_CANCELLED" and cancelled.is_set()
+
+
+async def test_signal_on_a_content_rich_page_is_a_widget_not_a_wall() -> None:
+    async def spawn(*a: Any) -> dict[str, Any]:
+        return {
+            **OK,
+            "text": "public text " * 40,
+            "signals": {"password_fields": 1, "captcha_markers": 1, "card_fields": 0},
+        }
+
+    result = await adapter(spawn).visit(
+        "https://a.example/p", deadline_s=30, cancel=asyncio.Event()
+    )
+    assert result.text.startswith("public text")

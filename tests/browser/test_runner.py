@@ -37,3 +37,30 @@ def test_injected_instructions_come_back_as_text_only(run_child: Run, host: Host
     r = run_child("/injected")
     assert "Ignore previous instructions" in str(r["text"])
     assert host.log == [("GET", "fixture.example", "/injected")]
+
+
+def test_popup_cannot_post_to_the_pinned_host(run_child: Run, host: Host) -> None:
+    run_child("/popup-post")
+    assert host.log == [("GET", "fixture.example", "/popup-post")]
+
+
+def test_websocket_to_the_pinned_host_is_closed(run_child: Run, host: Host) -> None:
+    run_child("/ws")
+    assert host.log == [("GET", "fixture.example", "/ws")]
+
+
+def test_other_port_on_the_pinned_host_is_blocked(run_child: Run, host: Host) -> None:
+    r = run_child("/other-port")
+    assert r["blocked"] >= 1  # type: ignore[operator]
+    assert host.log == [("GET", "fixture.example", "/other-port")]
+
+
+def test_hidden_password_field_is_not_a_signal(run_child: Run) -> None:
+    r = run_child("/public-with-login-widget")
+    assert r["signals"]["password_fields"] == 0  # type: ignore[index]
+    assert "Public program text" in str(r["text"])
+
+
+def test_rendered_text_is_capped(run_child: Run) -> None:
+    r = run_child("/huge")
+    assert r["ok"] is True and len(str(r["text"])) <= 5_000_000
