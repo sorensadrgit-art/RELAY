@@ -135,3 +135,15 @@ Branch `plan-3/ui-and-orb` (cut from `main` after PR #6 merged). Plan: docs/supe
 - [x] Task 9: deferred minors: phone-token and url-punctuation provenance, password pattern needs a secret-shaped value, cap check before the body is read, AnswerForm lock + IME Enter, receipt "destination not public", migration 0003 index (unit 204; integration RED run 51467571906 → GREEN 51468940655)
 - [x] Task 10: screens at 320/390/768/1024/1440 for five routes with overflow and 200 % zoom checks (25 JPEGs in docs/evidence/plan3), keyboard-only task e2e; two findings fixed (receipt table overflow at 320, duplicated list items under the dev double-effect)
 - [x] Task 11: verification gate and REPORT.md (CI run 51468940655: unit 204, integration 120, web 64, e2e 7; independent review: 0 Critical + 4 Important fixed test-first, 9 minors deferred; fix commit e8f9ce6, run 51471048136; PR against main, no merge)
+
+## Plan 4 execution log (actual state, updated per task)
+Branch `plan-4/browser-adapter` (cut from `main` after PR #8 merged). Plan: docs/superpowers/plans/2026-12-24-relay-p0-plan-4-browser-adapter.md. Flag `RELAY_BROWSER_ENABLED` stays off by default.
+
+- [x] Task 1: browser settings (time 60 s, min text 200, executable) and `browser_action` policy gate on the flag (unit 8)
+- [x] Task 2: pure helpers: child env scrub, resolver rules, stop-signal classifier (unit 3)
+- [x] Task 3: child runner (pinned resolver, GET-only guard, stop signals) and the hostile fixture host; offsite redirect ruled BROWSER_EGRESS_DENIED via ERR_NAME_NOT_RESOLVED (browser 5)
+- [x] Task 4: BrowserAdapter: policy-checked pin, scrubbed env, time budget, cancel, stop/denied split (unit 7)
+- [x] Task 5: orchestrator fallback for thin fetch text as tool action seq+1000; stop codes block, other failures keep the fetch text; replay-safe _propose (integration 4, CI-only)
+- [x] Task 6: CI `browser` job in tests-ok, README flag note, REPORT.md
+- [x] Review fix pass: context-wide guard (popup POST), WebSocket close, visible-only signals gated on thin text, 5 MB text cap, port/scheme check (browser 10, unit 221)
+

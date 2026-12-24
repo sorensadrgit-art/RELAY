@@ -114,6 +114,7 @@ class BrowserAdapter:
             "pinned": pinned,
             "deadline_ms": int(budget * 1000),
             "executable": self._s.browser_executable,
+            "port": target.port,
         }
         job = asyncio.ensure_future(
             self._spawn(request, child_env(os.environ), budget + CHILD_GRACE_S)
@@ -133,13 +134,15 @@ class BrowserAdapter:
             waiter.cancel()
         if not result.get("ok"):
             raise BrowserDenied(str(result.get("code") or "BROWSER_FAILED"))
+        text = str(result["text"])
         signals = result["signals"]
+        # A login form or CAPTCHA badge on a content-rich page is a widget; a wall has
+        # nothing else to show.
         code = classify_signals(
             signals["password_fields"], signals["captcha_markers"], signals["card_fields"]
         )
-        if code is not None:
+        if code is not None and len(text) < self._s.browser_min_text_chars:
             raise BrowserStop(code)
-        text = str(result["text"])
         return BrowserResult(
             url_final=str(result["url_final"]),
             status=int(result["status"]),
