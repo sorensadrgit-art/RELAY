@@ -53,3 +53,21 @@ def test_repo_tokens_all_pass() -> None:
     themes = parse_themes(css)
     assert set(themes) == {"dark", "light", "contrast"}
     assert check(themes) == []
+
+
+BUTTON_SAMPLE = """
+@theme {
+  --color-background: #ffffff;
+  --color-surface: #ffffff;
+  --color-elevated: #ffffff;
+  --color-foreground: #000000;
+  --color-accent: #eeeeee;
+  --color-danger: #000000;
+}
+"""
+
+
+def test_check_covers_button_text_on_the_accent_and_danger_fills() -> None:
+    failures = check(parse_themes(BUTTON_SAMPLE))
+    assert any("background on accent" in f for f in failures)
+    assert not any("background on danger" in f for f in failures)
