@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from relay_api.settings import Settings
+from relay_worker.flags import FlagSource
 
 Resolver = Callable[[str], Awaitable[list[str]]]
 
@@ -64,13 +65,20 @@ class ResolvedTarget:
 
 
 class PolicyController:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, flags: FlagSource | None = None) -> None:
         self._s = settings
+        self._flags = flags  # admin kill switches (M17); None means every tool stays on
+
+    async def refresh_flags(self) -> None:
+        if self._flags is not None:
+            await self._flags.refresh()
 
     def check(self, req: ToolRequest, usage: Usage, now: datetime) -> PolicyDecision:
         if req.tool not in TOOL_RESERVE_CENTS:
             return PolicyDecision(False, "POLICY_UNKNOWN_TOOL")
         if req.tool == "browser_action" and not self._s.browser_enabled:
+            return PolicyDecision(False, "POLICY_TOOL_DISABLED")
+        if self._flags is not None and not self._flags.enabled(f"tool.{req.tool}"):
             return PolicyDecision(False, "POLICY_TOOL_DISABLED")
         if req.step > self._s.max_tool_actions or usage.tool_actions >= self._s.max_tool_actions:
             return PolicyDecision(False, "POLICY_STEP_LIMIT")

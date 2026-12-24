@@ -54,7 +54,15 @@ MAX_CANDIDATES = 3
 BROWSER_SEQ_OFFSET = (
     1000  # tool_actions is UNIQUE (task_id, seq); browser visits sit above the fetches
 )
-STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT", "NO_CANDIDATES"})
+STOP_CODES = frozenset(
+    {
+        "POLICY_DEADLINE",
+        "POLICY_BUDGET",
+        "POLICY_STEP_LIMIT",
+        "NO_CANDIDATES",
+        "POLICY_TOOL_DISABLED",
+    }
+)
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
 )
@@ -62,6 +70,7 @@ STOP_MESSAGES = {
     "POLICY_DEADLINE": "RELAY ran out of time before it could read a page. Try a page address.",
     "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
     "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
+    "POLICY_TOOL_DISABLED": "This capability is switched off right now. Try again later.",
     "BROWSER_LOGIN": "This page needs a sign-in. RELAY never signs in; open the page yourself.",
     "BROWSER_CAPTCHA": "This page asks for a human check (CAPTCHA). Open it yourself to continue.",
     "BROWSER_PAYMENT": "This page asks for payment details. RELAY never enters payment details.",
@@ -109,6 +118,9 @@ async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Eve
 
 
 async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
+    await (
+        deps.policy.refresh_flags()
+    )  # respects its 5 s ttl; a flipped switch lands by the next job
     async with engine.begin() as conn:
         started = await _start(conn, job.task_id, deps)
         if started is None:

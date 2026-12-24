@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from relay_api.db import make_engine
 from relay_api.settings import Settings
 from relay_worker.browser import BrowserAdapter
+from relay_worker.flags import FlagSource
 from relay_worker.orchestrator import Deps, run_job
 from relay_worker.policy import PolicyController, UrlPolicy
 from relay_worker.providers.model import MockModelProvider
@@ -66,7 +67,7 @@ async def run_once(
     return True
 
 
-def build_deps(settings: Settings) -> Deps:
+def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
     if settings.model_provider != "mock" or settings.search_provider != "fixture":
         raise RuntimeError(
             "P0 worker supports only RELAY_MODEL_PROVIDER=mock and RELAY_SEARCH_PROVIDER=fixture"
@@ -89,7 +90,9 @@ def build_deps(settings: Settings) -> Deps:
         settings=settings,
         model=MockModelProvider(fixtures / "model"),
         search=FixtureSearchProvider(fixtures / "search" / "find.json"),
-        policy=PolicyController(settings),
+        policy=PolicyController(
+            settings, flags=FlagSource.for_engine(engine) if engine is not None else None
+        ),
         url_policy=url_policy,
         transport=transport,
         browser=BrowserAdapter(settings, url_policy) if settings.browser_enabled else None,
@@ -101,7 +104,7 @@ async def main() -> None:
     if not settings.worker_database_url:
         raise SystemExit("RELAY_WORKER_DATABASE_URL is required")
     engine = make_engine(settings.worker_database_url)
-    deps = build_deps(settings)
+    deps = build_deps(settings, engine)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     try:
         while True:
