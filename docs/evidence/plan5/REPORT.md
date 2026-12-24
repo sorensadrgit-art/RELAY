@@ -102,6 +102,8 @@ Fresh reviewer (Claude Fable, read-only) on the whole branch e9e5cf0..a737dee wi
 
 ## 6. Deferred minors
 
+> Resolved in the minors batch (`minors/plans-3-5`, see [../minors/REPORT.md](../minors/REPORT.md)): every item below is fixed there except those it rules out.
+
 - expected VERIFIED with wrong field values counts as incorrect but not as false VERIFIED in the table
 - --database-url guard unreachable (Settings default is non-empty)
 - worker_url built by string replace; conftest.role_url() does it properly

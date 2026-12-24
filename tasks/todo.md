@@ -159,3 +159,13 @@ Branch `plan-5/quality-gates-and-ops` (cut from `main` after PR #11 merged). Pla
 - [x] Task 6: staging compose (worker in its own hardened container, one-shot migrate service), backup/restore drill in CI, `staging` config job in tests-ok (unit 6)
 - [x] Task 7: RUNBOOK.md, evidence report, README, this log
 - [x] Review fix pass (PR after #12): `tool.public_search` switch wired into candidate search, flags re-read per step, httpx request log silenced, no exception events in spans, empty env values ignored, compose secrets scoped per container, benchmark truncates app tables, runbook rollback text (unit 255)
+
+## Minors batch (deferred minors from Plans 3–5)
+Branch `minors/plans-3-5` (cut from `main` at 8cdc450). Evidence: docs/evidence/minors/REPORT.md.
+
+- [x] Triage: 27 minors → 22 fixed test-first, 2 by inspection (staging migrate log_statement, .dockerignore), 3 ruled out (JPEG APPn, double live region, process-group kill)
+- [x] Browser adapter guards (zero deadline, malformed child output), orchestrator stop-code/cancel/budget/ledger fixes, browser marker + iframe signals
+- [x] Benchmark scorer and inventory, drill table list, staging env/dockerignore/migrate
+- [x] Web: light-scheme fallback, no nav on /signin, label-only toggles, Firefox-safe export; contrast button check
+- [x] CI green on head ab7b3a4 (run 51549798067); owner merged PR #14 at that head (main dd3ee5a) before the docs and the Codex findings
+- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); awaiting owner approval, not merged
