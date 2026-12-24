@@ -79,7 +79,7 @@ async def test_paused_intake_returns_503_but_reads_work(
     user, admin = mint_token(), mint_token(role="admin")
     body = {"objective": "Find the opening hours of the fixture library"}
     created = await api_client.post("/v1/tasks", json=body, headers=_auth(user, key=True))
-    assert created.status_code == 201, created.text
+    assert created.status_code == 202, created.text
     tid = created.json()["id"]
     try:
         r = await api_client.put(
