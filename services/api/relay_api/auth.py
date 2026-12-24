@@ -61,7 +61,7 @@ class TokenVerifier:
         role = _claim_path(claims, self._settings.jwt_role_claim)
         if role is None:
             role = "user"
-        if role not in _ROLES:
+        if not isinstance(role, str) or role not in _ROLES:
             raise _unauthenticated("InvalidRole")
         return Principal(owner_id=owner_id, role=role)
 

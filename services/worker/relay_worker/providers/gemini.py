@@ -123,7 +123,9 @@ class GeminiModelProvider:
             return MalformedOutput(raw=str(data))
         pairs = data.get("constraints") or []
         constraints = {
-            str(p["key"]): str(p["value"]) for p in pairs if isinstance(p, dict) and "key" in p
+            str(p["key"]): str(p["value"])
+            for p in pairs
+            if isinstance(p, dict) and "key" in p and "value" in p
         }
         if answers:
             constraints.update({f"answer_{k}": v for k, v in answers.items()})

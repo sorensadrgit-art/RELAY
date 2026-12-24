@@ -83,6 +83,12 @@ def test_role_claim_defaults_user_and_unknown_role_rejected(
     _assert_unauthenticated(_get(client, mint_token(role="superuser")))
 
 
+def test_non_string_role_claim_is_401_not_500(client: TestClient, mint_token: MintToken) -> None:
+    """A list or dict at the role claim path is an invalid role, not a server error."""
+    _assert_unauthenticated(_get(client, mint_token(extra={"role": ["admin"]})))
+    _assert_unauthenticated(_get(client, mint_token(extra={"role": {"name": "admin"}})))
+
+
 def test_prod_settings_refuse_dev_key(dev_keys: DevKeys) -> None:
     with pytest.raises(ValueError, match="DEV_PUBLIC_KEY"):
         Settings(

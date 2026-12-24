@@ -69,6 +69,16 @@ async def test_answers_are_folded_into_constraints_and_clear_the_clarification()
 
 
 @pytest.mark.asyncio
+async def test_constraint_pair_without_a_value_is_dropped_not_an_exception() -> None:
+    data = json.loads(INTENT_JSON)
+    data["constraints"] = [{"key": "city"}, {"key": "state", "value": "PA"}]
+    _, transport = _gemini(json.dumps(data))
+    intent = await _provider(transport).propose_intent("find", {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.constraints == {"state": "PA"}
+
+
+@pytest.mark.asyncio
 async def test_non_json_text_is_malformed_output() -> None:
     _, transport = _gemini("Sure! Here is the intent: FIND soccer")
     out = await _provider(transport).propose_intent("find", {}, {})
