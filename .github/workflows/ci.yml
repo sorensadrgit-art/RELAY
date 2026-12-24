@@ -92,8 +92,6 @@ jobs:
       postgres:
         image: postgres:17
         env:
-      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
-      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
           POSTGRES_USER: relay_admin
           POSTGRES_PASSWORD: relay_admin_ci
           POSTGRES_DB: relay_test
@@ -103,6 +101,8 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:relay_admin_ci@localhost:5432/relay_test
+      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
+      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
       RELAY_ENVIRONMENT: test
     steps:
       - uses: actions/checkout@v7
