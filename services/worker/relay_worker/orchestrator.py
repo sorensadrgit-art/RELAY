@@ -28,6 +28,7 @@ from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
 from relay_worker.adapters.extract import extract_text
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
+from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import interpret
 from relay_worker.policy import PolicyController, PolicyDenied, ToolRequest, UrlPolicy, Usage
 from relay_worker.providers.model import Intent, ModelProvider
@@ -50,6 +51,9 @@ HEARTBEAT_S = 2.0
 POLL_S = 0.5  # revocation check interval while a job runs
 CANCEL_GRACE_S = 5.0  # bounded shutdown: an in-flight fetch gets this long, then is force-closed
 MAX_CANDIDATES = 3
+BROWSER_SEQ_OFFSET = (
+    1000  # tool_actions is UNIQUE (task_id, seq); browser visits sit above the fetches
+)
 STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT", "NO_CANDIDATES"})
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
@@ -58,6 +62,9 @@ STOP_MESSAGES = {
     "POLICY_DEADLINE": "RELAY ran out of time before it could read a page. Try a page address.",
     "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
     "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
+    "BROWSER_LOGIN": "This page needs a sign-in. RELAY never signs in; open the page yourself.",
+    "BROWSER_CAPTCHA": "This page asks for a human check (CAPTCHA). Open it yourself to continue.",
+    "BROWSER_PAYMENT": "This page asks for payment details. RELAY never enters payment details.",
 }
 ledger = UsageLedger()
 _TERMINAL_FOR = {
@@ -76,6 +83,7 @@ class Deps:
     url_policy: UrlPolicy
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     transport: httpx.AsyncBaseTransport | None = None  # tests only; None means the network
+    browser: BrowserAdapter | None = None  # RELAY_BROWSER_ENABLED; None keeps the fetch-only flow
 
 
 @dataclass
@@ -281,10 +289,21 @@ async def _step(
         return
 
     extracted = extract_text(fetched)
+    page: FetchResult | BrowserResult = fetched
+    page_action_id, body, links = action_id, extracted.text, extracted.links
+    if deps.browser is not None and len(body) < deps.settings.browser_min_text_chars:
+        browsed = await _browse(engine, job, run, seq, url, deps, cancel)
+        if run.stop_code is not None:  # the page needs a human: nothing more to verify here
+            async with engine.begin() as conn:
+                await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, []))
+            return
+        if browsed is not None:
+            page_action_id, page = browsed
+            body, links = page.text, page.links
     # Provenance document: body text plus the page's links, so a destination claim
     # must point at a link the page really carries.
-    document = extracted.text + "\n" + "\n".join(extracted.links)
-    quality = classify_source(fetched.url_final, intent)
+    document = body + "\n" + "\n".join(links)
+    quality = classify_source(page.url_final, intent)
     drafts = await deps.model.extract_claims(run.objective, intent, document)
     denied_urls = frozenset(
         {
@@ -305,47 +324,103 @@ async def _step(
                 ),
                 {
                     "t": run.task_id,
-                    "a": action_id,
-                    "u": fetched.url_final,
-                    "r": fetched.retrieved_at,
+                    "a": page_action_id,
+                    "u": page.url_final,
+                    "r": page.retrieved_at,
                     "e": draft.excerpt,
-                    "d": fetched.sha256,
+                    "d": page.sha256,
                     "q": quality,
                 },
             )
             assert isinstance(ev_id, UUID)  # noqa: S101 - RETURNING id
             evidence[ev_id] = EvidenceRecord(
                 id=ev_id,
-                url=fetched.url_final,
-                retrieved_at=fetched.retrieved_at,
+                url=page.url_final,
+                retrieved_at=page.retrieved_at,
                 excerpt=draft.excerpt,
-                doc_sha256=fetched.sha256,
+                doc_sha256=page.sha256,
                 source_quality=quality,
             )
             claims.append(Claim(field=draft.field, value=draft.value, evidence_id=ev_id))
         verified = verify_claims(
-            claims, evidence, {fetched.sha256: document}, now=deps.clock(), denied_urls=denied_urls
+            claims, evidence, {page.sha256: document}, now=deps.clock(), denied_urls=denied_urls
         )
         run.verified.extend(verified)
         run.completed += 1
-        await _set_action(
-            conn,
-            action_id,
-            "COMPLETED",
-            {
-                "url_final": fetched.url_final,
-                "sha256": fetched.sha256,
-                "status": fetched.status,
-                "verified": [v.model_dump(mode="json") for v in verified],
-            },
-        )
+        await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, verified))
+        if page_action_id != action_id:
+            await _set_action(conn, page_action_id, "COMPLETED", _page_result(page, []))
         kind = "official" if quality == "OFFICIAL" else "source"
         await append_event(
             conn,
             run.task_id,
             "task.step",
-            {"seq": seq, "text": f"Read {kind} page: {urlsplit(fetched.url_final).hostname}"},
+            {"seq": seq, "text": f"Read {kind} page: {urlsplit(page.url_final).hostname}"},
         )
+
+
+def _page_result(
+    page: FetchResult | BrowserResult, verified: list[VerifiedClaim]
+) -> dict[str, Any]:
+    return {
+        "url_final": page.url_final,
+        "sha256": page.sha256,
+        "status": page.status,
+        "verified": [v.model_dump(mode="json") for v in verified],
+    }
+
+
+async def _browse(
+    engine: AsyncEngine,
+    job: Job,
+    run: _Run,
+    seq: int,
+    url: str,
+    deps: Deps,
+    cancel: asyncio.Event,
+) -> tuple[UUID, BrowserResult] | None:
+    """The fetch gave too little text: try the gated browser as its own tool action.
+    A stop signal (login, CAPTCHA, payment) ends the task; any other failure keeps
+    the fetch text and moves on."""
+    assert deps.browser is not None  # noqa: S101 - caller checked
+    async with engine.begin() as conn:
+        if await _revoked(conn, run.task_id, cancel):
+            return None
+        await heartbeat(conn, job.id, job.leased_by, lease_s=30)
+        action_id = await _propose(
+            conn, run.task_id, seq + BROWSER_SEQ_OFFSET, url, tool="browser_action"
+        )
+        decision = deps.policy.check(
+            ToolRequest(task_id=run.task_id, tool="browser_action", input={"url": url}, step=seq),
+            _usage(await ledger.read(conn, run.task_id), run),
+            deps.clock(),
+        )
+        if not decision.allowed:
+            await _set_action(conn, action_id, "DENIED", {"code": decision.code})
+            run.denied.append(decision.code or "POLICY_DENIED")
+            return None
+        await _set_action(conn, action_id, "IN_FLIGHT", None)
+        await ledger.record(conn, run.task_id, tool_actions=1)
+    try:
+        remaining = (run.deadline_at - deps.clock()).total_seconds()
+        rendered = await deps.browser.visit(url, deadline_s=remaining, cancel=cancel)
+    except BrowserStop as exc:
+        run.stop_code = exc.code
+        async with engine.begin() as conn:
+            await _set_action(conn, action_id, "FAILED", {"code": exc.code})
+        return None
+    except (BrowserDenied, PolicyDenied) as exc:
+        async with engine.begin() as conn:
+            await _set_action(conn, action_id, "FAILED", {"code": exc.code})
+            run.denied.append(exc.code)
+            await append_event(
+                conn,
+                run.task_id,
+                "task.step",
+                {"seq": seq, "text": "Could not render a page", "code": exc.code},
+            )
+        return None
+    return action_id, rendered
 
 
 def _usage(totals: UsageTotals, run: _Run) -> Usage:
@@ -418,13 +493,18 @@ async def write_receipt(conn: AsyncConnection, task_id: UUID, receipt: Receipt) 
     )
 
 
-async def _propose(conn: AsyncConnection, task_id: UUID, seq: int, url: str) -> UUID:
+async def _propose(
+    conn: AsyncConnection, task_id: UUID, seq: int, url: str, tool: str = "safe_public_fetch"
+) -> UUID:
+    # A replay after a crash meets its own earlier row: reuse it rather than fail.
     action_id = await conn.scalar(
         text(
             "INSERT INTO tool_actions (task_id, seq, tool, request, state) "
-            "VALUES (:t, :s, 'safe_public_fetch', CAST(:r AS jsonb), 'PROPOSED') RETURNING id"
+            "VALUES (:t, :s, :tool, CAST(:r AS jsonb), 'PROPOSED') "
+            "ON CONFLICT (task_id, seq) DO UPDATE SET state = 'PROPOSED', result = NULL "
+            "RETURNING id"
         ),
-        {"t": task_id, "s": seq, "r": json.dumps({"url": url})},
+        {"t": task_id, "s": seq, "tool": tool, "r": json.dumps({"url": url})},
     )
     assert isinstance(action_id, UUID)  # noqa: S101 - RETURNING id
     return action_id
