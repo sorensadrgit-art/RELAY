@@ -1,9 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-// Visual evidence at the spec's phone and desktop widths. The API is mocked with
-// fixture-shaped responses so this runs without a database; the real slice is
-// exercised by find.spec.ts.
-const OUT = "../../docs/evidence/plan1";
+// Visual evidence at the spec's widths (§5). The API is mocked with fixture-shaped
+// responses so this runs without a database; the real slice is find.spec.ts.
+const OUT = "../../docs/evidence/plan3";
+const WIDTHS = [320, 390, 768, 1024, 1440];
 const TASK = {
   id: "8d3a2f3e-0000-4000-8000-000000000042",
   state: "PARTIAL",
@@ -11,7 +11,9 @@ const TASK = {
   revision: 7,
   created_at: "2026-12-23T15:00:00Z",
   updated_at: "2026-12-23T15:00:06Z",
+  saved: false,
 };
+const RUNNING = { ...TASK, id: "8d3a2f3e-0000-4000-8000-000000000043", state: "RUNNING", objective: "Compare two after-school art classes near Fishtown", saved: false };
 const RECEIPT = {
   status: "PARTIAL",
   confirmed: [
@@ -33,27 +35,62 @@ const EVENTS = [
   { seq: 5, type: "task.verifying", at: "2026-12-23T15:00:05Z", payload: {} },
   { seq: 6, type: "task.partial", at: "2026-12-23T15:00:06Z", payload: { status: "PARTIAL", receipt: RECEIPT } },
 ];
+const SAVED = { items: [{ task_id: TASK.id, objective: TASK.objective, status: "PARTIAL", saved_at: "2026-12-23T15:10:00Z" }], next_cursor: null };
+const PREFS = { reduced_motion: false, high_contrast: false, large_text: false };
+const USAGE = { period_start: "2026-12-01T00:00:00Z", tasks_created: 3, tasks_verified: 2, tool_actions: 12, est_cost_cents: 45, limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500 } };
 
-for (const width of [390, 1440]) {
+async function mockApi(page: Page) {
+  await page.addInitScript(() => localStorage.setItem("relay.token", "screens"));
+  await page.route((u) => u.pathname === "/v1/tasks", (r) =>
+    r.request().method() === "POST" ? r.fulfill({ json: TASK, status: 202 }) : r.fulfill({ json: { items: [RUNNING, TASK], next_cursor: null } }),
+  );
+  await page.route(`**/v1/tasks/${TASK.id}`, (r) => r.fulfill({ json: TASK }));
+  await page.route(`**/v1/tasks/${TASK.id}/events**`, (r) => {
+    const after = Number(new URL(r.request().url()).searchParams.get("after") ?? 0);
+    const items = EVENTS.filter((e) => e.seq > after);
+    return r.fulfill({ json: { items, next_after: items.at(-1)?.seq ?? after } });
+  });
+  await page.route((u) => u.pathname === "/v1/saved", (r) => r.fulfill({ json: SAVED }));
+  await page.route("**/v1/preferences", (r) => r.fulfill({ json: PREFS }));
+  await page.route("**/v1/usage", (r) => r.fulfill({ json: USAGE }));
+}
+
+const noOverflow = (page: Page) =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+const ROUTES: [string, string, (page: Page) => Promise<void>][] = [
+  ["home", "/", (p) => expect(p.getByRole("button", { name: "Find it" })).toBeDisabled()],
+  ["task-partial", `/task/${TASK.id}`, (p) => expect(p.getByRole("row", { name: /fee/i })).toContainText("Not published")],
+  ["activity", "/activity", (p) => expect(p.getByRole("link", { name: RUNNING.objective })).toBeVisible()],
+  ["saved", "/saved", (p) => expect(p.getByRole("link", { name: TASK.objective })).toBeVisible()],
+  ["settings", "/settings", (p) => expect(p.getByText("12 of 200")).toBeVisible()],
+];
+
+for (const width of WIDTHS) {
   test(`screens at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: width < 768 ? 844 : 900 });
-    await page.addInitScript(() => localStorage.setItem("relay.token", "screens"));
-    await page.route("**/v1/tasks", (r) => r.fulfill({ json: TASK, status: 202 }));
-    await page.route(`**/v1/tasks/${TASK.id}`, (r) => r.fulfill({ json: TASK }));
-    await page.route(`**/v1/tasks/${TASK.id}/events**`, (r) => {
-      const after = Number(new URL(r.request().url()).searchParams.get("after") ?? 0);
-      const items = EVENTS.filter((e) => e.seq > after);
-      return r.fulfill({ json: { items, next_after: items.at(-1)?.seq ?? after } });
-    });
-
-    await page.goto("/");
-    await expect(page.getByRole("button", { name: "Find it" })).toBeDisabled();
-    await page.screenshot({ path: `${OUT}/home-${width}.png`, fullPage: true });
-
-    await page.getByLabel("What do you need to find?").fill(TASK.objective);
-    await page.getByRole("button", { name: "Find it" }).click();
-    await expect(page.getByRole("status")).toHaveText(/Partial/);
-    await expect(page.getByRole("row", { name: /fee/i })).toContainText("Not published");
-    await page.screenshot({ path: `${OUT}/task-partial-${width}.png`, fullPage: true });
+    await mockApi(page);
+    for (const [name, path, ready] of ROUTES) {
+      await page.goto(path);
+      await ready(page);
+      expect(await noOverflow(page), `${path} overflows at ${width}`).toBe(true);
+      await page.screenshot({ path: `${OUT}/${name}-${width}.jpg`, type: "jpeg", quality: 60 });
+    }
+    if (width === 1440) {
+      // Review Focus 2: Settings with large text at 200 % zoom still fits and keeps 44 px targets.
+      await page.goto("/settings");
+      await page.getByText("12 of 200").waitFor();
+      await page.evaluate(() => {
+        document.documentElement.dataset.text = "large";
+        document.documentElement.style.zoom = "2";
+      });
+      expect(await noOverflow(page), "settings overflows at 200 % zoom").toBe(true);
+      const small = await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("main button, main input, main a")].filter(
+          (el) => el.getBoundingClientRect().height < 44 && el.getBoundingClientRect().width > 0,
+        ).length,
+      );
+      expect(small, "interactive targets under 44 CSS px").toBe(0);
+    }
   });
 }

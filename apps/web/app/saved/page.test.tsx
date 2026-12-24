@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import userEvent from "@testing-library/user-event";
 import { axe } from "jest-axe";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -41,5 +42,20 @@ describe("SavedPage", () => {
     api.listSaved.mockRejectedValueOnce(new Error("Sign-in token missing or expired."));
     render(<SavedPage />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Sign-in token missing or expired.");
+  });
+});
+
+const SAVED_ITEM = item("11111111-0000-4000-8000-000000000001", "Compare two art classes");
+
+describe("SavedPage under StrictMode", () => {
+  it("lists each saved receipt once even when the load effect runs twice", async () => {
+    api.listSaved.mockResolvedValue({ items: [SAVED_ITEM], next_cursor: null });
+    render(
+      <StrictMode>
+        <SavedPage />
+      </StrictMode>,
+    );
+    await screen.findByRole("link", { name: SAVED_ITEM.objective });
+    expect(screen.getAllByRole("link", { name: SAVED_ITEM.objective })).toHaveLength(1);
   });
 });

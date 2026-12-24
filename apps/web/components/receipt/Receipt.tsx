@@ -55,7 +55,7 @@ export function Receipt({ receipt }: { receipt: ReceiptData }) {
         <p className="text-muted">{s.meaning}</p>
       </div>
       {rows.length > 0 && (
-        <table className="w-full border-separate border-spacing-y-1 text-left">
+        <table className="w-full table-fixed border-separate border-spacing-y-1 break-words text-left">
           <caption className="sr-only">Facts and their sources</caption>
           <thead>
             <tr className="text-sm text-muted">

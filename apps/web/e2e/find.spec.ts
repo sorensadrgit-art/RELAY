@@ -34,3 +34,21 @@ test("FIND slice: submit, watch progress, receive a PARTIAL receipt with a sourc
   expect(external, "the client must only talk to the local API").toEqual([]);
   await page.screenshot({ path: "test-results/find-partial.png", fullPage: true });
 });
+
+test("keyboard-only: reach the composer, submit, reach the source link", async ({ page }) => {
+  await page.addInitScript((t) => localStorage.setItem("relay.token", t), TOKEN!);
+  await page.goto("/");
+  for (let i = 0; i < 12 && !(await page.getByLabel("What do you need to find?").evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(page.getByLabel("What do you need to find?")).toBeFocused();
+  await page.keyboard.type("Find the summer soccer program for my 8 year old in Philadelphia");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/task\//);
+  await expect(page.getByRole("status")).toHaveText(/Partial/, { timeout: 60_000 });
+  const link = page.getByRole("link", { name: "Open source page" });
+  for (let i = 0; i < 40 && !(await link.evaluate((el) => el === document.activeElement)); i++) {
+    await page.keyboard.press("Tab");
+  }
+  await expect(link).toBeFocused();
+});
