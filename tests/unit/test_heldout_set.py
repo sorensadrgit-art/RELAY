@@ -71,3 +71,13 @@ def test_live_deps_come_from_the_environment_and_use_the_network(
     assert isinstance(deps.model, GeminiModelProvider)
     assert isinstance(deps.search, TavilySearchProvider)
     assert deps.transport is None  # the network, not a fixture transport
+
+
+def test_heldout_money_expectations_are_numeric_so_the_verifier_can_confirm_them() -> None:
+    from relay_worker.verification.verifier import kind_for, normalize
+
+    cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+    for c in cases:
+        for field, want in c["expect"]["confirmed"].items():
+            if kind_for(field) == "money":
+                assert re.fullmatch(r"\d+\.\d{2}", normalize(want, "money")), (c["id"], field, want)

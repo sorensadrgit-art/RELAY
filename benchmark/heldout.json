@@ -414,7 +414,7 @@
       ],
       "confirmed": {
         "adult_fee": "$30",
-        "children_fee": "Free"
+        "children_admission": "free"
       }
     }
   },
