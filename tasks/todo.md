@@ -120,3 +120,18 @@ Branch `plan-2/workflows-and-context` (cut from `plan-1/foundation-first-slice`;
 - [x] Task 12: orchestrator: provenance document = text + links, destination claims checked against the URL policy, EXTRACT reads only context_url, grounded mock extractor; fixtures navigate_rec/camp_a/camp_b/camp_b_late/extract_notice (integration 5, RED run 51429541148 → GREEN 51431837544)
 - [x] Task 13: contracts regenerated in Task 10's commit (idempotent re-run: no diff); npm test 15, typecheck, build pass
 - [x] Task 14: verification gate and REPORT.md (CI run 51431837544: unit 184, integration 112, web 15, e2e 3; independent review: 0 Critical + 6 Important fixed test-first, 9 minors deferred; GREEN run 51434591736; PR against plan-1/foundation-first-slice, no merge)
+
+## Plan 3 execution log (actual state, updated per task)
+Branch `plan-3/ui-and-orb` (cut from `main` after PR #6 merged). Plan: docs/superpowers/plans/2026-12-23-relay-p0-plan-3-ui-and-orb.md. Checked items have tests that ran and passed in this branch; CI links in docs/evidence/plan3/REPORT.md. Milestones advanced: M03 (task shell reachable end to end from a four-item nav), M12 (companion UI: orb, status, Activity, Saved, keyboard, reduced motion, overflow-free 320–1440 and 200 % zoom), M13 (push-to-talk behind a flag with disclosure and denial fallback), M14 (usage shown in Settings), M15 (preferences, export, deletion from the UI).
+
+- [x] Task 1: three token sets (dark, light, contrast) in globals.css; scripts/contrast.py fails any text/surface pair below 4.5:1 (7:1 contrast); light accent darkened to pass (unit 4)
+- [x] Task 2: four-item Nav (bottom bar / left rail), AuthGate (storage-backed, hydration-safe), preference attributes with pre-paint script, PANEL/BUTTON/INPUT constants, Alert component (Vitest)
+- [x] Task 3: Activity: list, filters, Stop, Load more, empty states (Vitest 5)
+- [x] Task 4: TaskRead.saved (contract regenerated), Saved page, Save/Unsave and Delete on the result (integration RED run 51463704864 → GREEN 51465398189)
+- [x] Task 5: Sign-in page (JWT-shaped dev token), Settings: profile/sign out, accessibility toggles with rollback, usage, export download, two-step deletion with 409 kept-token path, support; JWKS verification path pinned (unit 13); 401 Alert links to /signin
+- [x] Task 6: ContextUpload: client-side type/size checks, raw-body upload with Content-Type, chips, remove, cap of 5; composer passes artifact ids (Vitest 51)
+- [x] Task 7: CSS-only orb keyed by data-state with a label per state; task page status line beside it until the receipt takes role=status; Home idle orb (Vitest 55)
+- [x] Task 8: PushToTalk behind NEXT_PUBLIC_RELAY_VOICE: disclosure, explicit start/stop, Listening status, transcript appended never submitted, microphone fallback alert (Vitest 60)
+- [x] Task 9: deferred minors: phone-token and url-punctuation provenance, password pattern needs a secret-shaped value, cap check before the body is read, AnswerForm lock + IME Enter, receipt "destination not public", migration 0003 index (unit 204; integration RED run 51467571906 → GREEN 51468940655)
+- [x] Task 10: screens at 320/390/768/1024/1440 for five routes with overflow and 200 % zoom checks (25 JPEGs in docs/evidence/plan3), keyboard-only task e2e; two findings fixed (receipt table overflow at 320, duplicated list items under the dev double-effect)
+- [x] Task 11: verification gate and REPORT.md (CI run 51468940655: unit 204, integration 120, web 64, e2e 7; independent review: 0 Critical + 4 Important fixed test-first, 9 minors deferred; fix commit e8f9ce6, run 51471048136; PR against main, no merge)
