@@ -43,6 +43,13 @@ Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integra
 
 All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls.
 
+### Operations (Plan 5)
+
+- **Kill switches**: `GET/PUT /v1/admin/flags` (JWT `role=admin`) toggles `tasks.accept` (new tasks get 503 `SERVICE_PAUSED`), `tool.safe_public_fetch`, `tool.public_search` and `tool.browser_action` (a disabled tool stops the task as BLOCKED `POLICY_TOOL_DISABLED`). The worker re-reads flags every 5 s and keeps the last values if the database is unreachable. `RELAY_BROWSER_ENABLED` remains the master switch for the browser; a flag can only turn it off.
+- **Telemetry**: `RELAY_OTEL_EXPORTER=none|console|otlp` (+ `RELAY_OTEL_ENDPOINT`), `RELAY_LOG_LEVEL`. Spans `http.request`, `task.run`, `tool.action` carry only allowlisted attributes (ids, types, states, codes, hosts); every log line carries `trace=<id>`. No objective, page text or URL path is ever exported.
+- **Benchmark**: `uv run python scripts/benchmark.py --out benchmark.md` (needs Postgres) runs `benchmark/cases.json` through the worker and fails on any false VERIFIED; `--adversarial` checks `benchmark/adversarial.json` names real tests. CI uploads `benchmark.md`.
+- **Staging and backups**: `deploy/staging/` (compose, hardened api and worker containers) and `scripts/backup_drill.py`; CI validates the compose file and runs a pg_dump/pg_restore drill on every push. See [docs/RUNBOOK.md](docs/RUNBOOK.md).
+
 ### Browser path (off by default)
 
 `RELAY_BROWSER_ENABLED=true` lets the worker render a page in Chromium when the fetch adapter gets fewer than `RELAY_BROWSER_MIN_TEXT_CHARS` (200) characters of text. The visit runs in a child process with a scrubbed environment; Chromium can resolve only the policy-checked host, the context-wide request guard aborts anything that is not a GET to that host and port (popups are closed, WebSockets refused), rendered text is capped at 5 MB, and a visible login, CAPTCHA or payment form on an otherwise empty page stops the task as BLOCKED. Each visit gets `RELAY_BROWSER_TIME_S` (60) seconds. Browser tests need a Chromium: `uv run playwright install chromium`, or point `RELAY_BROWSER_EXECUTABLE` at one, then `uv run pytest tests/browser -q`; they skip without either outside CI.

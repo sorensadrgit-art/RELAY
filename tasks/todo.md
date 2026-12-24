@@ -76,8 +76,8 @@ All tasks unchecked and unassigned. Initial release is a proposed read-only publ
 - [ ] U04 Prove model schema validation, bounded tools and independent authorization; direct SDK/Pydantic default, optional PydanticAI only if measured benefit.
 - [ ] U05 Prove browser worker isolation, network deny, mutation deny, prompt injection, no credentials, stop/cleanup with isolated fixtures; keep feature flag OFF unless all pass. Never use MCP as consumer runtime boundary.
 - [ ] U06 Evaluate optional self-hosted Tesseract.js/pypdf with labeled fixtures, resource limits and consent preview; reject if leaks/misses unacceptable; no unsupported document ingestion.
-- [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental CI tooling, no raw data, no paid run without approval.
-- [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval.
+- [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental C — harness part done in Plan 5 (fixture benchmark, 13 cases, 33-entry adversarial inventory, false-VERIFIED gate in CI); the held-out public run needs a live model and public pages, not authorizedI tooling, no raw data, no paid run without approval.
+- [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval. — orb (Plan 3) and OTel attribute allowlist + backup/restore drill + migration downgrade (Plan 5) done; SHA/SBOM pinning and a staging recovery rehearsal remain
 - [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
 See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
 
@@ -147,3 +147,14 @@ Branch `plan-4/browser-adapter` (cut from `main` after PR #8 merged). Plan: docs
 - [x] Task 6: CI `browser` job in tests-ok, README flag note, REPORT.md
 - [x] Review fix pass: context-wide guard (popup POST), WebSocket close, visible-only signals gated on thin text, 5 MB text cap, port/scheme check (browser 10, unit 221)
 
+
+## Plan 5 execution log (actual state, updated per task)
+Branch `plan-5/quality-gates-and-ops` (cut from `main` after PR #11 merged). Plan: docs/superpowers/plans/2026-12-24-relay-p0-plan-5-quality-gates-and-ops.md.
+
+- [x] Task 1: migration 0004 (`feature_flags.updated_by`, write grant to relay_api), flags domain with audit rows (unit 2, integration 3)
+- [x] Task 2: `/v1/admin/flags` behind `role=admin`; `tasks.accept` intake kill switch → 503 `SERVICE_PAUSED` (integration 5)
+- [x] Task 3: worker `FlagSource` (5 s cache, keeps last values on DB error); per-tool kill switch → `POLICY_TOOL_DISABLED` stops the task (unit 6, integration 1)
+- [x] Task 4: OpenTelemetry provider with attribute allowlist, trace-stamped logs, `http.request` / `task.run` / `tool.action` spans (unit 6)
+- [x] Task 5: fixture benchmark (13 cases, 4 types), deterministic scorer with false-VERIFIED gate, 33-entry adversarial inventory, CI step (unit 9)
+- [x] Task 6: staging compose (worker in its own hardened container, one-shot migrate service), backup/restore drill in CI, `staging` config job in tests-ok (unit 6)
+- [x] Task 7: RUNBOOK.md, evidence report, README, this log
