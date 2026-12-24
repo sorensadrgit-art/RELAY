@@ -2,6 +2,7 @@
 in P0 (mock model, fixture search); browser automation stays disabled."""
 
 import asyncio
+import logging
 import os
 import socket
 import time
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.db import make_engine
 from relay_api.settings import Settings
+from relay_api.telemetry import configure
 from relay_worker.browser import BrowserAdapter
 from relay_worker.flags import FlagSource
 from relay_worker.orchestrator import Deps, run_job
@@ -27,6 +29,7 @@ SWEEP_INTERVAL_S = 300  # retention sweep every 5 min, independent of queue idle
 
 
 _last_sweep = 0.0
+log = logging.getLogger(__name__)
 
 
 async def run_once(
@@ -51,6 +54,7 @@ async def run_once(
         try:
             await run_job(engine, job, deps, asyncio.Event())
         except Exception as exc:  # noqa: BLE001 - the job system owns retries
+            log.warning("job failed task=%s error=%s", job.task_id, type(exc).__name__)
             async with engine.begin() as conn:
                 await fail(
                     conn,
@@ -62,6 +66,10 @@ async def run_once(
             return True
         async with engine.begin() as conn:
             await complete(conn, job.id, worker_id)
+            state = await conn.scalar(
+                text("SELECT state FROM tasks WHERE id = :t"), {"t": job.task_id}
+            )
+        log.info("job done task=%s state=%s", job.task_id, state)
     except LeaseLost:
         pass  # another worker holds the job now and will finish or retry the task
     return True
@@ -103,6 +111,7 @@ async def main() -> None:
     settings = Settings()
     if not settings.worker_database_url:
         raise SystemExit("RELAY_WORKER_DATABASE_URL is required")
+    configure(settings, "relay-worker")
     engine = make_engine(settings.worker_database_url)
     deps = build_deps(settings, engine)
     worker_id = f"{socket.gethostname()}:{os.getpid()}"

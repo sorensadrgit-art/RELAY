@@ -26,6 +26,7 @@ from relay_api.domain.events import append_event
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
+from relay_api.telemetry import annotate, span
 from relay_worker.adapters.extract import extract_text
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
@@ -110,7 +111,8 @@ class _Run:
 async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
     watch = asyncio.create_task(_watch(engine, job, cancel))
     try:
-        await _run(engine, job, deps, cancel)
+        with span("task.run", **{"task.id": str(job.task_id), "worker.id": job.leased_by}):
+            await _run(engine, job, deps, cancel)
     finally:
         watch.cancel()
         with suppress(asyncio.CancelledError):
@@ -133,6 +135,7 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
             cost = deps.model.estimate_cost_cents(run.objective)
             if cost:
                 await ledger.record(conn, job.task_id, est_cost_cents=cost)
+    annotate(**{"task.type": intent.task_type})
 
     candidates = await _candidates(run, intent, deps)
     if not candidates:
@@ -144,7 +147,13 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
     for seq, url in enumerate(candidates, start=1):
         if cancel.is_set():
             break
-        await _step(engine, job, run, intent, seq, url, deps, cancel)
+        attrs = {
+            "tool.name": "safe_public_fetch",
+            "tool.seq": seq,
+            "url.host": urlsplit(url).hostname,
+        }
+        with span("tool.action", **attrs):
+            await _step(engine, job, run, intent, seq, url, deps, cancel)
         if run.stop_code is not None:
             break
 
@@ -259,6 +268,7 @@ async def _step(
         )
         code = decision.code if not decision.allowed else url_code
         if code is not None:
+            annotate(**{"policy.code": code})
             await _set_action(conn, action_id, "DENIED", {"code": code})
             if code in STOP_CODES:
                 run.stop_code = code
@@ -304,7 +314,8 @@ async def _step(
     page: FetchResult | BrowserResult = fetched
     page_action_id, body, links = action_id, extracted.text, extracted.links
     if deps.browser is not None and len(body) < deps.settings.browser_min_text_chars:
-        browsed = await _browse(engine, job, run, seq, url, deps, cancel)
+        with span("tool.action", **{"tool.name": "browser_action", "tool.seq": seq}):
+            browsed = await _browse(engine, job, run, seq, url, deps, cancel)
         if run.stop_code is not None:  # the page needs a human: nothing more to verify here
             async with engine.begin() as conn:
                 await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, []))

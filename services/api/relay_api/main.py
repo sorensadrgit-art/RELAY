@@ -10,6 +10,7 @@ from relay_api.db import make_engine
 from relay_api.errors import install_error_handlers
 from relay_api.routers import admin, contexts, health, preferences, privacy, saved, tasks, usage
 from relay_api.settings import Settings
+from relay_api.telemetry import annotate, configure, route, span
 
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 
@@ -18,6 +19,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="RELAY API", version="0.1.0")
     settings = settings or Settings()
     app.state.settings = settings
+    configure(settings, "relay-api")
     app.state.verifier = TokenVerifier(settings)
     app.state.engine = make_engine(settings.api_database_url) if settings.api_database_url else None
     install_error_handlers(app)
@@ -36,7 +38,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         supplied = request.headers.get("x-request-id", "")
         rid = supplied if _SAFE_REQUEST_ID.match(supplied) else uuid.uuid4().hex
         request.state.request_id = rid
-        response = await call_next(request)
+        with span("http.request", **{"http.route": route(request.url.path)}):
+            response = await call_next(request)
+            annotate(**{"http.status_code": response.status_code})
         response.headers["x-request-id"] = rid
         return response
 
