@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     jwt_audience: str = "relay"
     jwt_jwks_url: str | None = None
     jwt_dev_public_key_pem: str | None = None
+    # Dotted claim path holding RELAY's role (user|admin); absent means user. Hosted issuers
+    # use `role` for their own value (Supabase: "authenticated"), so point this elsewhere,
+    # e.g. app_metadata.relay_role.
+    jwt_role_claim: str = "role"
     model_provider: Literal["mock"] = "mock"
     search_provider: Literal["fixture"] = "fixture"
     browser_enabled: bool = False

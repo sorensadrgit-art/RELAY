@@ -49,10 +49,21 @@ class TokenVerifier:
             owner_id = UUID(str(claims["sub"]))
         except (jwt.PyJWTError, ValueError) as exc:
             raise _unauthenticated(type(exc).__name__) from None
-        role = claims.get("role", "user")
+        role = _claim_path(claims, self._settings.jwt_role_claim)
+        if role is None:
+            role = "user"
         if role not in _ROLES:
             raise _unauthenticated("InvalidRole")
         return Principal(owner_id=owner_id, role=role)
+
+
+def _claim_path(claims: dict[str, Any], path: str) -> Any:
+    node: Any = claims
+    for part in path.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
 
 
 def _unauthenticated(reason: str) -> ApiError:

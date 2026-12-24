@@ -297,10 +297,33 @@ jobs:
             docs/evidence/plan1
           if-no-files-found: ignore
 
+  hosted-auth:
+    # Real issuer check (Supabase). Runs only when the owner has set the secrets; the
+    # steps are skipped otherwise so tests-ok still aggregates a success.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELAY_SUPABASE_URL: ${{ secrets.RELAY_SUPABASE_URL }}
+      RELAY_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.RELAY_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - if: env.RELAY_SUPABASE_URL == ''
+        run: echo "::notice title=hosted-auth::RELAY_SUPABASE_URL secret not set, live issuer check skipped"
+      - uses: actions/checkout@v7
+        if: env.RELAY_SUPABASE_URL != ''
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: env.RELAY_SUPABASE_URL != ''
+        with:
+          enable-cache: true
+      - if: env.RELAY_SUPABASE_URL != ''
+        run: uv sync --all-groups
+      - name: Anonymous sign-in, JWKS verification, tamper and HS256 rejection
+        if: env.RELAY_SUPABASE_URL != ''
+        run: uv run python scripts/hosted_auth_check.py
+
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, web, e2e]
+    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, hosted-auth, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
