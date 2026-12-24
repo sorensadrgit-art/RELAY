@@ -24,7 +24,7 @@ def _load_harness():  # type: ignore[no-untyped-def]
 
 def test_heldout_cases_are_well_formed_and_point_at_public_https_sources() -> None:
     cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
-    assert len(cases) >= 40, "second tranche"
+    assert len(cases) >= 60, "third tranche"
     ids = [c["id"] for c in cases]
     assert len(ids) == len(set(ids))
     for c in cases:

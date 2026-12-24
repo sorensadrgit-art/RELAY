@@ -762,5 +762,389 @@
         "customer_service_phone": "1-800-275-8777"
       }
     }
+  },
+  {
+    "id": "heldout-find-13",
+    "task_type": "FIND",
+    "objective": "What are adult and youth (ages 6 to 17) admission prices at the National Liberty Museum in Philadelphia?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.libertymuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$15",
+        "youth_fee": "$8"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-14",
+    "task_type": "FIND",
+    "objective": "How much is adult admission at the Pennsylvania Academy of the Fine Arts museum, and what do youth aged 13 to 17 pay?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pafa.org/museum/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$25.00",
+        "youth_fee": "$5.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-15",
+    "task_type": "FIND",
+    "objective": "How much does the America the Beautiful annual pass cost for US residents, and the senior annual pass?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/yell/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "annual_pass_fee": "$80.00",
+        "senior_annual_pass_fee": "$20.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-16",
+    "task_type": "FIND",
+    "objective": "What is the USCIS Contact Center toll-free phone number?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.uscis.gov/contactcenter"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "contact_center_phone": "800-375-5283"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-17",
+    "task_type": "FIND",
+    "objective": "Is admission to the Smithsonian National Museum of Natural History free?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://naturalhistory.si.edu/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-18",
+    "task_type": "FIND",
+    "objective": "What are adult and senior (55+) admission prices at Woodmere Art Museum in Philadelphia?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://woodmereartmuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$15",
+        "senior_fee": "$10"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-11",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find hours and admission prices for the National Liberty Museum?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.libertymuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.libertymuseum.org/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-12",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the USCIS Contact Center phone numbers and hours?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.uscis.gov/contactcenter"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.uscis.gov/contactcenter"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-13",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find visitor information for the National Archives Museum in Washington, DC?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://museum.archives.gov/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://museum.archives.gov/visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-14",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find visiting hours and directions for Arlington National Cemetery?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.arlingtoncemetery.mil/Visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.arlingtoncemetery.mil/Visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-15",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the USAGov phone number for federal information?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.usa.gov/phone"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.usa.gov/phone"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-11",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at the National Liberty Museum with adult admission at the Pennsylvania Academy of the Fine Arts museum",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.libertymuseum.org/visit",
+      "https://www.pafa.org/museum/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "liberty_museum_adult_fee": "$15",
+        "pafa_adult_fee": "$25.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-12",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at Woodmere Art Museum with the suggested adult admission at the Rodin Museum in Philadelphia",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://woodmereartmuseum.org/visit",
+      "https://www.rodinmuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "woodmere_adult_fee": "$15",
+        "rodin_museum_adult_fee": "$15"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-13",
+    "task_type": "COMPARE",
+    "objective": "Compare the USCIS Contact Center toll-free phone number with the USAGov toll-free phone number",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.uscis.gov/contactcenter",
+      "https://www.usa.gov/phone"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "uscis_contact_center_phone": "800-375-5283",
+        "usagov_phone": "1-844-872-4681"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-14",
+    "task_type": "COMPARE",
+    "objective": "Compare admission fees at the Weitzman National Museum of American Jewish History and the Science History Institute museum in Philadelphia",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://theweitzman.org/visit",
+      "https://www.sciencehistory.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "weitzman_admission": "free",
+        "science_history_institute_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-15",
+    "task_type": "COMPARE",
+    "objective": "Compare general admission at the Smithsonian National Museum of Natural History and the National Archives Museum",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://naturalhistory.si.edu/visit",
+      "https://museum.archives.gov/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "natural_history_museum_admission": "free",
+        "national_archives_museum_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-9",
+    "task_type": "EXTRACT",
+    "objective": "Extract the suggested adult admission and the street address from this page",
+    "context_url": "https://www.rodinmuseum.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.rodinmuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$15",
+        "address": "2151 Benjamin Franklin Parkway"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-10",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult admission price, the education department phone number and the Smith Hall street address from this page",
+    "context_url": "https://woodmereartmuseum.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://woodmereartmuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$15",
+        "education_phone": "215-247-0948",
+        "address": "9201 Germantown Avenue"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-11",
+    "task_type": "EXTRACT",
+    "objective": "Extract the toll-free Contact Center number and the TTY number from this page",
+    "context_url": "https://www.uscis.gov/contactcenter",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.uscis.gov/contactcenter"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "contact_center_phone": "800-375-5283",
+        "tty_phone": "800-767-1833"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-12",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult, senior and student admission prices from this page",
+    "context_url": "https://www.libertymuseum.org/visit",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.libertymuseum.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$15",
+        "senior_fee": "$12",
+        "student_fee": "$10"
+      }
+    }
   }
 ]
