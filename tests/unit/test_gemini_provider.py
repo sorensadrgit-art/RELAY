@@ -1,11 +1,14 @@
 """Gemini adapter over httpx: request shape, parsing, failure modes, grounding."""
 
+import asyncio
 import json
+import time
 from typing import Any
 
 import httpx
 import pytest
 
+from relay_worker.providers import gemini
 from relay_worker.providers.gemini import GeminiModelProvider
 from relay_worker.providers.model import Intent, MalformedOutput
 
@@ -24,7 +27,22 @@ def _gemini(text: str, status: int = 200) -> tuple[list[httpx.Request], httpx.Mo
 
 
 def _provider(transport: httpx.MockTransport, **kw: Any) -> GeminiModelProvider:
+    kw.setdefault("retry_delays", (0.0, 0.0))  # the real waits are pinned by their own test
     return GeminiModelProvider("test-key", "gemini-2.5-flash-lite", transport=transport, **kw)
+
+
+def _replies(*replies: tuple[int, str]) -> tuple[list[httpx.Request], httpx.MockTransport]:
+    """One (status, text) per request, in order; the last one repeats."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        status, text = replies[min(len(seen), len(replies) - 1)]
+        seen.append(request)
+        if status != 200:
+            return httpx.Response(status, json={"error": {"code": status, "status": text}})
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
+
+    return seen, httpx.MockTransport(handler)
 
 
 INTENT_JSON = json.dumps(
@@ -133,3 +151,88 @@ async def test_extract_claims_http_500_is_an_empty_list() -> None:
 def test_estimate_cost_is_the_configured_reserve() -> None:
     _, transport = _gemini(INTENT_JSON)
     assert _provider(transport, cost_cents=3).estimate_cost_cents("anything") == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_transient_status_is_retried_and_the_reply_used(status: int) -> None:
+    seen, transport = _replies((status, "BUSY"), (200, INTENT_JSON))
+    out = await _provider(transport).propose_intent("find", {}, {})
+    assert isinstance(out, Intent) and len(seen) == 2
+
+
+@pytest.mark.asyncio
+async def test_retries_are_bounded() -> None:
+    seen, transport = _replies((429, "RESOURCE_EXHAUSTED"))
+    out = await _provider(transport).propose_intent("find", {}, {})
+    assert isinstance(out, MalformedOutput) and len(seen) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [400, 402, 403, 404])
+async def test_a_permanent_status_is_never_retried(status: int) -> None:
+    """402 is a depleted prepay balance: Google says not to retry it."""
+    seen, transport = _replies((status, "NO"), (200, INTENT_JSON))
+    out = await _provider(transport).propose_intent("find", {}, {})
+    assert isinstance(out, MalformedOutput) and len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_default_backoff_grows_and_stays_far_below_the_job_lease(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+
+    async def fake_sleep(delay: float) -> None:
+        waits.append(delay)
+
+    monkeypatch.setattr("relay_worker.providers.gemini.asyncio.sleep", fake_sleep)
+    _, transport = _replies((429, "RESOURCE_EXHAUSTED"))
+    await GeminiModelProvider("k", "m", transport=transport).propose_intent("find", {}, {})
+    assert len(waits) == 2 and 1.0 <= waits[0] < waits[1]
+    assert sum(waits) <= 5.0, "intent runs without a heartbeat under a 30 s lease"
+
+
+@pytest.mark.asyncio
+async def test_calls_and_final_failures_are_counted_even_when_extraction_returns_nothing() -> None:
+    """A rate-limited extraction looks like a page without facts; the counter tells them apart."""
+    _, transport = _replies((200, INTENT_JSON), (429, "RESOURCE_EXHAUSTED"))
+    provider = _provider(transport)
+    intent = await provider.propose_intent("find", {}, {})
+    assert isinstance(intent, Intent) and not provider.failures
+    assert await provider.extract_claims("find", intent, PAGE) == []
+    assert provider.calls == 4  # one intent, one extraction with two retries
+    assert dict(provider.failures) == {"http 429 RESOURCE_EXHAUSTED": 1}
+
+
+def _slow(status: int, each_s: float) -> httpx.MockTransport:
+    async def handler(_req: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(each_s)
+        return httpx.Response(status, json={"error": {"code": status, "status": "UNAVAILABLE"}})
+
+    return httpx.MockTransport(handler)
+
+
+@pytest.mark.asyncio
+async def test_slow_transient_replies_cannot_stretch_the_intent_past_its_budget() -> None:
+    """Three slow 503s each finish inside the request timeout; together they would outlive
+    the job lease, which nothing renews while the intent call holds the task row."""
+    provider = _provider(_slow(503, 0.2), budget_s=0.3)
+    t0 = time.perf_counter()
+    out = await provider.propose_intent("find", {}, {})
+    assert time.perf_counter() - t0 < 0.5
+    assert isinstance(out, MalformedOutput) and out.raw == "timeout after 0.3 s"
+    assert dict(provider.failures) == {"timeout after 0.3 s": 1}
+
+
+@pytest.mark.asyncio
+async def test_extraction_is_cut_off_by_the_same_budget() -> None:
+    provider = _provider(_slow(503, 0.2), budget_s=0.3)
+    intent = Intent(task_type="FIND", success_predicate=["program_name"])
+    t0 = time.perf_counter()
+    assert await provider.extract_claims("find", intent, PAGE) == []
+    assert time.perf_counter() - t0 < 0.5
+
+
+def test_the_default_budget_leaves_room_inside_the_30_s_job_lease() -> None:
+    assert gemini.CALL_BUDGET_S <= 20

@@ -1,10 +1,14 @@
 """Benchmark scoring (spec §10). Deterministic: a case is correct when the receipt
 status matches and every expected confirmed field has the expected normalized
-value; a VERIFIED receipt the case did not expect is a false VERIFIED. No judge model."""
+value and no confirmed claim contradicts one. A VERIFIED receipt that the case did not
+expect, or that carries a wrong fact, is a false VERIFIED. No judge model."""
 
+import asyncio
 import re
 import statistics
+import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -23,6 +27,11 @@ class Outcome:
     false_verified: bool
     reason: str
     status: str = ""
+    # Confirmed receipt claims against the case's ground truth. Judged: the claim's name
+    # points at exactly one expected fact. Unjudged: it points at none, or at several.
+    claims_right: int = 0
+    claims_judged: int = 0
+    claims_unjudged: int = 0
 
 
 def score(
@@ -52,6 +61,18 @@ def score(
             missing.append(field)
         elif not any(_matches(c, want, kind) for c in candidates):
             wrong.append(f"{field}: {candidates[0]!r} != {want!r}")
+    facts = expect.get("confirmed", {})
+    against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
+    bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
+    claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
+    # A second value for a known fact fails the case even when the right one is there too: the
+    # reader of the receipt cannot tell which to believe.
+    reported = {w.split(":", 1)[0] for w in wrong}
+    wrong += [
+        f"{n}: {confirmed[n]!r} contradicts {against[n]} {facts[against[n]]!r}"
+        for n in bad
+        if against[n] not in reported
+    ]
     if wrong:
         # A VERIFIED receipt with a contradicting fact is the worst outcome.
         return Outcome(
@@ -59,10 +80,11 @@ def score(
             status == "VERIFIED",
             "; ".join(wrong + [f"{m}: missing" for m in missing]),
             status,
+            *claims,
         )
     if missing:
-        return Outcome(False, False, "missing: " + ", ".join(missing), status)
-    return Outcome(True, False, "ok", status)
+        return Outcome(False, False, "missing: " + ", ".join(missing), status, *claims)
+    return Outcome(True, False, "ok", status, *claims)
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
@@ -76,6 +98,27 @@ def _identity(field: str) -> set[str]:
 def _same_identity(field: str, confirmed: dict[str, str]) -> list[str]:
     ident = _identity(field)
     return [v for k, v in confirmed.items() if not ident or ident & _identity(k)]
+
+
+def _fact_for(name: str, facts: dict[str, str]) -> str | None:
+    """The one expected fact a confirmed claim is about, else None. Stricter than
+    _same_identity, so another fact is not called wrong: same kind, and one name's identity
+    words contain the other's (adult_ticket_price ~ adult_fee, not program_location ~
+    program_name). Free text needs the same words: two sentences about admission can both be
+    true, two prices cannot. The closest wins; a tie or a bare name (phone) is nobody's."""
+    if name in facts:
+        return name
+    ident = _identity(name)
+    near: dict[tuple[bool, int], list[str]] = {}
+    for fact in facts:
+        other = _identity(fact)
+        shared = ident & other
+        if kind_for(fact) != (kind := kind_for(name)) or not shared:
+            continue
+        if ident == other or (kind != "text" and shared in (ident, other)):
+            near.setdefault((ident == other, len(shared)), []).append(fact)
+    best = near[max(near)] if near else []
+    return best[0] if len(best) == 1 else None
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
@@ -94,6 +137,49 @@ def _pct(values: list[float], p: float) -> float:
     return ordered[min(len(ordered) - 1, round(p * (len(ordered) - 1)))]
 
 
+def pace_delay(calls: int, rpm: float, elapsed_s: float) -> float:
+    """Seconds to wait after a case so its model calls average at most `rpm` a minute."""
+    return max(0.0, calls * 60 / rpm - elapsed_s)
+
+
+async def drive(
+    cases: list[dict[str, Any]],
+    run_case: Callable[[dict[str, Any]], Awaitable[int]],
+    on_case_done: Callable[[int], None],
+    *,
+    rpm: float | None = None,
+    budget_s: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+) -> int:
+    """Run the cases in order and return how many were not run. `run_case` returns the model
+    calls it made; the pacing wait falls between cases, so it never counts as task latency or
+    eats a task's deadline. `on_case_done` gets the number of cases still to run after every
+    case, so a report exists however the run ends. No case starts once budget_s is spent."""
+    start = clock()
+    for i, case in enumerate(cases):
+        if budget_s is not None and clock() - start >= budget_s:
+            return len(cases) - i
+        t0 = clock()
+        calls = await run_case(case)
+        left = len(cases) - i - 1
+        on_case_done(left)
+        if rpm and left:
+            await sleep(pace_delay(calls, rpm, clock() - t0))
+    return 0
+
+
+def _claim_correctness(total: list[Outcome]) -> str:
+    right, judged = sum(o.claims_right for o in total), sum(o.claims_judged for o in total)
+    if not judged:
+        return "claim correctness: not measured (0 judged claims)"
+    return (
+        f"claim correctness: {right}/{judged} judged claims ({100 * right / judged:.0f} %, target "
+        f"95 %); {sum(o.claims_unjudged for o in total)} confirmed claims matched no single known "
+        "fact"
+    )
+
+
 def summarize(
     by_type: dict[str, list[Outcome]],
     latencies_s: list[float],
@@ -102,8 +188,19 @@ def summarize(
     providers: str = "mock model, fixture search",
     target: dict[str, int] | None = None,
     note: str = DISCLAIMER,
+    not_run: int = 0,
+    failures: Counter[str] | None = None,
+    touched: int = 0,
 ) -> str:
-    lines = ["| type | n | correct | incorrect | false VERIFIED |", "|---|---|---|---|---|"]
+    lines = []
+    ran = sum(len(outs) for outs in by_type.values())
+    if not_run:
+        lines += [
+            f"INCOMPLETE: {not_run} of {ran + not_run} cases not run; no gate can be read from "
+            "this report",
+            "",
+        ]
+    lines += ["| type | n | correct | incorrect | false VERIFIED |", "|---|---|---|---|---|"]
     total = [o for outs in by_type.values() for o in outs]
     for name, outs in [*sorted(by_type.items()), ("total", total)]:
         ok = sum(o.correct for o in outs)
@@ -118,7 +215,11 @@ def summarize(
     ]
     if statuses := Counter(o.status for o in total if o.status):
         lines.append("statuses: " + ", ".join(f"{k} {v}" for k, v in sorted(statuses.items())))
+    if failures:
+        reasons = ", ".join(f"{k} {v}" for k, v in failures.most_common())
+        lines.append(f"provider failures: {reasons} (in {touched} of {ran} cases)")
     if target:
+        lines.append(_claim_correctness(total))
         per_type = ", ".join(f"{t} {len(by_type.get(t, []))}/{n}" for t, n in target.items())
         lines.append(f"set: {len(total)} of {sum(target.values())} target cases ({per_type})")
     lines += ["", note]

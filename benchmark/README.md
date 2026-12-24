@@ -6,13 +6,16 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | file | what | run |
 |---|---|---|
 | `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
-| `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md` |
+| `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
 `integration` job on every push. The live set runs in the `providers-live` job (own Postgres,
 40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
-as repository secrets; its summary is the `heldout` artifact. The live step is
+as repository secrets; its summary is the `heldout` artifact. `--rpm` spreads
+model calls between cases (set it below the key's own limit), `--max-minutes` stops starting
+cases; the report is rewritten after every case and starts with `INCOMPLETE` when cases were
+not run. The live step is
 continue-on-error: a false VERIFIED fails the step and raises an error annotation without
 blocking the merge. The set is complete; promoting the step to a hard gate is an owner decision
 after the first live run shows the measured correctness and false-VERIFIED rate.
@@ -64,4 +67,5 @@ unordered bag of values. Name expected fields with the identity words the object
 (`franklin_institute_adult_fee`, not `option1_fee`). Single-word free text must match exactly
 after normalization; a multi-word phrase matches inside un-negated model text. Every expected
 fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
-false VERIFIED; a fact the model never confirmed makes the case incorrect but not false.
+false VERIFIED, even when the right value is confirmed too under another name (that also
+fails a PARTIAL case); a fact the model never confirmed makes the case incorrect but not false.
