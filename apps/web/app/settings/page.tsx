@@ -46,6 +46,7 @@ export default function SettingsPage() {
       applyPreferences(p);
       cachePreferences(p);
     }, fail);
+    getPreferences().then(setPrefs, fail);
     getUsage().then(setUsage, fail);
   }, []);
 
@@ -115,6 +116,7 @@ export default function SettingsPage() {
               <time dateTime={usage.period_start}>
                 {new Date(usage.period_start).toLocaleDateString(undefined, { timeZone: "UTC" })}
               </time>
+              <time dateTime={usage.period_start}>{new Date(usage.period_start).toLocaleDateString()}</time>
             </dd>
             <dt className="text-muted">Tasks created</dt>
             <dd>{usage.tasks_created}</dd>
