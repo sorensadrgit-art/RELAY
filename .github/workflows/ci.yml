@@ -72,6 +72,19 @@ jobs:
       - run: uv sync --all-groups
       - run: uv run pytest tests/unit -q
 
+  browser:
+    # Gated browser child (Plan 4): hostile fixture host, pinned resolver, GET-only guard.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest tests/browser -q
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -222,7 +235,7 @@ jobs:
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, integration, web, e2e]
+    needs: [detect, lint, typecheck, audit, unit, browser, integration, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
