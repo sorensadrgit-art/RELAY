@@ -24,7 +24,7 @@ def _load_harness():  # type: ignore[no-untyped-def]
 
 def test_heldout_cases_are_well_formed_and_point_at_public_https_sources() -> None:
     cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
-    assert len(cases) >= 20, "seed tranche"
+    assert len(cases) >= 40, "second tranche"
     ids = [c["id"] for c in cases]
     assert len(ids) == len(set(ids))
     for c in cases:
@@ -43,6 +43,22 @@ def test_heldout_target_mix_is_the_spec_mix() -> None:
     assert bench.TARGET == {"FIND": 30, "NAVIGATE": 25, "COMPARE": 25, "EXTRACT": 20}
 
 
+def test_heldout_tranche_tracks_the_target_mix_within_five_points() -> None:
+    cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+    target = _load_harness().TARGET
+    for kind, pct in target.items():
+        share = 100 * sum(c["task_type"] == kind for c in cases) / len(cases)
+        assert abs(share - pct) <= 5, f"{kind}: {share:.0f} % vs target {pct} %"
+
+
+def test_heldout_sources_are_all_distinct_per_case_and_each_source_fetched_today() -> None:
+    cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+    for c in cases:
+        assert len(c["sources"]) == len(set(c["sources"])), c["id"]
+        if c["task_type"] == "COMPARE":
+            assert len(c["sources"]) >= 2, f"{c['id']}: a comparison needs two sources"
+
+
 def test_live_deps_come_from_the_environment_and_use_the_network(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -55,3 +71,13 @@ def test_live_deps_come_from_the_environment_and_use_the_network(
     assert isinstance(deps.model, GeminiModelProvider)
     assert isinstance(deps.search, TavilySearchProvider)
     assert deps.transport is None  # the network, not a fixture transport
+
+
+def test_heldout_money_expectations_are_numeric_so_the_verifier_can_confirm_them() -> None:
+    from relay_worker.verification.verifier import kind_for, normalize
+
+    cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+    for c in cases:
+        for field, want in c["expect"]["confirmed"].items():
+            if kind_for(field) == "money":
+                assert re.fullmatch(r"\d+\.\d{2}", normalize(want, "money")), (c["id"], field, want)

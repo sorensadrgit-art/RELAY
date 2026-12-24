@@ -398,5 +398,369 @@
         "processing_fee": "$10"
       }
     }
+  },
+  {
+    "id": "heldout-find-9",
+    "task_type": "FIND",
+    "objective": "How much is adult admission at the Barnes Foundation in Philadelphia, and do children 12 and under pay?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.barnesfoundation.org/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$30",
+        "children_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-10",
+    "task_type": "FIND",
+    "objective": "What does the Statue City Cruises ferry to Liberty Island cost for an adult and for a child aged 4 to 12?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/stli/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "ferry_adult_fee": "$26.00",
+        "ferry_child_fee": "$17.00"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-11",
+    "task_type": "FIND",
+    "objective": "What IRS phone number do individuals call for tax help?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.irs.gov/help/telephone-assistance"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "individuals_phone": "800-829-1040"
+      }
+    }
+  },
+  {
+    "id": "heldout-find-12",
+    "task_type": "FIND",
+    "objective": "Is the Gettysburg battlefield free to visit?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/gett/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "battlefield_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-6",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the Barnes Foundation's hours and admission prices?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.barnesfoundation.org/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.barnesfoundation.org/plan-your-visit"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-7",
+    "task_type": "NAVIGATE",
+    "objective": "Where does the National Park Service list the ferry ticket prices for the Statue of Liberty?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/stli/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.nps.gov/stli/planyourvisit/fees.htm"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-8",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find the IRS phone numbers for telephone assistance?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.irs.gov/help/telephone-assistance"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.irs.gov/help/telephone-assistance"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-9",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I order a Pennsylvania death certificate from the state?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/death-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.pa.gov/agencies/health/programs/vital-records/death-certificates"
+      }
+    }
+  },
+  {
+    "id": "heldout-navigate-10",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I find Library of Congress visitor hours and timed-entry tickets?",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.loc.gov/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "destination_url": "https://www.loc.gov/visit/"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-4",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission at the Barnes Foundation with online adult daytime admission at Eastern State Penitentiary in Philadelphia",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.barnesfoundation.org/plan-your-visit",
+      "https://www.easternstate.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "barnes_adult_fee": "$30",
+        "eastern_state_online_adult_fee": "$21"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-5",
+    "task_type": "COMPARE",
+    "objective": "Compare adult admission for a self-guided tour of the Betsy Ross House with on-site adult admission at the National Constitution Center",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://historicphiladelphia.org/betsy-ross-house/visit/",
+      "https://constitutioncenter.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "betsy_ross_adult_fee": "$12",
+        "constitution_center_onsite_adult_fee": "$24.95"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-6",
+    "task_type": "COMPARE",
+    "objective": "Compare the adult Statue of Liberty ferry ticket price with adult admission at the Barnes Foundation",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/stli/planyourvisit/fees.htm",
+      "https://www.barnesfoundation.org/plan-your-visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "statue_of_liberty_ferry_adult_fee": "$26.00",
+        "barnes_adult_fee": "$30"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-7",
+    "task_type": "COMPARE",
+    "objective": "Compare entrance fees at Gettysburg National Military Park's battlefield and Hopewell Furnace National Historic Site",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/gett/planyourvisit/fees.htm",
+      "https://www.nps.gov/hofu/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "gettysburg_battlefield_admission": "free",
+        "hopewell_furnace_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-8",
+    "task_type": "COMPARE",
+    "objective": "Compare entrance fees at Edgar Allan Poe National Historic Site and Valley Forge National Historical Park",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.nps.gov/edal/planyourvisit/fees.htm",
+      "https://www.nps.gov/vafo/planyourvisit/fees.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "edgar_allan_poe_admission": "free",
+        "valley_forge_admission": "free"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-9",
+    "task_type": "COMPARE",
+    "objective": "Compare the state fee for a Pennsylvania death certificate with the fee for a Pennsylvania birth certificate",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/death-certificates",
+      "https://www.pa.gov/agencies/health/programs/vital-records/birth-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "death_certificate_fee": "$20",
+        "birth_certificate_fee": "$20"
+      }
+    }
+  },
+  {
+    "id": "heldout-compare-10",
+    "task_type": "COMPARE",
+    "objective": "Compare youth admission at the Barnes Foundation (ages 13 to 18) with online youth admission at the National Constitution Center (ages 6 to 18)",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.barnesfoundation.org/plan-your-visit",
+      "https://constitutioncenter.org/visit"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "barnes_youth_fee": "$5",
+        "constitution_center_online_youth_fee": "$14.95"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-6",
+    "task_type": "EXTRACT",
+    "objective": "Extract the adult self-guided tour price and the street address from this page",
+    "context_url": "https://historicphiladelphia.org/betsy-ross-house/visit/",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://historicphiladelphia.org/betsy-ross-house/visit/"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "adult_fee": "$12",
+        "address": "239 Arch Street"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-7",
+    "task_type": "EXTRACT",
+    "objective": "Extract the death certificate fee, the online service fee and the Division of Vital Records phone number from this page",
+    "context_url": "https://www.pa.gov/agencies/health/programs/vital-records/death-certificates",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.pa.gov/agencies/health/programs/vital-records/death-certificates"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "death_certificate_fee": "$20",
+        "online_service_fee": "$10",
+        "vital_records_phone": "724-656-3100"
+      }
+    }
+  },
+  {
+    "id": "heldout-extract-8",
+    "task_type": "EXTRACT",
+    "objective": "Extract the USPS customer service phone number from this page",
+    "context_url": "https://www.usps.com/help/contact-us.htm",
+    "as_of": "2026-12-24",
+    "sources": [
+      "https://www.usps.com/help/contact-us.htm"
+    ],
+    "expect": {
+      "status": [
+        "VERIFIED",
+        "PARTIAL"
+      ],
+      "confirmed": {
+        "customer_service_phone": "1-800-275-8777"
+      }
+    }
   }
 ]

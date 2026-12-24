@@ -31,7 +31,7 @@ OTel with an attribute allowlist, fixture benchmark, backup drill, hardened stag
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | code and script done; live check **waits for secrets** | `hosted-auth` job (skips until `RELAY_SUPABASE_URL`, `RELAY_SUPABASE_PUBLISHABLE_KEY` exist); `scripts/hosted_auth_check.py` |
 | Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | adapters done, unit-tested against mock transports; live smoke **waits for keys** | `providers-live` job (skips until `RELAY_GEMINI_API_KEY`, `RELAY_TAVILY_API_KEY` exist); `scripts/provider_smoke.py` |
-| Held-out public benchmark: 21-case seed tranche (FIND 8, NAVIGATE 5, COMPARE 3, EXTRACT 5) with facts read from public pages on 2026-12-24; `--live` harness mode reporting statuses and the 21/100 denominator | set and harness done; live run **waits for keys** | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
+| Held-out public benchmark: 40 cases at the 30/25/25/20 mix (FIND 12, NAVIGATE 10, COMPARE 10, EXTRACT 8) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the 40/100 denominator | set and harness done; live run **waits for keys** | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -59,7 +59,7 @@ OTel with an attribute allowlist, fixture benchmark, backup drill, hardened stag
 |---|---|
 | unit / integration / browser / web / e2e / staging green | `tests-ok` required check, green on every push |
 | zero false VERIFIED | fixture set 0/13, hard gate; held-out live run pending keys (a live false VERIFIED fails its step with an error annotation, non-blocking until the set is complete) |
-| ≥ 90 % correct held-out, ≥ 95 % claim correctness | seed tranche 21 of 100 target cases exists; measurement pending keys; reported with denominator |
+| ≥ 90 % correct held-out, ≥ 95 % claim correctness | 40 of 100 target cases exist at the target mix; measurement pending keys; reported with denominator |
 | latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency pending keys |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |

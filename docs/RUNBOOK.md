@@ -92,7 +92,7 @@ downgrade`, which goes to base and destroys the schema (the alembic CLI is delib
 | unit / integration / browser / web / e2e green | required check `tests-ok` | CI |
 | zero false VERIFIED | 0 on the 13 fixture cases | `benchmark.md` artifact |
 | adversarial inventory ≥ 20 real tests | 33 | `scripts/benchmark.py --adversarial` |
-| ≥ 90% correct held-out, ≥ 95% claim correctness | seed tranche of 21/100 target cases in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in CI once `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` secrets exist; fails its step (non-blocking) on a false VERIFIED until the set is complete | `providers-live` job, `heldout` artifact |
+| ≥ 90% correct held-out, ≥ 95% claim correctness | 40/100 target cases at the 30/25/25/20 mix in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in CI once `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` secrets exist; fails its step (non-blocking) on a false VERIFIED until the set is complete | `providers-live` job, `heldout` artifact |
 | p50 ≤ 15 s, p95 ≤ 60 s simple task | fixture latency in `benchmark.md`; e2e p50 gate green | CI |
 | progress event ≤ 2 s, stop ack ≤ 2 s | met | e2e latency step |
 | cost ledger | reserved cents per case in `benchmark.md` (mock model) | CI |
