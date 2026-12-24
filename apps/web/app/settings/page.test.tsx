@@ -41,6 +41,16 @@ describe("SettingsPage", () => {
     api.requestDeletion.mockReset().mockResolvedValue({ status: "completed", deleted: { tasks: 3 } });
   });
 
+  it("applies and caches the server preferences on load, and drops them on sign out", async () => {
+    api.getPreferences.mockResolvedValue({ ...PREFS, high_contrast: true });
+    render(<SettingsPage />);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("contrast"));
+    expect(JSON.parse(localStorage.getItem("relay.prefs")!)).toMatchObject({ high_contrast: true });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(localStorage.getItem("relay.prefs")).toBeNull();
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+  });
+
   it("shows the profile, usage and preferences, and is axe clean", async () => {
     const { container } = render(<SettingsPage />);
     expect(await screen.findByText(OWNER)).toBeInTheDocument();

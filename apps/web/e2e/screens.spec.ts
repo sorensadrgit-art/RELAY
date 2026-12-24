@@ -59,6 +59,14 @@ async function mockApi(page: Page) {
 const noOverflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
 
+// Controls under 44 CSS px (spec §5). Links inside running text are WCAG 2.5.8's inline exception.
+const smallTargets = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("button, input, select, textarea, nav a")]
+      .filter((el) => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height < 44)
+      .map((el) => `${el.tagName} ${el.id || el.textContent?.trim().slice(0, 20)} ${Math.round(el.getBoundingClientRect().height)}px`),
+  );
+
 const ROUTES: [string, string, (page: Page) => Promise<void>][] = [
   ["home", "/", (p) => expect(p.getByRole("button", { name: "Find it" })).toBeDisabled()],
   ["task-partial", `/task/${TASK.id}`, (p) => expect(p.getByRole("row", { name: /fee/i })).toContainText("Not published")],
@@ -75,6 +83,7 @@ for (const width of WIDTHS) {
       await page.goto(path);
       await ready(page);
       expect(await noOverflow(page), `${path} overflows at ${width}`).toBe(true);
+      expect(await smallTargets(page), `${path} targets under 44 px at ${width}`).toEqual([]);
       await page.screenshot({ path: `${OUT}/${name}-${width}.jpg`, type: "jpeg", quality: 60 });
     }
     if (width === 1440) {
@@ -86,12 +95,7 @@ for (const width of WIDTHS) {
         document.documentElement.style.zoom = "2";
       });
       expect(await noOverflow(page), "settings overflows at 200 % zoom").toBe(true);
-      const small = await page.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>("main button, main input, main a")].filter(
-          (el) => el.getBoundingClientRect().height < 44 && el.getBoundingClientRect().width > 0,
-        ).length,
-      );
-      expect(small, "interactive targets under 44 CSS px").toBe(0);
+      expect(await smallTargets(page), "settings targets under 44 px at 200 % zoom").toEqual([]);
     }
   });
 }

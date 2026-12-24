@@ -3,7 +3,9 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { getPreferences } from "@/lib/api";
 import { getToken } from "@/lib/auth";
+import { applyPreferences, cachePreferences } from "@/lib/prefs";
 
 const subscribe = (cb: () => void) => {
   window.addEventListener("storage", cb);
@@ -23,6 +25,15 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     // render carries the server value (no token) and would redirect a signed-in user.
     if (!open && getToken() === null) router.replace("/signin");
   }, [open, pathname, router]);
+
+  useEffect(() => {
+    // The pre-paint script only knows this browser's cache; the account is the source.
+    if (!hasToken) return;
+    getPreferences().then((p) => {
+      applyPreferences(p);
+      cachePreferences(p);
+    }, () => {});
+  }, [hasToken]);
 
   return open || hasToken ? <>{children}</> : null;
 }

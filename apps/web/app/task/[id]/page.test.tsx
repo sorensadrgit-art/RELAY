@@ -58,4 +58,17 @@ describe("TaskPage", () => {
     expect(statuses).toHaveLength(1);
     expect(statuses[0]).toHaveTextContent(/Partial/);
   });
+
+  it("keeps a textual status when the task ends without a receipt", async () => {
+    api.listEvents
+      .mockResolvedValueOnce([ev(1, "task.received"), ev(2, "task.running"), ev(3, "task.cancelled", { status: "CANCELLED" })])
+      .mockResolvedValue([]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    await waitFor(() => expect(screen.getByRole("img", { name: "Cancelled" })).toBeInTheDocument());
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]).toHaveTextContent("Cancelled");
+  });
 });

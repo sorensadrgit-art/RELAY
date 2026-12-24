@@ -41,7 +41,11 @@ export default function SettingsPage() {
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : "Request failed");
 
   useEffect(() => {
-    getPreferences().then(setPrefs, fail);
+    getPreferences().then((p) => {
+      setPrefs(p);
+      applyPreferences(p);
+      cachePreferences(p);
+    }, fail);
     getUsage().then(setUsage, fail);
   }, []);
 

@@ -77,8 +77,8 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
           <Orb state={taskState} />
           <div className="min-w-0">
             <h1 className="text-xl font-semibold">{task?.objective ?? "Your request"}</h1>
-            {/* The receipt owns role=status once the task has ended. */}
-            {!terminal && (
+            {/* The receipt owns role=status once there is one; a cancel or failure has none. */}
+            {!receipt && (
               <p role="status" className="text-muted">
                 {STATE_LABELS[taskState]}
               </p>

@@ -1,9 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const api = vi.hoisted(() => ({ getPreferences: vi.fn() }));
+vi.mock("@/lib/api", () => api);
 const nav = vi.hoisted(() => ({ pathname: "/", replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
   usePathname: () => nav.pathname,
@@ -13,9 +15,24 @@ vi.mock("next/navigation", () => ({
 import { AuthGate } from "./AuthGate";
 
 describe("AuthGate", () => {
+  beforeEach(() => {
+    api.getPreferences.mockResolvedValue({ reduced_motion: false, high_contrast: false, large_text: false });
+  });
+
   afterEach(() => {
     localStorage.clear();
     nav.replace.mockReset();
+    api.getPreferences.mockReset();
+    document.documentElement.removeAttribute("data-text");
+  });
+
+  it("applies the account preferences once a token is present", async () => {
+    localStorage.setItem("relay.token", "a.b.c");
+    api.getPreferences.mockResolvedValue({ reduced_motion: false, high_contrast: false, large_text: true });
+    nav.pathname = "/activity";
+    render(<AuthGate><p>secret</p></AuthGate>);
+    await waitFor(() => expect(document.documentElement.dataset.text).toBe("large"));
+    expect(api.getPreferences).toHaveBeenCalledTimes(1);
   });
 
   it("sends a visitor without a token to /signin and renders nothing", () => {

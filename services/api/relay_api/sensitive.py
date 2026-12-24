@@ -12,7 +12,7 @@ _SECRETS = re.compile(
     r"|ghp_[A-Za-z0-9]{36}"
     r"|xox[abp]-[A-Za-z0-9-]+"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
-    r"|\b(?i:password)\s*[:=]\s*\S{6,}"
+    r"|(?i:password)\s*[:=]\s*\S{6,}"
 )
 
 

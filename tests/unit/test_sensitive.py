@@ -27,6 +27,7 @@ CARD_DASHES = "4111-1111-1111-1111"
         ("-----BEGIN RSA PRIVATE KEY-----", ["secret"]),
         ("password: hunter22", ["secret"]),
         ("Password = hunter22", ["secret"]),
+        ("wifi_password=hunter22", ["secret"]),
         (f"{SSN} and {CARD}", ["card", "ssn"]),
     ],
 )

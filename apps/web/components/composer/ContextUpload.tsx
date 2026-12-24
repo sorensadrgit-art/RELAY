@@ -79,7 +79,7 @@ export function ContextUpload({
               <button
                 type="button"
                 aria-label={`Remove ${label(a)}`}
-                className={`${BUTTON_SECONDARY} min-h-9 border-0 px-2`}
+                className={`${BUTTON_SECONDARY} border-0 px-2`}
                 onClick={() => remove(a)}
               >
                 Remove
