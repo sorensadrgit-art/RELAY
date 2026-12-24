@@ -1,6 +1,7 @@
 """Worker-side feature flags: a cached, fail-open-to-last-known source behind the
 policy controller (spec M17: per-tool kill switch; browser off without losing fetch)."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,6 +10,7 @@ import pytest
 from relay_api.domain.flags import DEFAULTS
 from relay_api.settings import Settings
 from relay_worker.flags import FlagSource
+from relay_worker.orchestrator import Deps
 from relay_worker.policy import PolicyController, ToolRequest, Usage
 
 NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
@@ -87,3 +89,69 @@ async def test_env_off_beats_db_on_for_browser() -> None:
 @pytest.mark.asyncio
 async def test_refresh_flags_without_a_source_is_a_noop() -> None:
     await PolicyController(Settings(environment="test")).refresh_flags()
+
+
+async def test_search_flag_off_stops_before_any_search() -> None:
+    from dataclasses import replace
+
+    from relay_worker.orchestrator import _candidates
+    from relay_worker.providers.model import Intent
+
+    class NeverSearch:
+        async def candidates(self, objective: str, intent: Intent) -> list[str]:
+            raise AssertionError("search must not run when tool.public_search is off")
+
+    source = FlagSource(Reader({"tool.public_search": False}), clock=Clock())
+    policy = PolicyController(Settings(environment="test"), flags=source)
+    await source.refresh()
+    deps = Deps(
+        settings=Settings(environment="test"),
+        model=None,
+        search=NeverSearch(),
+        policy=policy,
+        url_policy=None,
+    )  # type: ignore[arg-type]
+    intent = Intent(task_type="FIND", success_predicate=["x"])
+    run = _FakeRun(context_url=None)
+    assert await _candidates(run, intent, deps) == []
+    assert run.stop_code == "POLICY_TOOL_DISABLED"
+    with_page = _FakeRun(context_url="https://e.com/page")
+    assert await _candidates(with_page, intent, replace(deps)) == ["https://e.com/page"]
+    assert with_page.stop_code is None
+
+
+def _FakeRun(context_url: str | None):  # noqa: N802 - tiny factory
+    from relay_worker.orchestrator import _Run
+
+    return _Run(task_id=uuid.uuid4(), objective="o", context_url=context_url, deadline_at=NOW)
+
+
+async def test_step_refreshes_flags_before_touching_the_database() -> None:
+    from relay_worker.orchestrator import _step
+    from relay_worker.providers.model import Intent
+
+    class Boom(Exception):
+        pass
+
+    class Policy:
+        async def refresh_flags(self) -> None:
+            raise Boom
+
+    deps = Deps(
+        settings=Settings(environment="test"),
+        model=None,
+        search=None,
+        policy=Policy(),
+        url_policy=None,
+    )  # type: ignore[arg-type]
+    with pytest.raises(Boom):
+        await _step(
+            None,
+            None,
+            _FakeRun(None),
+            Intent(task_type="FIND", success_predicate=["x"]),
+            1,
+            "https://e.com",
+            deps,
+            asyncio.Event(),
+        )  # type: ignore[arg-type]

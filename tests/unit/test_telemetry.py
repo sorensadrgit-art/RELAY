@@ -78,3 +78,21 @@ def test_route_template_replaces_uuids() -> None:
         == "/v1/tasks/{id}/events"
     )
     assert telemetry.route("/v1/health") == "/v1/health"
+
+
+def test_httpx_request_log_is_silenced() -> None:
+    configure(Settings(environment="test"), "t")
+    assert not logging.getLogger("httpx").isEnabledFor(logging.INFO)
+    assert not logging.getLogger("httpcore").isEnabledFor(logging.INFO)
+
+
+def test_exception_inside_span_records_no_event() -> None:
+    exporter = _exporter()
+    try:
+        with span("t"):
+            raise ValueError("objective text must not be exported")
+    except ValueError:
+        pass
+    finished = exporter.get_finished_spans()[-1]
+    assert finished.events == ()
+    assert not finished.status.is_ok

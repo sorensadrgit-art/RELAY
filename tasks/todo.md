@@ -158,3 +158,4 @@ Branch `plan-5/quality-gates-and-ops` (cut from `main` after PR #11 merged). Pla
 - [x] Task 5: fixture benchmark (13 cases, 4 types), deterministic scorer with false-VERIFIED gate, 33-entry adversarial inventory, CI step (unit 9)
 - [x] Task 6: staging compose (worker in its own hardened container, one-shot migrate service), backup/restore drill in CI, `staging` config job in tests-ok (unit 6)
 - [x] Task 7: RUNBOOK.md, evidence report, README, this log
+- [x] Review fix pass (PR after #12): `tool.public_search` switch wired into candidate search, flags re-read per step, httpx request log silenced, no exception events in spans, empty env values ignored, compose secrets scoped per container, benchmark truncates app tables, runbook rollback text (unit 255)

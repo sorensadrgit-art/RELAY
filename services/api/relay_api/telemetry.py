@@ -72,7 +72,9 @@ def configure(settings: Settings, service: str) -> TracerProvider:
     handler.addFilter(TraceIdFilter())
     root = logging.getLogger()
     root.addHandler(handler)
-    root.setLevel(settings.log_level)
+    root.setLevel(settings.log_level.upper())
+    for noisy in ("httpx", "httpcore"):  # their INFO lines carry full URLs with paths
+        logging.getLogger(noisy).setLevel(logging.WARNING)
     return _provider
 
 
@@ -87,7 +89,12 @@ def _allowed(attrs: dict[str, object]) -> dict[str, str | int]:
 @contextmanager
 def span(name: str, **attrs: object) -> Iterator[trace.Span]:
     tracer = (_provider or trace.get_tracer_provider()).get_tracer("relay")
-    with tracer.start_as_current_span(name, attributes=_allowed(attrs)) as s:
+    with tracer.start_as_current_span(
+        name,
+        attributes=_allowed(attrs),
+        record_exception=False,  # exception messages can echo request bodies
+        set_status_on_exception=True,
+    ) as s:
         yield s
 
 

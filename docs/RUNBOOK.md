@@ -20,8 +20,8 @@ Two layers. Environment variables are the master; the flags table can only switc
 | switch | effect | how |
 |---|---|---|
 | `tasks.accept` flag = false | `POST /v1/tasks` returns 503 `SERVICE_PAUSED`; existing tasks keep running and stay readable | `PUT /v1/admin/flags/tasks.accept {"enabled": false}` |
-| `tool.safe_public_fetch` flag = false | every running task stops as BLOCKED `POLICY_TOOL_DISABLED` at its next step; no new pages are read | `PUT /v1/admin/flags/tool.safe_public_fetch {"enabled": false}` |
-| `tool.public_search` flag = false | search denied; tasks that need candidates block | same pattern |
+| `tool.safe_public_fetch` flag = false | every running task stops as BLOCKED `POLICY_TOOL_DISABLED` at its next step (flags are re-read before each step, 5 s cache); a fetch already in flight finishes | `PUT /v1/admin/flags/tool.safe_public_fetch {"enabled": false}` |
+| `tool.public_search` flag = false | no search runs; a task without a named page stops BLOCKED `POLICY_TOOL_DISABLED`, one with a context URL still reads that page | same pattern |
 | `tool.browser_action` flag = false | browser fallback denied; fetch-only flow continues | same pattern |
 | `RELAY_BROWSER_ENABLED=false` (default) | browser never starts; the flag cannot turn it on | env, restart worker |
 | stop the worker | leases expire after 30 s; queued tasks wait; running ones are replayed by the next worker | `docker compose stop worker` |
@@ -55,7 +55,7 @@ manual is needed. The idle sweep deletes expired `context_artifacts` every pass.
 Backup (staging):
 
 ```sh
-docker compose -f deploy/staging/compose.yml exec db pg_dump -U relay_admin -Fc relay > relay-$(date +%F).dump
+docker compose -f deploy/staging/compose.yml exec -T db pg_dump -U relay_admin -Fc relay > relay-$(date +%F).dump
 ```
 
 Restore into a scratch database and verify before touching production data:
@@ -72,10 +72,10 @@ integration database; the result is the `backup-drill` artifact.
 
 ## Migration rollback
 
-Every migration has a `downgrade`. `uv run python -m relay_api.migrate downgrade` goes to base
-(destroys the schema); for one step use alembic directly from `services/api`:
-`uv run alembic downgrade -1`. Take a backup first. Migration 0004 (flags `updated_by`, write grant)
-downgrades cleanly; 0001 to 0003 drop tables.
+Every migration has a `downgrade`, but the only wired command is `uv run python -m relay_api.migrate
+downgrade`, which goes to base and destroys the schema (the alembic CLI is deliberately blocked by
+`migrations/env.py`). There is no single-step rollback: roll back by restoring the pre-deploy backup
+(section above) and redeploying the previous image. Take that backup before every migration.
 
 ## Observability
 
