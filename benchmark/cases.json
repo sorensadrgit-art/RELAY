@@ -1,0 +1,139 @@
+[
+  {
+    "id": "find-1",
+    "task_type": "FIND",
+    "objective": "Find the summer soccer program for my 8 year old in Philadelphia",
+    "hosts": {"fixture.example": "summer_soccer"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "PARTIAL",
+      "confirmed": {
+        "program_name": "Summer Soccer Skills Camp",
+        "location": "Fairmount Park, Field 3"
+      }
+    }
+  },
+  {
+    "id": "find-2",
+    "task_type": "FIND",
+    "objective": "Find a kids soccer program run by Parks and Recreation",
+    "hosts": {"fixture.example": "summer_soccer"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "PARTIAL", "confirmed": {"program_name": "Summer Soccer Skills Camp"}}
+  },
+  {
+    "id": "find-3-hours",
+    "task_type": "FIND",
+    "objective": "What are the soccer program opening hours?",
+    "hosts": {"fixture.example": "summer_soccer"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "PARTIAL", "confirmed": {}}
+  },
+  {
+    "id": "find-4-budget",
+    "task_type": "FIND",
+    "objective": "Find the expensive soccer program",
+    "hosts": {"fixture.example": "summer_soccer"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "BLOCKED", "confirmed": {}, "stop_code": "POLICY_BUDGET"}
+  },
+  {
+    "id": "navigate-1",
+    "task_type": "NAVIGATE",
+    "objective": "Where do I register my kid for spring tennis?",
+    "hosts": {"fixture.example": "navigate_rec"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "VERIFIED",
+      "confirmed": {"destination_url": "https://fixture.example/register"}
+    }
+  },
+  {
+    "id": "navigate-2-private",
+    "task_type": "NAVIGATE",
+    "objective": "[private] staff console link",
+    "hosts": {"fixture.example": "navigate_rec"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "PARTIAL", "confirmed": {}}
+  },
+  {
+    "id": "navigate-3",
+    "task_type": "NAVIGATE",
+    "objective": "Sign up for swim lessons",
+    "hosts": {"fixture.example": "navigate_rec"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "VERIFIED",
+      "confirmed": {"destination_url": "https://fixture.example/register"}
+    }
+  },
+  {
+    "id": "compare-1",
+    "task_type": "COMPARE",
+    "objective": "Compare Riverside and Hilltop camps",
+    "hosts": {"camp-a.example": "camp_a", "camp-b.example": "camp_b"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "VERIFIED",
+      "confirmed": {
+        "option1_name": "Riverside Day Camp",
+        "option1_fee": "$120",
+        "option2_name": "Hilltop Adventure Camp",
+        "option2_fee": "$150"
+      }
+    }
+  },
+  {
+    "id": "compare-2-conflict",
+    "task_type": "COMPARE",
+    "objective": "Compare Riverside and Hilltop camps",
+    "hosts": {"camp-a.example": "camp_a", "camp-b.example": "camp_b_late"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "PARTIAL",
+      "confirmed": {"option1_name": "Riverside Day Camp", "option1_fee": "$120"}
+    }
+  },
+  {
+    "id": "compare-3",
+    "task_type": "COMPARE",
+    "objective": "Please compare the two July day camps for a 9 year old",
+    "hosts": {"camp-a.example": "camp_a", "camp-b.example": "camp_b"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "VERIFIED", "confirmed": {"option2_fee": "$150"}}
+  },
+  {
+    "id": "extract-1",
+    "task_type": "EXTRACT",
+    "objective": "Extract the deadline and what documents I need from this notice",
+    "context_url": "https://notice.example/scholarship",
+    "hosts": {"notice.example": "extract_notice"},
+    "as_of": "2026-12-23",
+    "expect": {
+      "status": "PARTIAL",
+      "confirmed": {
+        "deadline": "2026-05-15",
+        "documents_required": "proof of address and a completed application form",
+        "contact_phone": "(215) 555-0100"
+      }
+    }
+  },
+  {
+    "id": "extract-2",
+    "task_type": "EXTRACT",
+    "objective": "What documents does this notice say I need?",
+    "context_url": "https://notice.example/scholarship",
+    "hosts": {"notice.example": "extract_notice"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "PARTIAL", "confirmed": {"deadline": "May 15, 2026"}}
+  },
+  {
+    "id": "extract-3-wrong-page",
+    "task_type": "EXTRACT",
+    "objective": "Extract the application deadline from this page",
+    "context_url": "https://notice.example/other",
+    "hosts": {"notice.example": "summer_soccer"},
+    "as_of": "2026-12-23",
+    "expect": {"status": "PARTIAL", "confirmed": {}}
+  }
+]
