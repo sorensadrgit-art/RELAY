@@ -138,7 +138,7 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
     annotate(**{"task.type": intent.task_type})
 
     candidates = await _candidates(run, intent, deps)
-    if not candidates:
+    if not candidates and run.stop_code is None:
         run.stop_code = "NO_CANDIDATES"
         async with engine.begin() as conn:
             await append_event(
@@ -205,9 +205,12 @@ async def _start(
 async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
     if intent.task_type == "EXTRACT" and run.context_url:  # the user named the page
         return [run.context_url]
-    urls = ([run.context_url] if run.context_url else []) + await deps.search.candidates(
-        run.objective, intent
-    )
+    urls = [run.context_url] if run.context_url else []
+    if not deps.policy.tool_enabled("public_search"):  # M17 kill switch; a named page still reads
+        if not urls:
+            run.stop_code = "POLICY_TOOL_DISABLED"
+        return urls
+    urls += await deps.search.candidates(run.objective, intent)
     return list(dict.fromkeys(urls))[:MAX_CANDIDATES]
 
 
@@ -221,6 +224,7 @@ async def _step(
     deps: Deps,
     cancel: asyncio.Event,
 ) -> None:
+    await deps.policy.refresh_flags()  # a switch flipped mid-job lands within its 5 s ttl
     try:
         url_code = await asyncio.wait_for(
             _url_denial(url, deps),

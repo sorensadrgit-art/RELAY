@@ -31,5 +31,5 @@ Put a TLS-terminating reverse proxy in front of 127.0.0.1:8000 before exposing i
 - Pause intake or a tool: `PUT /v1/admin/flags/<key>` with an admin token (see docs/RUNBOOK.md).
 - Logs: `docker compose -f deploy/staging/compose.yml logs -f api worker`. Every line carries
   `trace=<id>`; no objectives or page text are logged.
-- Backup: `docker compose -f deploy/staging/compose.yml exec db pg_dump -U relay_admin -Fc relay > relay.dump`.
+- Backup: `docker compose -f deploy/staging/compose.yml exec -T db pg_dump -U relay_admin -Fc relay > relay.dump` (`-T`: a TTY corrupts the binary dump).
   Restore and verify with `scripts/backup_drill.py compare` (CI runs the same drill on every push).

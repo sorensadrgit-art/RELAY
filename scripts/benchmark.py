@@ -83,6 +83,23 @@ def deps_for(case: dict[str, Any], engine: AsyncEngine) -> Any:
     )
 
 
+APP_TABLES = (
+    "saved_receipts",
+    "context_artifacts",
+    "usage_ledger",
+    "receipts",
+    "evidence",
+    "tool_actions",
+    "jobs",
+    "idempotency_records",
+    "task_events",
+    "tasks",
+    "profiles",
+    "audit_events",
+    "feature_flags",
+)
+
+
 async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
     await upgrade_to_head(admin_url)
     admin = create_async_engine(admin_url, poolclass=NullPool)
@@ -92,6 +109,8 @@ async def run(cases: list[dict[str, Any]], admin_url: str) -> tuple[str, bool]:
     worker_url = admin_url.replace(
         admin_url.split("//")[1].split("@")[0], f"relay_worker:{password}"
     )
+    async with admin.begin() as conn:  # leftovers from other suites would be leased first
+        await conn.execute(text(f"TRUNCATE {', '.join(APP_TABLES)}"))
     worker = create_async_engine(worker_url, poolclass=NullPool)
     by_type: dict[str, list[Outcome]] = {}
     latencies: list[float] = []
