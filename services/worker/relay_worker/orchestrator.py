@@ -31,7 +31,14 @@ from relay_worker.adapters.extract import extract_text
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import interpret
-from relay_worker.policy import PolicyController, PolicyDenied, ToolRequest, UrlPolicy, Usage
+from relay_worker.policy import (
+    TOOL_RESERVE_CENTS,
+    PolicyController,
+    PolicyDenied,
+    ToolRequest,
+    UrlPolicy,
+    Usage,
+)
 from relay_worker.providers.model import Intent, ModelProvider
 from relay_worker.providers.search import SearchProvider
 from relay_worker.queue import Job, heartbeat
@@ -252,6 +259,9 @@ async def _step(
         if (
             existing is not None and existing.state == "COMPLETED"
         ):  # replay: reuse stored verification
+            if existing.result.get("stop_code"):  # this page stopped the task before the crash
+                run.stop_code = existing.result["stop_code"]
+                return
             run.verified.extend(
                 VerifiedClaim.model_validate(v) for v in existing.result["verified"]
             )
@@ -320,9 +330,14 @@ async def _step(
     if deps.browser is not None and len(body) < deps.settings.browser_min_text_chars:
         with span("tool.action", **{"tool.name": "browser_action", "tool.seq": seq}):
             browsed = await _browse(engine, job, run, seq, url, deps, cancel)
+        if cancel.is_set():  # cancelled mid-visit: nothing more to extract from this page
+            async with engine.begin() as conn:
+                await _set_action(conn, action_id, "CANCELLED", None)
+            return
         if run.stop_code is not None:  # the page needs a human: nothing more to verify here
             async with engine.begin() as conn:
-                await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, []))
+                result = _page_result(fetched, []) | {"stop_code": run.stop_code}  # for a replay
+                await _set_action(conn, action_id, "COMPLETED", result)
             return
         if browsed is not None:
             page_action_id, page = browsed
@@ -423,11 +438,18 @@ async def _browse(
             deps.clock(),
         )
         if not decision.allowed:
-            await _set_action(conn, action_id, "DENIED", {"code": decision.code})
-            run.denied.append(decision.code or "POLICY_DENIED")
+            code = decision.code or "POLICY_DENIED"
+            annotate(**{"policy.code": code})
+            await _set_action(conn, action_id, "DENIED", {"code": code})
+            if code in STOP_CODES:  # as on the fetch path: out of time or money ends the task
+                run.stop_code = code
+            else:
+                run.denied.append(code)
             return None
         await _set_action(conn, action_id, "IN_FLIGHT", None)
-        await ledger.record(conn, run.task_id, tool_actions=1)
+        await ledger.record(
+            conn, run.task_id, tool_actions=1, est_cost_cents=TOOL_RESERVE_CENTS["browser_action"]
+        )
     try:
         remaining = (run.deadline_at - deps.clock()).total_seconds()
         rendered = await deps.browser.visit(url, deadline_s=remaining, cancel=cancel)
@@ -438,6 +460,9 @@ async def _browse(
         return None
     except (BrowserDenied, PolicyDenied) as exc:
         async with engine.begin() as conn:
+            if exc.code == "BROWSER_CANCELLED":  # the user stopped the task mid-visit
+                await _set_action(conn, action_id, "CANCELLED", None)
+                return None
             await _set_action(conn, action_id, "FAILED", {"code": exc.code})
             run.denied.append(exc.code)
             await append_event(
