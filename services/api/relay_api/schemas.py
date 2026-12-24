@@ -93,6 +93,16 @@ class PreferencesRead(BaseModel):
     large_text: bool = False
 
 
+class FlagsRead(BaseModel):
+    flags: dict[str, bool]
+
+
+class FlagWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
+
+
 class PreferencesPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

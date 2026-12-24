@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from relay_api.auth import Principal
 from relay_api.domain.contexts import attach, purge_for_task
 from relay_api.domain.events import append_event
+from relay_api.domain.flags import read_flags
 from relay_api.domain.idempotency import (
     Existing,
     Mismatch,
@@ -101,6 +102,9 @@ async def create_task(
     await conn.execute(
         text("SELECT owner_id FROM profiles WHERE owner_id = :o FOR UPDATE"), {"o": owner}
     )
+
+    if not (await read_flags(conn))["tasks.accept"]:
+        raise ApiError(503, "SERVICE_PAUSED", "RELAY is not taking new requests right now.")
 
     digest = payload_sha256(body)
     claim = await claim_idempotency(conn, owner, idempotency_key, digest)

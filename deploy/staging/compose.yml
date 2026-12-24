@@ -1,0 +1,86 @@
+# RELAY staging (Plan 5 Task 6). Validated by `docker compose config -q` in CI; never
+# deployed from CI. Worker runs in its own container with no published ports, no
+# capabilities, a read-only root and a tmpfs /tmp. The browser flag stays off unless
+# RELAY_BROWSER_ENABLED=1 is set in .env (and the worker image has no Chromium).
+name: relay-staging
+
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: relay_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: relay
+    volumes:
+      - relay_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U relay_admin -d relay"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/staging/api.Dockerfile
+    command: ["python", "deploy/staging/migrate.py"]
+    environment:
+      RELAY_ENVIRONMENT: staging
+      RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:${POSTGRES_PASSWORD:?set in .env}@db:5432/relay
+      RELAY_API_DB_PASSWORD: ${RELAY_API_DB_PASSWORD:?set in .env}
+      RELAY_WORKER_DB_PASSWORD: ${RELAY_WORKER_DB_PASSWORD:?set in .env}
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [internal]
+
+  api:
+    build:
+      context: ../..
+      dockerfile: deploy/staging/api.Dockerfile
+    command: ["uvicorn", "relay_api.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RELAY_ENVIRONMENT: staging
+      RELAY_API_DATABASE_URL: postgresql+asyncpg://relay_api:${RELAY_API_DB_PASSWORD:?set in .env}@db:5432/relay
+      RELAY_OTEL_EXPORTER: ${RELAY_OTEL_EXPORTER:-none}
+      RELAY_OTEL_ENDPOINT: ${RELAY_OTEL_ENDPOINT:-}
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [internal]
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: deploy/staging/worker.Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      RELAY_ENVIRONMENT: staging
+      RELAY_WORKER_DATABASE_URL: postgresql+asyncpg://relay_worker:${RELAY_WORKER_DB_PASSWORD:?set in .env}@db:5432/relay
+      RELAY_BROWSER_ENABLED: ${RELAY_BROWSER_ENABLED:-false}
+      RELAY_OTEL_EXPORTER: ${RELAY_OTEL_EXPORTER:-none}
+      RELAY_OTEL_ENDPOINT: ${RELAY_OTEL_ENDPOINT:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [internal]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  relay_db:

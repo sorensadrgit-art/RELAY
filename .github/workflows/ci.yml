@@ -121,6 +121,42 @@ jobs:
           exit "$status"
       - name: Fail if any integration test was skipped
         run: '! grep -E "^SKIPPED|[0-9]+ skipped" integration.log'
+      - name: Fixture benchmark (false VERIFIED must be 0) and adversarial inventory
+        run: |
+          uv run python scripts/benchmark.py --out benchmark.md
+          uv run python scripts/benchmark.py --adversarial
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: benchmark
+          path: benchmark.md
+          if-no-files-found: ignore
+      - name: Backup/restore drill (pg_dump -> pg_restore into a second database -> compare)
+        run: |
+          uv run python scripts/backup_drill.py seed --url "$RELAY_DATABASE_URL"
+          PG=${{ job.services.postgres.id }}
+          docker exec "$PG" pg_dump -U relay_admin -d relay_test -Fc -f /tmp/relay.dump
+          docker exec "$PG" createdb -U relay_admin relay_restore
+          docker exec "$PG" pg_restore -U relay_admin -d relay_restore --no-owner /tmp/relay.dump
+          uv run python scripts/backup_drill.py compare --source "$RELAY_DATABASE_URL" \
+            --restore "${RELAY_DATABASE_URL/relay_test/relay_restore}" | tee drill.md
+          test "${PIPESTATUS[0]}" -eq 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: backup-drill
+          path: drill.md
+          if-no-files-found: ignore
+
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Staging compose definition is valid
+        run: >
+          POSTGRES_PASSWORD=x RELAY_API_DB_PASSWORD=x RELAY_WORKER_DB_PASSWORD=x
+          docker compose -f deploy/staging/compose.yml config -q
 
   web:
     # Staged: runs only once the web app exists (Task 16). tests-ok tolerates
@@ -235,7 +271,7 @@ jobs:
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, browser, integration, web, e2e]
+    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

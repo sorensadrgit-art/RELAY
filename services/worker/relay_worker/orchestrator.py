@@ -26,6 +26,7 @@ from relay_api.domain.events import append_event
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
+from relay_api.telemetry import annotate, span
 from relay_worker.adapters.extract import extract_text
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
@@ -54,7 +55,15 @@ MAX_CANDIDATES = 3
 BROWSER_SEQ_OFFSET = (
     1000  # tool_actions is UNIQUE (task_id, seq); browser visits sit above the fetches
 )
-STOP_CODES = frozenset({"POLICY_DEADLINE", "POLICY_BUDGET", "POLICY_STEP_LIMIT", "NO_CANDIDATES"})
+STOP_CODES = frozenset(
+    {
+        "POLICY_DEADLINE",
+        "POLICY_BUDGET",
+        "POLICY_STEP_LIMIT",
+        "NO_CANDIDATES",
+        "POLICY_TOOL_DISABLED",
+    }
+)
 BLOCKED_MESSAGE = (
     "RELAY could not read any page for this request. Try again with a public web page address."
 )
@@ -62,6 +71,7 @@ STOP_MESSAGES = {
     "POLICY_DEADLINE": "RELAY ran out of time before it could read a page. Try a page address.",
     "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
     "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
+    "POLICY_TOOL_DISABLED": "This capability is switched off right now. Try again later.",
     "BROWSER_LOGIN": "This page needs a sign-in. RELAY never signs in; open the page yourself.",
     "BROWSER_CAPTCHA": "This page asks for a human check (CAPTCHA). Open it yourself to continue.",
     "BROWSER_PAYMENT": "This page asks for payment details. RELAY never enters payment details.",
@@ -101,7 +111,8 @@ class _Run:
 async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
     watch = asyncio.create_task(_watch(engine, job, cancel))
     try:
-        await _run(engine, job, deps, cancel)
+        with span("task.run", **{"task.id": str(job.task_id), "worker.id": job.leased_by}):
+            await _run(engine, job, deps, cancel)
     finally:
         watch.cancel()
         with suppress(asyncio.CancelledError):
@@ -109,6 +120,9 @@ async def run_job(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Eve
 
 
 async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event) -> None:
+    await (
+        deps.policy.refresh_flags()
+    )  # respects its 5 s ttl; a flipped switch lands by the next job
     async with engine.begin() as conn:
         started = await _start(conn, job.task_id, deps)
         if started is None:
@@ -121,6 +135,7 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
             cost = deps.model.estimate_cost_cents(run.objective)
             if cost:
                 await ledger.record(conn, job.task_id, est_cost_cents=cost)
+    annotate(**{"task.type": intent.task_type})
 
     candidates = await _candidates(run, intent, deps)
     if not candidates:
@@ -132,7 +147,13 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
     for seq, url in enumerate(candidates, start=1):
         if cancel.is_set():
             break
-        await _step(engine, job, run, intent, seq, url, deps, cancel)
+        attrs = {
+            "tool.name": "safe_public_fetch",
+            "tool.seq": seq,
+            "url.host": urlsplit(url).hostname,
+        }
+        with span("tool.action", **attrs):
+            await _step(engine, job, run, intent, seq, url, deps, cancel)
         if run.stop_code is not None:
             break
 
@@ -247,6 +268,7 @@ async def _step(
         )
         code = decision.code if not decision.allowed else url_code
         if code is not None:
+            annotate(**{"policy.code": code})
             await _set_action(conn, action_id, "DENIED", {"code": code})
             if code in STOP_CODES:
                 run.stop_code = code
@@ -292,7 +314,8 @@ async def _step(
     page: FetchResult | BrowserResult = fetched
     page_action_id, body, links = action_id, extracted.text, extracted.links
     if deps.browser is not None and len(body) < deps.settings.browser_min_text_chars:
-        browsed = await _browse(engine, job, run, seq, url, deps, cancel)
+        with span("tool.action", **{"tool.name": "browser_action", "tool.seq": seq}):
+            browsed = await _browse(engine, job, run, seq, url, deps, cancel)
         if run.stop_code is not None:  # the page needs a human: nothing more to verify here
             async with engine.begin() as conn:
                 await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, []))

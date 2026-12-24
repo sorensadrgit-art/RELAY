@@ -1,0 +1,103 @@
+# RELAY runbook (P0)
+
+Operate the read-only concierge: API (`relay_api`), worker (`relay_worker`), Postgres 17. Everything
+here is offline by default: mock model, fixture search, browser off, no paid calls.
+
+## Start and stop
+
+| where | start | stop |
+|---|---|---|
+| local | `uv run uvicorn relay_api.main:create_app --factory --port 8000` and `RELAY_WORKER_DATABASE_URL=... uv run python -m relay_worker.main` | Ctrl-C; the worker finishes or abandons its current lease (30 s) |
+| staging | `docker compose -f deploy/staging/compose.yml --env-file deploy/staging/.env up -d --build` | `... down` (keeps the `relay_db` volume); `... down -v` destroys data, ask first |
+
+Health: `curl -fs http://127.0.0.1:8000/v1/health`. Migrations run in the `migrate` service before
+api/worker start; locally run `uv run python -m relay_api.migrate upgrade` with the admin URL.
+
+## Kill switches
+
+Two layers. Environment variables are the master; the flags table can only switch things off.
+
+| switch | effect | how |
+|---|---|---|
+| `tasks.accept` flag = false | `POST /v1/tasks` returns 503 `SERVICE_PAUSED`; existing tasks keep running and stay readable | `PUT /v1/admin/flags/tasks.accept {"enabled": false}` |
+| `tool.safe_public_fetch` flag = false | every running task stops as BLOCKED `POLICY_TOOL_DISABLED` at its next step; no new pages are read | `PUT /v1/admin/flags/tool.safe_public_fetch {"enabled": false}` |
+| `tool.public_search` flag = false | search denied; tasks that need candidates block | same pattern |
+| `tool.browser_action` flag = false | browser fallback denied; fetch-only flow continues | same pattern |
+| `RELAY_BROWSER_ENABLED=false` (default) | browser never starts; the flag cannot turn it on | env, restart worker |
+| stop the worker | leases expire after 30 s; queued tasks wait; running ones are replayed by the next worker | `docker compose stop worker` |
+
+Admin calls need a JWT whose `role` claim is `admin` (dev: `uv run python scripts/dev_token.py admin`).
+Every change writes `audit_events (actor, action='set_flag', target, meta)`. The worker refreshes flags
+every 5 s and keeps the last known values if the database is unreachable. `GET /v1/admin/flags` shows
+the effective values; a user-role token gets 403 and no audit row.
+
+## Incident steps
+
+1. Pause intake (`tasks.accept` → false). Users see "RELAY is not taking new requests right now."
+2. If pages are being read wrongly or a site must not be touched: `tool.safe_public_fetch` → false.
+   Running tasks end BLOCKED with "This capability is switched off right now. Try again later."
+3. Find the trace: every log line has `trace=<id>`; spans `http.request`, `task.run`, `tool.action`
+   carry task id, type, state, tool name/seq, policy code, host and worker id, nothing else.
+4. Fix, redeploy, run the benchmark and drill in CI, then flip the flags back (`enabled: true`).
+5. Record what happened in `docs/evidence/` with the run links; the audit table has the timeline.
+
+## Recovery after a worker crash
+
+A job is leased for 30 s and heart-beaten during fetch, browse and verify. A dead worker's lease
+expires and the next `run_once` re-leases the job; tool actions already COMPLETED are replayed from
+the database (the second worker never refetches them), and a lease lost mid-step writes nothing
+(`LeaseLost`). Expect at most one duplicated tool action after a crash between action completion and
+its heartbeat. A task stuck in RUNNING with an expired lease is picked up automatically; nothing
+manual is needed. The idle sweep deletes expired `context_artifacts` every pass.
+
+## Backup and restore
+
+Backup (staging):
+
+```sh
+docker compose -f deploy/staging/compose.yml exec db pg_dump -U relay_admin -Fc relay > relay-$(date +%F).dump
+```
+
+Restore into a scratch database and verify before touching production data:
+
+```sh
+docker compose -f deploy/staging/compose.yml exec db createdb -U relay_admin relay_restore
+docker compose -f deploy/staging/compose.yml exec -T db pg_restore -U relay_admin -d relay_restore --no-owner < relay-YYYY-MM-DD.dump
+uv run python scripts/backup_drill.py compare --source <admin url>/relay --restore <admin url>/relay_restore
+```
+
+`compare` prints per-table counts and the receipt digest from both sides and exits 1 on any
+difference. CI runs the same drill (seed → pg_dump → pg_restore → compare) on every push to the
+integration database; the result is the `backup-drill` artifact.
+
+## Migration rollback
+
+Every migration has a `downgrade`. `uv run python -m relay_api.migrate downgrade` goes to base
+(destroys the schema); for one step use alembic directly from `services/api`:
+`uv run alembic downgrade -1`. Take a backup first. Migration 0004 (flags `updated_by`, write grant)
+downgrades cleanly; 0001 to 0003 drop tables.
+
+## Observability
+
+- Exporter: `RELAY_OTEL_EXPORTER=none|console|otlp`, `RELAY_OTEL_ENDPOINT=http://collector:4318/v1/traces`.
+- Logs: `%(asctime)s %(levelname)s %(name)s trace=%(trace_id)s %(message)s`, level `RELAY_LOG_LEVEL`.
+- Never present in spans or logs: objectives, page text, URL paths or queries, tokens, claim values.
+  The allowlist is `relay_api.telemetry.ALLOWED_ATTRIBUTES`; the e2e job greps server logs for page
+  text and objectives on every run.
+
+## Deploy gate checklist (spec §10)
+
+| gate | value | source |
+|---|---|---|
+| unit / integration / browser / web / e2e green | required check `tests-ok` | CI |
+| zero false VERIFIED | 0 on the 13 fixture cases | `benchmark.md` artifact |
+| adversarial inventory ≥ 20 real tests | 33 | `scripts/benchmark.py --adversarial` |
+| ≥ 90% correct held-out, ≥ 95% claim correctness | not measured (needs live model + public pages) | — |
+| p50 ≤ 15 s, p95 ≤ 60 s simple task | fixture latency in `benchmark.md`; e2e p50 gate green | CI |
+| progress event ≤ 2 s, stop ack ≤ 2 s | met | e2e latency step |
+| cost ledger | reserved cents per case in `benchmark.md` (mock model) | CI |
+| backup/restore drill | passes on every push | `backup-drill` artifact |
+| staging definition valid | `staging` job | CI |
+| staging brought up with TLS proxy | not done | owner |
+| independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
+| human approval before deploy | required | owner |
