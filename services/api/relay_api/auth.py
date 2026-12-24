@@ -65,6 +65,13 @@ def _unauthenticated(reason: str) -> ApiError:
     )
 
 
+async def require_admin(request: Request) -> Principal:
+    principal = await current_principal(request)
+    if principal.role != "admin":
+        raise ApiError(403, "FORBIDDEN", "Admin role required")
+    return principal
+
+
 async def current_principal(request: Request) -> Principal:
     header = request.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
