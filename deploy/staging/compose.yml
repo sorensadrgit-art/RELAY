@@ -42,6 +42,12 @@ services:
     environment:
       RELAY_ENVIRONMENT: staging
       RELAY_API_DATABASE_URL: postgresql+asyncpg://relay_api:${RELAY_API_DB_PASSWORD:?set in .env}@db:5432/relay
+      # Token verification: the hosted issuer's JWKS, or (staging only) the dev public key.
+      RELAY_JWT_ISSUER: ${RELAY_JWT_ISSUER:-https://dev.relay.invalid}
+      RELAY_JWT_AUDIENCE: ${RELAY_JWT_AUDIENCE:-relay}
+      RELAY_JWT_JWKS_URL: ${RELAY_JWT_JWKS_URL:-}
+      RELAY_JWT_DEV_PUBLIC_KEY_PEM: ${RELAY_JWT_DEV_PUBLIC_KEY_PEM:-}
+      RELAY_WEB_ORIGINS: ${RELAY_WEB_ORIGINS:-["http://localhost:3000"]}
       RELAY_OTEL_EXPORTER: ${RELAY_OTEL_EXPORTER:-none}
       RELAY_OTEL_ENDPOINT: ${RELAY_OTEL_ENDPOINT:-}
     ports:

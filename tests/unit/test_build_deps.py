@@ -37,3 +37,35 @@ def test_browser_adapter_only_when_enabled() -> None:
     assert isinstance(
         build_deps(Settings(environment="test", browser_enabled=True)).browser, BrowserAdapter
     )
+
+
+def test_build_deps_wires_gemini_and_tavily_when_selected() -> None:
+    from relay_worker.providers.gemini import GeminiModelProvider
+    from relay_worker.providers.tavily import TavilySearchProvider
+
+    settings = Settings(
+        environment="test",
+        model_provider="gemini",
+        gemini_api_key="k",
+        search_provider="tavily",
+        tavily_api_key="t",
+    )
+    deps = build_deps(settings)
+    assert isinstance(deps.model, GeminiModelProvider)
+    assert isinstance(deps.search, TavilySearchProvider)
+    assert deps.model.estimate_cost_cents("x") == settings.model_cost_cents
+
+
+def test_a_live_provider_without_its_key_refuses_to_start() -> None:
+    import pytest
+
+    with pytest.raises(RuntimeError, match="GEMINI_API_KEY"):
+        build_deps(Settings(environment="test", model_provider="gemini"))
+    with pytest.raises(RuntimeError, match="TAVILY_API_KEY"):
+        build_deps(Settings(environment="test", search_provider="tavily"))
+
+
+def test_provider_keys_never_appear_in_settings_repr_or_dump() -> None:
+    s = Settings(environment="test", gemini_api_key="gm-secret-1", tavily_api_key="tv-secret-2")
+    blob = repr(s) + str(s.model_dump()) + s.model_dump_json()
+    assert "gm-secret-1" not in blob and "tv-secret-2" not in blob

@@ -27,6 +27,15 @@ class Principal:
 class TokenVerifier:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        if (
+            settings.environment in ("staging", "prod")
+            and settings.jwt_jwks_url is None
+            and settings.jwt_dev_public_key_pem is None
+        ):
+            raise RuntimeError(
+                f"{settings.environment} API needs RELAY_JWT_JWKS_URL"
+                + (" or RELAY_JWT_DEV_PUBLIC_KEY_PEM" if settings.environment == "staging" else "")
+            )
         self._jwks = jwt.PyJWKClient(settings.jwt_jwks_url) if settings.jwt_jwks_url else None
 
     def _key(self, token: str) -> Any:
@@ -49,10 +58,21 @@ class TokenVerifier:
             owner_id = UUID(str(claims["sub"]))
         except (jwt.PyJWTError, ValueError) as exc:
             raise _unauthenticated(type(exc).__name__) from None
-        role = claims.get("role", "user")
+        role = _claim_path(claims, self._settings.jwt_role_claim)
+        if role is None:
+            role = "user"
         if role not in _ROLES:
             raise _unauthenticated("InvalidRole")
         return Principal(owner_id=owner_id, role=role)
+
+
+def _claim_path(claims: dict[str, Any], path: str) -> Any:
+    node: Any = claims
+    for part in path.split("."):
+        if not isinstance(node, dict):
+            return None
+        node = node.get(part)
+    return node
 
 
 def _unauthenticated(reason: str) -> ApiError:

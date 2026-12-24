@@ -132,3 +132,47 @@ def test_jwks_issuer_accepts_token_and_rejects_unknown_kid(
     )
     _assert_unauthenticated(_get(client, unknown))
     _assert_unauthenticated(_get(client, dev_keys.mint(owner)))  # no kid at all
+
+
+def test_supabase_shaped_token_is_accepted_with_a_role_claim_path(
+    dev_keys: DevKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Hosted issuers put their own value in `role` (Supabase: "authenticated"); RELAY's
+    role then lives at a configurable claim path and defaults to user when absent."""
+    import jwt
+    from jwt.algorithms import ECAlgorithm
+
+    jwk = ECAlgorithm.to_jwk(dev_keys.private.public_key(), as_dict=True)
+    jwks = {"keys": [{**jwk, "kid": "k1", "alg": "ES256", "use": "sig"}]}
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", lambda self: jwks)
+    issuer = "https://ref.supabase.co/auth/v1"
+    settings = Settings(
+        environment="test",
+        jwt_issuer=issuer,
+        jwt_audience="authenticated",
+        jwt_jwks_url=f"{issuer}/.well-known/jwks.json",
+        jwt_role_claim="app_metadata.relay_role",
+    )
+    app: FastAPI = create_app(settings)
+
+    @app.get("/whoami")
+    async def whoami(principal: Principal = Depends(current_principal)) -> dict[str, str]:  # noqa: B008
+        return {"owner_id": str(principal.owner_id), "role": principal.role}
+
+    client = TestClient(app)
+    owner = uuid.uuid4()
+    base = {
+        **standard_claims(str(owner)),
+        "iss": issuer,
+        "aud": "authenticated",
+        "role": "authenticated",
+        "app_metadata": {"provider": "email"},
+    }
+
+    def mint(claims: dict[str, object]) -> str:
+        return jwt.encode(claims, dev_keys.private, algorithm="ES256", headers={"kid": "k1"})
+
+    assert _get(client, mint(base)).json() == {"owner_id": str(owner), "role": "user"}
+    admin = {**base, "app_metadata": {"relay_role": "admin"}}
+    assert _get(client, mint(admin)).json()["role"] == "admin"
+    _assert_unauthenticated(_get(client, mint({**base, "app_metadata": {"relay_role": "root"}})))

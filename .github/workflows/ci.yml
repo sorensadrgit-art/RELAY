@@ -150,13 +150,49 @@ jobs:
 
   staging:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
       - name: Staging compose definition is valid
         run: >
           POSTGRES_PASSWORD=x RELAY_API_DB_PASSWORD=x RELAY_WORKER_DB_PASSWORD=x
           docker compose -f deploy/staging/compose.yml config -q
+      - name: Bring staging up (build both images, migrate, api, worker)
+        run: |
+          uv run python scripts/dev_token.py > tok.json
+          POSTGRES_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_API_DB_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_WORKER_DB_PASSWORD="$(openssl rand -hex 16)"
+          RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
+          export POSTGRES_PASSWORD RELAY_API_DB_PASSWORD RELAY_WORKER_DB_PASSWORD RELAY_JWT_DEV_PUBLIC_KEY_PEM
+          # Later steps (logs, tear down) interpolate the same variables: ephemeral
+          # random passwords and a public key, so the job env may carry them.
+          for v in POSTGRES_PASSWORD RELAY_API_DB_PASSWORD RELAY_WORKER_DB_PASSWORD; do
+            echo "$v=${!v}" >> "$GITHUB_ENV"
+          done
+          { echo "RELAY_JWT_DEV_PUBLIC_KEY_PEM<<PEM_EOF"; echo "$RELAY_JWT_DEV_PUBLIC_KEY_PEM"; echo "PEM_EOF"; } >> "$GITHUB_ENV"
+          docker compose -f deploy/staging/compose.yml up -d --build
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8000/v1/health && break; sleep 2; done
+          curl -fs http://127.0.0.1:8000/v1/health
+      - name: Smoke (health, task round trip, events, receipt, cancel, 401)
+        run: RELAY_SMOKE_TOKEN="$(jq -r .token tok.json)" uv run python scripts/staging_smoke.py http
+      - name: No objective or page text in container logs
+        run: |
+          docker compose -f deploy/staging/compose.yml logs --no-color api worker migrate > staging.log
+          uv run python scripts/staging_smoke.py logs staging.log
+          echo "staging.log $(wc -l < staging.log) lines"
+      - name: Container state and log tail on failure
+        if: failure()
+        run: |
+          docker compose -f deploy/staging/compose.yml ps -a
+          docker compose -f deploy/staging/compose.yml logs --no-color --tail 40 migrate api worker 2>&1 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' | sed 's/^/::error title=staging logs::/'; echo
+      - name: Tear down
+        if: always()
+        run: docker compose -f deploy/staging/compose.yml down -v --remove-orphans
 
   web:
     # Staged: runs only once the web app exists (Task 16). tests-ok tolerates
@@ -268,10 +304,56 @@ jobs:
             docs/evidence/plan1
           if-no-files-found: ignore
 
+  hosted-auth:
+    # Real issuer check (Supabase). Runs only when the owner has set the secrets; the
+    # steps are skipped otherwise so tests-ok still aggregates a success.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELAY_SUPABASE_URL: ${{ secrets.RELAY_SUPABASE_URL }}
+      RELAY_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.RELAY_SUPABASE_PUBLISHABLE_KEY }}
+    steps:
+      - if: env.RELAY_SUPABASE_URL == ''
+        run: echo "::notice title=hosted-auth::RELAY_SUPABASE_URL secret not set, live issuer check skipped"
+      - uses: actions/checkout@v7
+        if: env.RELAY_SUPABASE_URL != ''
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: env.RELAY_SUPABASE_URL != ''
+        with:
+          enable-cache: true
+      - if: env.RELAY_SUPABASE_URL != ''
+        run: uv sync --all-groups
+      - name: Anonymous sign-in, JWKS verification, tamper and HS256 rejection
+        if: env.RELAY_SUPABASE_URL != ''
+        run: uv run python scripts/hosted_auth_check.py
+
+  providers-live:
+    # Free-tier live providers (Gemini, Tavily). Runs only when the owner has set both
+    # keys as secrets; otherwise the steps are skipped and the job still succeeds.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
+      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
+    steps:
+      - if: env.RELAY_GEMINI_API_KEY == '' || env.RELAY_TAVILY_API_KEY == ''
+        run: echo "::notice title=providers-live::RELAY_GEMINI_API_KEY / RELAY_TAVILY_API_KEY not set, live provider smoke skipped"
+      - uses: actions/checkout@v7
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+      - uses: astral-sh/setup-uv@v10.4.2
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        with:
+          enable-cache: true
+      - if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        run: uv sync --all-groups
+      - name: One intent, one extraction, one search against the live free tiers
+        if: env.RELAY_GEMINI_API_KEY != '' && env.RELAY_TAVILY_API_KEY != ''
+        run: uv run python scripts/provider_smoke.py
+
   tests-ok:
     # Required status check for branch protection on main. Explicit
     # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
-    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, web, e2e]
+    needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, hosted-auth, providers-live, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:

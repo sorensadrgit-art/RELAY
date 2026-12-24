@@ -2,14 +2,14 @@
 
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RELAY_", extra="ignore", env_ignore_empty=True)
 
-    environment: Literal["dev", "test", "prod"] = "dev"
+    environment: Literal["dev", "test", "staging", "prod"] = "dev"
     # Admin (migrations). The API never connects with this.
     database_url: str = "postgresql+asyncpg://relay:relay@127.0.0.1:5432/relay"
     # relay_api role (RLS enforced). Unset => the API fails closed with 503.
@@ -25,8 +25,18 @@ class Settings(BaseSettings):
     jwt_audience: str = "relay"
     jwt_jwks_url: str | None = None
     jwt_dev_public_key_pem: str | None = None
-    model_provider: Literal["mock"] = "mock"
-    search_provider: Literal["fixture"] = "fixture"
+    # Dotted claim path holding RELAY's role (user|admin); absent means user. Hosted issuers
+    # use `role` for their own value (Supabase: "authenticated"), so point this elsewhere,
+    # e.g. app_metadata.relay_role.
+    jwt_role_claim: str = "role"
+    # Providers: mock/fixture are the offline defaults. gemini and tavily are free-tier live
+    # adapters; their keys are SecretStr read from env and never printed.
+    model_provider: Literal["mock", "gemini"] = "mock"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash-lite"
+    model_cost_cents: int = 1  # flat reserve per live model call against cost_cap_cents
+    search_provider: Literal["fixture", "tavily"] = "fixture"
+    tavily_api_key: SecretStr | None = None
     browser_enabled: bool = False
     browser_time_s: int = 60  # spec default: browser time per visit
     browser_min_text_chars: int = 200  # fetch text shorter than this tries the browser
@@ -42,6 +52,6 @@ class Settings(BaseSettings):
     def _dev_issuer_never_in_prod(self) -> "Settings":
         if self.environment == "prod" and self.jwt_dev_public_key_pem is not None:
             raise ValueError("RELAY_JWT_DEV_PUBLIC_KEY_PEM must not be set in prod")
-        if self.environment == "prod" and self.jwt_jwks_url is None:
-            raise ValueError("RELAY_JWT_JWKS_URL is required in prod")
+        # Key presence is checked by the API's TokenVerifier, not here: the worker shares
+        # these settings and never verifies a token.
         return self
