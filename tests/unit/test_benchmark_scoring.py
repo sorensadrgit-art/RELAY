@@ -342,7 +342,31 @@ def test_a_name_that_could_mean_several_facts_is_not_judged() -> None:
     assert _claims({"phone": "215-555-0100"}, {"tty_phone": "215-555-0199"}) == (0, 0, 1)
 
 
-def test_a_contradiction_next_to_a_correct_fact_is_named_in_the_reason() -> None:
+@pytest.mark.parametrize("status", ["VERIFIED", "PARTIAL"])
+def test_a_contradicting_claim_fails_the_case_even_next_to_the_right_fact(status: str) -> None:
     case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"adult_fee": "$29"}}}
+    out = score(case, status, {"adult_fee": "$29", "adult_ticket_price": "$99"}, None)
+    assert not out.correct
+    assert out.false_verified is (status == "VERIFIED")
+    assert out.reason == "adult_ticket_price: '$99' contradicts adult_fee '$29'"
+
+
+def test_a_contradiction_next_to_a_missing_fact_is_still_a_false_verified() -> None:
+    facts = {"adult_fee": "$29", "parking_fee": "$25"}
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": facts}}
     out = score(case, "VERIFIED", {"adult_fee": "$29", "adult_ticket_price": "$99"}, None)
-    assert out.reason == "ok; contradicting claim adult_ticket_price: '$99' != '$29'"
+    assert out.false_verified and "parking_fee: missing" in out.reason
+
+
+def test_a_wrong_fact_is_reported_once() -> None:
+    case = {"expect": {"status": "PARTIAL", "confirmed": {"adult_fee": "$29"}}}
+    out = score(case, "PARTIAL", {"adult_ticket_price": "$99"}, None)
+    assert out.reason == "adult_fee: '$99' != '$29'"
+
+
+def test_other_text_about_the_same_subject_is_not_a_contradiction() -> None:
+    """Two prices for one fact conflict; two sentences about admission need not."""
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    got = {"admission": "free", "admission_policy": "timed tickets required"}
+    out = score(case, "VERIFIED", got, None)
+    assert out.correct and (out.claims_right, out.claims_judged, out.claims_unjudged) == (1, 1, 1)

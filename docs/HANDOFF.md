@@ -86,13 +86,16 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   `INCOMPLETE` and cannot satisfy a gate. At 10 requests a minute the 360-request ceiling
   needs 36 minutes, so a worst-case run would end incomplete: raise `--rpm` if the key allows
   it, or raise all three limits together.
+- **A contradicting claim fails its case** (owner decision, 2026-12-24), even when the right
+  value is confirmed too; on a VERIFIED receipt it is a false VERIFIED. A claim contradicts a
+  known fact when its name points at exactly that fact and the value differs. For prices,
+  dates, phones and links a more or less specific name counts (`adult_ticket_price` against
+  `adult_fee`); free text needs the same words. A price for something narrower can therefore be
+  flagged wrongly, so read the case's line before acting on a false VERIFIED.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a
-  `claim correctness: x/y judged claims` line. Every confirmed claim whose name points at
-  exactly one known fact is judged; the rest are only counted. Two owner decisions: whether
-  that is what spec §10 means by "material source claim correctness", and whether a
-  contradicting claim should fail its case. Today, when every expected fact was found, a
-  wrong claim under another name lowers this figure and is named on the case's line, but the
-  case still counts as correct, even on a VERIFIED receipt.
+  `claim correctness: x/y judged claims` line, judged by the same rule. Claims that match no
+  single known fact are only counted. Whether that is what spec §10 means by "material source
+  claim correctness" is an owner decision.
 - **`responseSchema` is deprecated** in Google's `generateContent` reference in favour of
   `generationConfig.responseFormat.text` (`mimeType: APPLICATION_JSON` plus JSON Schema, so
   lowercase types and no `nullable`). Read 2026-12-24: no removal date found, the old form is

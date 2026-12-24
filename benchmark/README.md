@@ -67,4 +67,5 @@ unordered bag of values. Name expected fields with the identity words the object
 (`franklin_institute_adult_fee`, not `option1_fee`). Single-word free text must match exactly
 after normalization; a multi-word phrase matches inside un-negated model text. Every expected
 fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
-false VERIFIED; a fact the model never confirmed makes the case incorrect but not false.
+false VERIFIED, even when the right value is confirmed too under another name (that also
+fails a PARTIAL case); a fact the model never confirmed makes the case incorrect but not false.

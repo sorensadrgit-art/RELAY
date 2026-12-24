@@ -1,6 +1,7 @@
 """Benchmark scoring (spec §10). Deterministic: a case is correct when the receipt
 status matches and every expected confirmed field has the expected normalized
-value; a VERIFIED receipt the case did not expect is a false VERIFIED. No judge model."""
+value and no confirmed claim contradicts one. A VERIFIED receipt that the case did not
+expect, or that carries a wrong fact, is a false VERIFIED. No judge model."""
 
 import asyncio
 import re
@@ -64,6 +65,14 @@ def score(
     against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
     bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
     claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
+    # A second value for a known fact fails the case even when the right one is there too: the
+    # reader of the receipt cannot tell which to believe.
+    reported = {w.split(":", 1)[0] for w in wrong}
+    wrong += [
+        f"{n}: {confirmed[n]!r} contradicts {against[n]} {facts[against[n]]!r}"
+        for n in bad
+        if against[n] not in reported
+    ]
     if wrong:
         # A VERIFIED receipt with a contradicting fact is the worst outcome.
         return Outcome(
@@ -75,10 +84,7 @@ def score(
         )
     if missing:
         return Outcome(False, False, "missing: " + ", ".join(missing), status, *claims)
-    # Still correct: every expected fact was found. The contradiction counts against claim
-    # correctness and is named here; failing the case on it is a scoring-rule decision.
-    also = [f"contradicting claim {n}: {confirmed[n]!r} != {facts[against[n]]!r}" for n in bad]
-    return Outcome(True, False, "; ".join(["ok", *also]), status, *claims)
+    return Outcome(True, False, "ok", status, *claims)
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
@@ -98,7 +104,8 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
     """The one expected fact a confirmed claim is about, else None. Stricter than
     _same_identity, so another fact is not called wrong: same kind, and one name's identity
     words contain the other's (adult_ticket_price ~ adult_fee, not program_location ~
-    program_name). The closest wins; a tie or a bare name (phone) is nobody's."""
+    program_name). Free text needs the same words: two sentences about admission can both be
+    true, two prices cannot. The closest wins; a tie or a bare name (phone) is nobody's."""
     if name in facts:
         return name
     ident = _identity(name)
@@ -106,7 +113,9 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
     for fact in facts:
         other = _identity(fact)
         shared = ident & other
-        if shared and shared in (ident, other) and kind_for(fact) == kind_for(name):
+        if kind_for(fact) != (kind := kind_for(name)) or not shared:
+            continue
+        if ident == other or (kind != "text" and shared in (ident, other)):
             near.setdefault((ident == other, len(shared)), []).append(fact)
     best = near[max(near)] if near else []
     return best[0] if len(best) == 1 else None
