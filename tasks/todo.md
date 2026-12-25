@@ -224,6 +224,7 @@ The only gate before the first real score, in this order:
 - [x] Offline readiness, fourth pass (2026-12-25): a claim lost to a field name written differently is kept, every other dropped claim is counted in the report. Pull request 35 (third pass) merged as `822204c`, `main` CI 12 of 12 (run 51817912288)
 - [x] Offline readiness, fifth pass (2026-12-25): the scorer compared addresses and opening hours letter by letter and could report a right answer as a false VERIFIED; now by street line and by days and times. Pull request 36 (fourth pass) merged as `210cc1d`, `main` CI 12 of 12 (run 51820714275)
 - [x] Offline readiness, sixth pass (2026-12-25): "Adults 18-64: $29" was read as $18 and a phone number with an extension or hours was dropped, both by the worker; the scorer accepted "$29-34" and "from $29" as $29 and called "no entrance fee" a false VERIFIED. Pull request 37 (fifth pass) merged as `7c51951`, `main` CI 12 of 12 (run 51827979436)
+- [x] Offline readiness, seventh pass (2026-12-25): "there is no entrance fee" counts as "free", with the same limits (owner decision). Pull request 38 (sixth pass) merged as `74ea68b`
 - [ ] **HELD 1** Owner: no-billing Gemini key saved as `RELAY_GEMINI_API_KEY` (GitHub Actions secret)
 - [ ] **HELD 2** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day and how many are left today)
 - [ ] **HELD 3** Owner: explicit go for one live run

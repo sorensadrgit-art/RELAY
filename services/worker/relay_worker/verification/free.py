@@ -13,8 +13,18 @@ def _words(text: str) -> frozenset[str]:
     return frozenset(text.split())
 
 
+# "There is no entrance fee" says that admission is free (owner decision, 2026-12-25). It is read
+# as "free entrance", so every limit on "free" applies to it too.
+_NO_FEE = re.compile(
+    r"\b(?:there(?: is| are|['\u2019]s) )?no "
+    r"(?:(?P<fee>(?:general )?(?:admission|entrance|entry)) (?:fees?|charges?)"
+    r"|(?:fee|charge) for (?P<for>admission|entrance|entry))"
+    r"(?: (?:is |are )?(?:charged|required|collected))?(?![\w-])",
+    re.IGNORECASE,
+)
 FREE_VALUE = re.compile(
     r"(?:(?:admission|entry|entrance) )?free(?: (?:admission|entry|entrance|of charge))?"
+    rf"|(?i:{_NO_FEE.pattern})"
 )
 _ADMISSION = _words("admission admissions admittance entry entrance ticket tickets")
 _EXTRAS = _words(
@@ -161,6 +171,13 @@ _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\d))+[.;!?]?")  # keeps its end mark
 _CLAUSE = re.compile(r",(?!\d)|\b(?:but|while|although|though|plus)\b")
 
 
+def _as_free(text: str) -> str:
+    # A capital still starts a new statement; a small letter goes on with the line above.
+    return _NO_FEE.sub(
+        lambda m: f"{'Free' if m[0][0].isupper() else 'free'} {m['fee'] or m['for']}", text
+    )
+
+
 def means_free(field: str, value: str) -> bool:
     """The claimed value says free and states no limit of its own: "free", "$0", "always free",
     "Admission is free". "Free for members" is another claim: it carries its condition."""
@@ -289,7 +306,8 @@ def says_free(field: str, excerpt: str, site: str = "") -> bool:
     fee = _Fee(words, site.lower())
     text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
     found = False
-    lines = _join_lines(text, fee).split("\n")
+    # Again once joined: the words may be spread over two lines.
+    lines = _as_free(_join_lines(_as_free(text), fee)).split("\n")
     for n, line in enumerate(lines):
         for sentence in _SENTENCE.findall(line):
             verdict = fee.verdict(sentence)

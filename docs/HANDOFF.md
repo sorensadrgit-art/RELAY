@@ -24,7 +24,9 @@ operator's view in `docs/RUNBOOK.md`.
 destination fixes, "free" as a price, the scorer fixes, live runs that only a person can
 start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: held for the
 owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
-kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33.
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 38 (dependency register, whole-value
+quotes, field names, and how prices, phones, addresses and hours are read and scored) are merged
+too; the owner approved 38 by name.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
@@ -131,11 +133,10 @@ in to the free Supabase project once per run.
   must be quoted word for word.**
   "Ages 13-17 $29" is not confirmed by "Ages 13-17 $19. Ages 18-64 $29". Sources that give
   different extensions disagree.
-- **Not decided (owner):** a page that says "there is no entrance fee" and never "free" does not
-  confirm the value "free"; the rule asks for the word itself. It is confirmed only when the
-  model gives the page's own words under a name without "fee" (`admission`). In the first score,
-  look for "free" facts that are missing for this reason before changing the rule: it guards
-  against a false VERIFIED.
+- **"There is no entrance fee" counts as "free"** (owner decision, 2026-12-25), with the same limits: "on Sundays" or "for
+  members" withdraws it. So do "no admission fee", "no entry charge" and "no charge for
+  admission". Not covered, so still unconfirmed: "does not charge an entrance fee", "no fee to
+  enter". Read every "free" fact in the first score by hand.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line has anything but
   `finish`, `blocked` or `unparseable`, the score includes provider trouble and is not a clean
