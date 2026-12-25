@@ -224,6 +224,7 @@ jobs:
     needs: detect
     if: ${{ needs.detect.outputs.web == 'true' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15  # a stalled browser download once held the job for as long as it liked
     services:
       postgres:
         image: postgres:17
