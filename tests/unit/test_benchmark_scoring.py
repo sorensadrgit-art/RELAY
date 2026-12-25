@@ -936,3 +936,47 @@ def test_another_street_address_under_location_is_a_wrong_answer() -> None:
     assert score(ADDRESS_CASE, "VERIFIED", confirmed, None).false_verified
     confirmed = {"parking_location": "15 Main Street", "phone": "215-686-5322"}
     assert score(ADDRESS_CASE, "VERIFIED", confirmed, None).reason == "missing: address"
+
+
+@pytest.mark.parametrize(
+    "places",
+    [
+        {"location": "15 Main Street", "venue": "1901 Vine Street"},
+        {"venue": "1901 Vine Street", "location": "15 Main Street"},
+        {"address": "1901 Vine Street", "location": "15 Main Street"},
+    ],
+)
+def test_a_second_street_address_contradicts_the_right_one(places: dict[str, str]) -> None:
+    out = score(ADDRESS_CASE, "VERIFIED", {**places, "phone": "215-686-5322"}, None)
+    assert not out.correct and out.false_verified
+
+
+def test_the_same_address_twice_is_no_contradiction() -> None:
+    places = {
+        "address": "1901 Vine Street",
+        "location": "1901 Vine St, Philadelphia",
+        "venue": "Hall",
+    }
+    assert score(ADDRESS_CASE, "VERIFIED", {**places, "phone": "215-686-5322"}, None).correct
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "2 blocks from",
+        "Across from",
+        "Next to",
+        "Near",
+        "Behind",
+        "Opposite",
+        "5 minutes from",
+        "Around the corner from",
+        "Between 12th and",
+        "Formerly at",
+        "Just off",
+    ],
+)
+def test_a_place_described_by_the_address_is_not_the_address(before: str) -> None:
+    assert _address(f"{before} 440 N. Broad Street").false_verified
+    given = {"location": f"{before} 1901 Vine Street", "phone": "215-686-5322"}
+    assert score(ADDRESS_CASE, "VERIFIED", given, None).reason == "missing: address"

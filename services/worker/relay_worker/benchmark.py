@@ -62,8 +62,12 @@ def score(
         near = {field: got} if got is not None else _same_identity(field, confirmed, facts)
         # A street address is often called the location. A vaguer one ("Center City") is no
         # answer and no contradiction.
-        also = list(_places(field, confirmed, facts).values()) if got is None else []
-        if any(_matches(v, want, kind) for v in [*near.values(), *also]):
+        places = _places(field, confirmed, facts)
+        elsewhere = [v for v in places if _street_line(v) and not _matches(v, want, kind)]
+        if elsewhere:  # even next to the right one: the reader cannot tell which to believe
+            wrong.append(f"{field}: {elsewhere[0]!r} != {want!r}")
+            continue
+        if any(_matches(v, want, kind) for v in [*near.values(), *places]):
             continue
         # Only a value of the same kind can be the wrong answer: an address does not
         # contradict a phone number. The value decides when the name does not say. Whatever
@@ -73,7 +77,6 @@ def score(
             for k, v in near.items()
             if (k == field or _answers(k, v, field, want, kind)) and not _lacks_days(v, want, kind)
         ]
-        rivals += [v for v in also if _street_line(v)]
         if rivals:
             wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
         else:
@@ -168,16 +171,17 @@ def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -
     return left[0] if len(left) == 1 else None
 
 
-def _places(field: str, confirmed: dict[str, str], facts: dict[str, str]) -> dict[str, str]:
-    """Locations that are about this address, by the same rules as any other name."""
+def _places(field: str, confirmed: dict[str, str], facts: dict[str, str]) -> list[str]:
+    """What the receipt gives as the location this address is about, by the same rules as any
+    other name. One by one: a location and a venue can disagree."""
     if "address" not in _identity(field):
-        return {}
-    renamed = {
-        re.sub(r"location|venue", "address", k.lower()): v
-        for k, v in confirmed.items()
-        if {"location", "venue"} & _identity(k)
-    }
-    return _same_identity(field, renamed, facts)
+        return []
+    return [
+        value
+        for name, value in confirmed.items()
+        if {"location", "venue"} & _identity(name)
+        and _same_identity(field, {re.sub("location|venue", "address", name.lower()): value}, facts)
+    ]
 
 
 def _something_else(name: str, fact: str) -> bool:
@@ -248,7 +252,11 @@ _QUADRANTS = {"nw", "ne", "sw", "se"}
 _COMPASS = {"n": "north", "s": "south", "e": "east", "w": "west"}
 
 
-_DISTANCE = {"block", "blocks", "mile", "miles", "minute", "minutes", "from", "near"}
+# Before a street address these make it a landmark: "2 blocks from 440 N. Broad Street".
+_RELATIVE = frozenset(
+    "block blocks mile miles minute minutes from near nearby across behind opposite next beside "
+    "between around off formerly former previously".split()
+)
 
 
 def _street_line(text: str) -> tuple[str, ...]:
@@ -263,7 +271,7 @@ def _street_line(text: str) -> tuple[str, ...]:
             start = i  # the last number before the street: "Building 1, 440 N. Broad Street"
         elif start is not None and i - start >= 2 and word in _STREET_TYPES.values():
             line = words[start : i + 1]
-            if len(line) > 7 or _DISTANCE & set(line):
+            if len(line) > 7 or _RELATIVE & set(words[:i]):
                 return ()
             return tuple(line + [q for q in words[i + 1 : i + 2] if q in _QUADRANTS])
     return ()
