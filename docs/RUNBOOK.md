@@ -92,7 +92,7 @@ downgrade`, which goes to base and destroys the schema (the alembic CLI is delib
 | unit / integration / browser / web / e2e green | required check `tests-ok` | CI |
 | zero false VERIFIED | 0 on the 13 fixture cases | `benchmark.md` artifact |
 | adversarial inventory ≥ 20 real tests | 33 | `scripts/benchmark.py --adversarial` |
-| ≥ 90% correct held-out, ≥ 95% claim correctness | the complete 100-case set at the 30/25/25/20 mix in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in CI once `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` secrets exist; fails its step (non-blocking) on a false VERIFIED; promoting it to a hard gate is an owner decision after the first live run | `providers-live` job, `heldout` artifact |
+| ≥ 90% correct held-out, ≥ 95% claim correctness | the complete 100-case set at the 30/25/25/20 mix in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in CI; **not measured yet** (Gemini 402, see HANDOFF "Unblock checklist"); fails its step (non-blocking) on a false VERIFIED; promoting it to a hard gate is an owner decision after the first real score | `providers-live` job, `heldout` artifact |
 | p50 ≤ 15 s, p95 ≤ 60 s simple task | fixture latency in `benchmark.md`; e2e p50 gate green | CI |
 | progress event ≤ 2 s, stop ack ≤ 2 s | met | e2e latency step |
 | cost ledger | reserved cents per case in `benchmark.md` (mock model) | CI |
@@ -100,7 +100,7 @@ downgrade`, which goes to base and destroys the schema (the alembic CLI is delib
 | staging brought up and smoke-tested (images built, migrate, api, worker, task round trip, log-leak check) | every push | `staging` job |
 | staging on a persistent host behind TLS | not done: needs a host | owner |
 | staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
-| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | runs once `RELAY_SUPABASE_URL` and `RELAY_SUPABASE_PUBLISHABLE_KEY` secrets exist; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
-| live provider smoke (Gemini intent + grounded extraction, Tavily search) | runs once provider key secrets exist | `providers-live` job |
+| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | verified live on every CI run; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
+| live provider smoke (Gemini intent + grounded extraction, Tavily search) | Tavily passes; Gemini fails on 402 until the key is replaced (the step is non-blocking, so read its log) | `providers-live` job |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |

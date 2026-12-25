@@ -19,8 +19,9 @@ operator's view in `docs/RUNBOOK.md`.
 
 ## State of `main`
 
-`main` is `fd2c292` (2026-12-24) and carries Plans 1–6 plus the deferred-minors batches (PRs
-#4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #26); CI run 51639883330 is green.
+`main` is `b4d5cde` (2026-12-24) and carries Plans 1–6, the deferred-minors batches and the
+live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
+run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -31,13 +32,14 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked**: all six live runs on `gemini-3.5-flash-lite` (latest: 51683707300, 2026-12-24, with the retry and pacing code) got `402 RESOURCE_EXHAUSTED`, so that model has never answered with our schema | `providers-live` job; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all seven live runs scored **0/100**: the first on a retired model, the other six BLOCKED 100 by the Gemini 402. That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all eight live runs on `gemini-3.5-flash-lite` (latest: 51690036711). One intent call did succeed there (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `providers-live` job; `scripts/provider_smoke.py` |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all nine live runs scored **0/100**: the first on a retired model, the other eight stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in the latest). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
 1. **A Gemini key that is not under a billing account.** The current one sits under a prepay
-   account with a zero balance, which fails every call with `402 RESOURCE_EXHAUSTED`. Either
+   account with a depleted balance: nearly every call fails with `402 RESOURCE_EXHAUSTED` (one benchmark
+   call of 103 in run 51690036711 got through; why is unknown). Either
    create a key in an AI Studio project with **no billing account linked** and update the
    `RELAY_GEMINI_API_KEY` secret, or unlink billing from the current project (Google's billing
    page says that returns it to the free tier; it affects everything else in that project).
@@ -59,7 +61,8 @@ repository secrets. For staging, set `RELAY_JWT_ISSUER=https://<ref>.supabase.co
 
 ## What one live run costs (estimates, not measurements)
 
-No run has got past the first model call yet, so these are derived from the code and the set.
+Only one case has ever got past the first model call, so these are derived from the code and
+the set.
 The older "21 Tavily credits, 60 to 90 Gemini calls" was for the first 21-case tranche.
 
 | provider | estimate per run | assumptions |
@@ -99,18 +102,18 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 - **`responseSchema` is deprecated** in Google's `generateContent` reference in favour of
   `generationConfig.responseFormat.text` (`mimeType: APPLICATION_JSON` plus JSON Schema, so
   lowercase types and no `nullable`). Read 2026-12-24: no removal date found, the old form is
-  still documented, and the model page lists structured output as supported. Not switched:
-  whether this model accepts either form can only be shown by a live call. If the smoke
-  prints `http 400 INVALID_ARGUMENT` with a working key, switch then.
+  still documented, and the model page lists structured output as supported. Not switched: the
+  model accepted the intent schema once (run 51690036711). The claims schema is unproven. If
+  the smoke prints `http 400 INVALID_ARGUMENT` with a working key, switch then.
 
 ## Private alpha acceptance (spec §10) at a glance
 
 | gate | now |
 |---|---|
 | unit / integration / browser / web / e2e / staging green | `tests-ok` required check, green on every push |
-| zero false VERIFIED | fixture set 0/13, hard gate; held-out: 0 on live runs where no case got past the first model call, which proves nothing. Needs a working Gemini key (a live false VERIFIED fails its step with an error annotation, non-blocking; promoting it to a hard gate is an owner decision after the first real score) |
+| zero false VERIFIED | fixture set 0/13, hard gate; held-out: 0 on live runs where no case confirmed a single claim, which proves nothing. Needs a working Gemini key (a live false VERIFIED fails its step with an error annotation, non-blocking; promoting it to a hard gate is an owner decision after the first real score) |
 | ≥ 90 % correct held-out, ≥ 95 % claim correctness | **neither is measured yet.** Set complete at 100 cases; both are reported with denominators once Gemini answers (see "How a live run behaves" for what the claim figure covers) |
-| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.14 s p50 in the last report is the 402 coming back) |
+| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.11 s p50 in the last report is the 402 coming back) |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |
 | backup/restore drill | green every push |
@@ -133,13 +136,53 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 - Per-plan execution ledger (rulings, deferred minors) is git-ignored under
   `.superpowers/sdd/<plan>/progress.md`; the evidence report copies every ruling.
 
-## Next
+## Unblock checklist (held since 2026-12-24)
 
-1. Owner: the Gemini key and its limits (items 1 and 2 above). Changing a secret starts
-   nothing.
-2. With the owner's go, one live run: merging or opening a PR starts one, or re-run a `main`
-   run (a re-run uses that run's own commit, so run 51639883330 would not have the pacing
-   fix). Read the `providers-live` log and the `heldout` artifact, not the green check: the
-   live steps are continue-on-error.
-3. Fix what it shows, test-first. Only then decide on the hard 90 % gate and a persistent
-   staging host with TLS.
+Until all three are confirmed by the owner: no live run, and no push to `main` or
+`plan-*/**`, pull request or merge, because each of those starts one.
+
+- [ ] **Key.** `RELAY_GEMINI_API_KEY` (repository Actions secret) replaced with a key from an
+      AI Studio project that has no billing account linked. The value goes only into GitHub.
+      Changing a secret starts nothing.
+- [ ] **Limits** for `gemini-3.5-flash-lite` in that project, from
+      <https://aistudio.google.com/rate-limit>: requests per minute, tokens per minute,
+      requests per day, and how much of today's quota is already used.
+- [ ] **Go** for one live run, given after the first two.
+
+## First real score: readout plan
+
+**1. Before the run: do the limits fit?** Pacing averages over a case, so one case can still
+send 4 requests within seconds.
+
+| limit | fits as is | otherwise |
+|---|---|---|
+| requests per minute | 15 or more (the step uses 10) | lower `--rpm`; about `rpm x 35` requests fit in the time budget, so below 10 a full run probably ends `INCOMPLETE` unless `--max-minutes`, the step limit and the job limit rise together |
+| requests per day | 400 or more left | the run can die part-way with 429; wait for the reset (midnight Pacific) or accept a partial, non-gating report |
+| tokens per minute | unknown | page text is sent uncapped (a page may be up to 5 MB of HTML before extraction) and tokens are not paced, so one large page could exceed the limit; watch for 429 in the report |
+
+**2. Start exactly one run.** If `--rpm 10` stands, re-run the `providers-live` job of run
+51690036711 (commit `b4d5cde`; GitHub allows re-runs for 30 days). It needs no commit. If the
+workflow has to change, the pull request is one live run and its merge is a second: get the go
+for both.
+
+**3. Read the `providers-live` log and the `heldout` artifact in this order.** Stop at the
+first line that disqualifies the run. The green check means nothing here.
+
+| look at | good | if not |
+|---|---|---|
+| smoke, intent and claims | both `ok` | 402: the key is still billed. 400: move to `responseFormat`. 403: key restrictions. 404: model name. 429: quota. Report that, not a score |
+| first line of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran |
+| `provider failures:` | absent | the score includes provider trouble: name the cases, do not claim a gate |
+| false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
+| correct | 90 or more of 100 | bucket the failures by reason and by task type |
+| claim correctness | 95 % or more | give x/y and the unjudged count; a small y is weak evidence |
+| latency | p50 at most 15 s, p95 at most 60 s | includes in-task retries; compare with the failures line |
+
+**4. Report** the run id, commit, `--rpm`, the numbers above with denominators, per-type
+correct counts, the largest failure buckets, and what was not measured. One run of 100 is a
+sample: 90/100 is compatible with a true rate of roughly 83 to 94 %, and 0 false VERIFIED in
+100 only rules out rates above about 3 %.
+
+**5. Then.** Failures: fix test-first on fixtures, batch the fixes, and ask for one more run.
+Gates met: the owner has the result verified independently, then decides on the hard 90 % gate,
+the claim-correctness definition, a persistent staging host with TLS, and closure.

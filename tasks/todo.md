@@ -168,7 +168,7 @@ Branch `minors/plans-3-5` (cut from `main` at 8cdc450). Evidence: docs/evidence/
 - [x] Benchmark scorer and inventory, drill table list, staging env/dockerignore/migrate
 - [x] Web: light-scheme fallback, no nav on /signin, label-only toggles, Firefox-safe export; contrast button check
 - [x] CI green on head ab7b3a4 (run 51549798067); owner merged PR #14 at that head (main dd3ee5a) before the docs and the Codex findings
-- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); awaiting owner approval, not merged
+- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); merged
 
 ## Plan 6 execution log (actual state, updated per task)
 Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). Plan: docs/superpowers/plans/2026-12-24-relay-p0-plan-6-private-alpha-readiness.md. Durable state: docs/HANDOFF.md.
@@ -181,5 +181,20 @@ Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). 
 - [x] Task 6: provider selection in Settings (`SecretStr` keys), `build_deps` wiring, key-presence check moved to the API `TokenVerifier`, `scripts/provider_smoke.py`, secret-gated `providers-live` job (unit 5)
 - [x] Task 7: `benchmark/heldout.json` 21 cases verified by fetch on 2026-12-24, `scripts/benchmark.py --live`, statuses + denominator in the summary, gated live step in `integration` (unit 5)
 - [x] Task 8: HANDOFF.md, evidence report, fresh review (4 Important fixed test-first in 32a360a, 4 minors deferred), CI green (51578126286), PR opened for approval
-- [ ] Owner: Supabase project + secrets; Gemini and Tavily keys as secrets; persistent staging host (see docs/HANDOFF.md)
+- [x] Owner: Supabase project + 4 repository secrets; hosted auth and Tavily verified live
+- [ ] Owner: persistent staging host (decision after the first real score)
+
+## Live benchmark readiness (status: HELD for the owner, 2026-12-24)
+PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
+
+- [x] Gemini retries (429/5xx), 20 s limit per call, call and failure counters
+- [x] Harness: pacing, time budget, report after every case, `INCOMPLETE` marker, provider failures, claim correctness
+- [x] Scoring: a contradicting claim fails its case (owner decision)
+- [x] CI step: nested time limits, artifact always uploaded, false-VERIFIED annotation prints
+- [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
+- [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
+- [ ] **HELD** Owner: go for one live run
+- [ ] First real held-out score read out per the plan (nine live runs so far, none measured quality)
+- [ ] Fix what it shows, test-first
+- [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 
