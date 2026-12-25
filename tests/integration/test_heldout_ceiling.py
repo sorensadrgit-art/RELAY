@@ -58,7 +58,12 @@ def _oracle(case: dict[str, Any]) -> httpx.MockTransport:
 def _site(case: dict[str, Any]) -> httpx.MockTransport:
     """The sources state every fact except their own address, as a real page need not link to
     itself; anything else is a page about something different."""
-    facts = [v for f, v in case["expect"]["confirmed"].items() if f != "destination_url"]
+    says = {"children_admission": "Admission is free for children"}
+    facts = [
+        says.get(f, "Admission is free") if v == "free" else v
+        for f, v in case["expect"]["confirmed"].items()
+        if f != "destination_url"
+    ]
     lines = "".join(f"<p>Visitor information number {i}: {v}</p>" for i, v in enumerate(facts))
     filler = "<p>Welcome. Plan ahead, bring the family and enjoy the day with us.</p>" * 5
     hosts = {urlsplit(u).hostname for u in case["sources"]}

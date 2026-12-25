@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from relay_worker.providers.model import Intent
+from relay_worker.verification.free import FREE_VALUE, quoted_free
 
 SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
 Kind = Literal["text", "date", "money", "url", "phone"]
@@ -117,22 +118,6 @@ class Receipt(BaseModel):
     blocked_code: str | None = None
 
 
-# "Free" as a price (owner decision, 2026-12-25). The value must say nothing else, and the
-# excerpt must use the word on its own (not toll-free) and never negate it.
-_FREE_VALUE = re.compile(
-    r"(?:(?:admission|entry|entrance) )?free(?: (?:admission|entry|entrance|of charge))?"
-)
-_FREE_WORD = r"(?<![\w-])free(?![\w-])"
-_NOT_FREE = re.compile(
-    r"(?:\b(?:not|never|cannot|no longer)|n['\u2019]t)(?:\s+[\w'\u2019-]+){0,3}\s+" + _FREE_WORD
-)
-
-
-def _says_free(excerpt: str) -> bool:
-    text = normalize(excerpt, "text")
-    return re.search(_FREE_WORD, text) is not None and _NOT_FREE.search(text) is None
-
-
 def normalize(value: str, kind: Kind) -> str:
     text = re.sub(r"\s+", " ", value).strip().lower().replace("–", "-").replace("—", "-")
     if kind == "date":
@@ -147,7 +132,7 @@ def normalize(value: str, kind: Kind) -> str:
     if kind == "money":
         if m := re.search(r"\d[\d,]*(?:\.\d+)?", text):
             return f"{float(m[0].replace(',', '')):.2f}"
-        return "free" if _FREE_VALUE.fullmatch(text.rstrip(".!")) else text
+        return "0.00" if FREE_VALUE.fullmatch(text.rstrip(".!")) else text  # free is a price of 0
     if kind == "url":
         try:
             parts = urlsplit(value.strip())
@@ -184,15 +169,18 @@ def _trim_url(token: str) -> str:
     return token
 
 
-def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
+def _value_in_excerpt(claim: Claim, excerpt: str, document: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
-    if claim.kind == "money" and normalize(claim.value, "money") == "free":
-        return _says_free(excerpt)
+    # An admission field is a price even without "fee" in its name.
+    if claim.kind == "text" and "admission" in claim.field.lower():
+        if FREE_VALUE.fullmatch(normalize(claim.value, "text")):
+            return quoted_free(claim.field, excerpt, document)
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
-        return normalize(claim.value, "money") in amounts
+        value = normalize(claim.value, "money")
+        return value in amounts or (value == "0.00" and quoted_free(claim.field, excerpt, document))
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
@@ -225,7 +213,7 @@ def verify_claims(
             reason = "evidence older than 24h"
         elif doc is None or ev.excerpt not in doc:
             reason = "excerpt not found in document"
-        elif not _value_in_excerpt(claim, ev.excerpt):
+        elif not _value_in_excerpt(claim, ev.excerpt, doc):
             reason = "value not in excerpt"
         else:
             reason = "supported by source text"

@@ -110,12 +110,14 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   which the model was never given. The document now carries a `Page address:` line and both
   prompts name `destination_url`; the ceiling is 100. It proves our side can score a right
   answer, not that Gemini gives one or that real pages extract as well.
-- **"Free" confirms a price** (owner decision, 2026-12-25). 17 of the 100 cases have the answer
-  "free", and a field named `*_fee`, `*_price` or `*_cost` used to need a number, so all 17
-  were lost when the model chose such a name. Now the value must say only "free" ("free
-  admission", "free of charge") and the excerpt must contain the word on its own and never
-  negated ("not free", "toll-free" do not count). As with numbers, this proves the page says
-  it, not that it is about this price: "free parking" in the excerpt would pass.
+- **"Free" confirms a price of 0 only when it is tied to that fee** (owner decision,
+  2026-12-25; `verification/free.py`). 17 of the 100 cases have the answer "free", and all 17
+  were lost when the model named the field like a price. "Admission: Free" or "tickets are
+  free" count; free shipping, trial, cancellation, parking and wifi never do, not even for a
+  field about them. Free for members or on Sundays does not make the general price free, and
+  the quote is re-read with the rest of its line on the page, so it cannot leave out "for
+  members". It accepts known sentence shapes only: a true "free" in another wording stays
+  uncertain. The same check covers `*admission*` fields whose name has no price word.
 - **Known risk: several destinations.** If two pages each claim to be the `destination_url`,
   the receipt treats that as a conflict and confirms neither.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a

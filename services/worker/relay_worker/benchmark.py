@@ -123,8 +123,8 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
     g, w = normalize(got, kind), normalize(want, kind)
-    if w == "free":  # "Free admission" is the same fact, "not free" and "$10" are not
-        return normalize(got, "money") == w
+    if w == "free":  # "Free admission" and "$0" are the same fact, "not free" and "$10" are not
+        return normalize(got, "money") == normalize(w, "money")
     if not g or kind != "text" or g == w:
         return bool(g) and g == w
     # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to

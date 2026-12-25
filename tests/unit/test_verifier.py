@@ -442,21 +442,66 @@ def test_receipt_uncertain_claim_carries_its_reason_and_confirmed_has_none() -> 
     assert ok.confirmed[0].reason is None
 
 
+def _free(field: str, excerpt: str, value: str = "free") -> bool:
+    ev = evidence(excerpt)
+    [v] = verify([claim(field, value, ev)], ev, docs={DOC_SHA: excerpt})
+    return v.supported
+
+
+@pytest.mark.parametrize("value", ["free", "Free admission", "free of charge", "$0", "$0.00"])
 @pytest.mark.parametrize(
     "excerpt",
     [
+        "Admission: Free",
         "Admission is free.",
-        "Adults $30, children under 5 free",
+        "Tickets are free",
         "Free admission for all visitors",
+        "General admission is always free, parking is $15",
+        "Admission to the Getty Center is free",
         "Reservations are not required. Free entry daily.",
         "Tickets are not needed, admission is free",
+        "General Admission\nFree\nHours 9 to 5",
+        "| Admission | Free |",
+        "The museum is free to visit",
+        "Admission is free. Free parking.",
     ],
 )
-@pytest.mark.parametrize("value", ["free", "Free", "Free admission", "free of charge"])
-def test_a_price_is_confirmed_by_the_word_free(value: str, excerpt: str) -> None:
-    ev = evidence(excerpt)
-    [v] = verify([claim("admission_fee", value, ev)], ev, docs={DOC_SHA: excerpt})
-    assert v.supported
+def test_free_confirms_a_price_when_the_text_ties_it_to_that_fee(value: str, excerpt: str) -> None:
+    assert _free("admission_fee", excerpt, value)
+
+
+@pytest.mark.parametrize(
+    "field", ["admission_fee", "ticket_price", "adult_fee", "fee", "admission"]
+)
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "Free shipping",
+        "Tickets ship with free shipping",
+        "Free trial",
+        "Start your free trial with any ticket",
+        "Free cancellation",
+        "Tickets: free cancellation up to 24 hours before",
+        "Tickets are free to cancel",
+        "Free parking",
+        "Parking is free",
+        "Admission $10, parking free",
+        "Admission: free parking available",
+        "Admission includes free parking",
+        "Free wifi",
+        "Free Wi-Fi with admission",
+        "Admission includes free WiFi",
+        "Ticket holders park free",
+        "The admission desk has free maps",
+        "Buy tickets\nThe garden is free",
+        "Tickets are required and the garden is free",
+        "Free",
+        "Feel free to ask about admission",
+        "Call our toll-free number for tickets",
+    ],
+)
+def test_something_else_being_free_never_confirms_a_price(field: str, excerpt: str) -> None:
+    assert not _free(field, excerpt)
 
 
 @pytest.mark.parametrize(
@@ -464,26 +509,57 @@ def test_a_price_is_confirmed_by_the_word_free(value: str, excerpt: str) -> None
     [
         "Admission is not free.",
         "Admission is no longer free",
-        "This tour isn't free",
-        "This tour isn\u2019t free",
-        "Parking is never free. Free maps at the desk.",
-        "Call our toll-free number",
-        "A smoke-free building",
-        "The Freedom Museum",
-        "Admission $10",
+        "Admission isn't free",
+        "Admission isn\u2019t free",
+        "Tickets are never free",
     ],
 )
-def test_free_is_not_read_into_an_excerpt_that_does_not_say_it(excerpt: str) -> None:
-    ev = evidence(excerpt)
-    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: excerpt})
-    assert not v.supported
+def test_a_negated_free_never_confirms_a_price(excerpt: str) -> None:
+    assert not _free("admission_fee", excerpt)
 
 
-@pytest.mark.parametrize("value", ["not free", "free parking", "$0", "donation", ""])
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "Admission is free for members",
+        "Free admission for children under 5",
+        "Adults $30, children under 5 free",
+        "Admission is free on Sundays",
+        "Free admission with a city pass",
+        "Admission is free the first Friday of the month",
+    ],
+)
+def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt: str) -> None:
+    assert not _free("admission_fee", excerpt)
+    assert not _free("adult_fee", excerpt)
+
+
+@pytest.mark.parametrize(
+    ("field", "excerpt", "expected"),
+    [
+        ("children_admission_fee", "Adults $30, children under 5 free", True),
+        ("child_fee", "Free admission for children", True),
+        ("child_fee", "Kids\nFree", True),
+        ("senior_fee", "Adults $30, children under 5 free", False),
+        ("adult_fee", "Adults $30 children free", False),
+        ("certificate_fee", "Admission is free", False),
+        ("certificate_fee", "Certificate is free", True),
+        ("ferry_adult_fee", "Admission is free", False),
+        ("getty_center_admission_fee", "Admission is free", True),
+        # Never, even for a field about it: the owner's rule names these outright.
+        ("parking_fee", "Free parking", False),
+        ("shipping_cost", "Free shipping", False),
+    ],
+)
+def test_free_must_belong_to_the_fee_the_field_names(
+    field: str, excerpt: str, expected: bool
+) -> None:
+    assert _free(field, excerpt) is expected
+
+
+@pytest.mark.parametrize("value", ["not free", "free parking", "donation", ""])
 def test_only_a_value_that_means_free_is_confirmed_by_it(value: str) -> None:
-    ev = evidence("Admission is free. Free parking.")
-    [v] = verify([claim("admission_fee", value, ev)], ev, docs={DOC_SHA: ev.excerpt})
-    assert not v.supported
+    assert not _free("admission_fee", "Admission is free. Free parking.", value)
 
 
 def test_free_on_one_page_and_a_price_on_another_is_a_conflict() -> None:
@@ -504,3 +580,27 @@ def test_two_ways_to_say_free_agree() -> None:
     docs = {DOC_SHA: "Admission is free\nFree admission"}
     receipt = build_receipt(intent, verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW), None)
     assert receipt.status == "VERIFIED"
+
+
+@pytest.mark.parametrize(
+    ("line", "quote", "expected"),
+    [
+        ("Admission is free for members", "Admission is free", False),
+        ("Free admission on Sundays", "Free admission", False),
+        ("Admission is free, except on weekends", "Admission is free", False),
+        ("Admission is free, for members only", "Admission is free", False),
+        ("Admission is free (members only)", "Admission is free", False),
+        ("Admission is free, donations welcome", "Admission is free", True),
+        ("It is a myth that tickets are free to cancel", "tickets are free", False),
+        ("Admission is free for all visitors", "Admission is free", True),
+        ("Welcome! Admission is free. Parking is $15.", "Admission is free", True),
+        ("Parking is free. Admission is free.", "Parking is free", False),
+    ],
+)
+def test_a_quote_cannot_leave_out_the_words_that_limit_it(
+    line: str, quote: str, expected: bool
+) -> None:
+    ev = evidence(quote)
+    doc = f"Visit us\n{line}\nHours 9 to 5"
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: doc})
+    assert v.supported is expected
