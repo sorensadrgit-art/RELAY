@@ -6,7 +6,7 @@ name: relay-staging
 
 services:
   db:
-    image: postgres:17
+    image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
     environment:
       POSTGRES_USER: relay_admin
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
