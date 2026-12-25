@@ -64,6 +64,11 @@ _SEPARATE = _words(
     "special exhibition exhibitions exhibit exhibits tour tours guided audio guide guides film "
     "films imax planetarium"
 )
+# Parts of a place, not the place: "the library" at the Morgan Library & Museum.
+_PARTS = _words(
+    "memorial library garden gardens park gallery galleries shop store cafe restaurant theater "
+    "theatre zoo house tower grounds collection aquarium planetarium center annex plaza"
+)
 _EXTRAS_OR_SEPARATE = dict.fromkeys(_EXTRAS | _SEPARATE, "")
 # In an institution's name, but too common to tell two of them apart.
 _GENERIC_NAME = _words(
@@ -89,17 +94,27 @@ _DAYS = re.compile(r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b")
 # In a sentence or line beside the statement, one of these may limit it.
 _CUE = re.compile(
     r"\b(?:only|except\w*|exclud\w*|unless|not apply|valid|proof|eligib\w*|qualif\w*|member\w*|"
-    r"\w*residen\w*|weekdays?|weekends?|holidays?|first|second|third|last|this|today|tonight|"
+    r"must|offers? ends?|ends|expires?|until|show|present|\w*card|id|groups?|schools?|"
+    r"january|february|march|april|june|july|august|september|october|november|december|"
+    r"may \d+|\w*residen\w*|weekdays?|weekends?|holidays?|first|second|third|last|this|today|"
+    r"tonight|lectures?|concerts?|festivals?|screenings?|workshops?|coupons?|vouchers?|"
+    r"everyone else|others|otherwise|regular price|full price|free days?|"
     r"(?:community|family|open|opening|special) days?|event|events|win|purchase|pass|passes)\b"
 )
-_HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open|hours)\b")
+_HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
+_DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?"
+_DAY_RANGE = re.compile(rf"\b{_DAY}\s*(?:-|\u2013|\u2014|to|thru|through)\s*{_DAY}\b")
+_DAY_ROW = re.compile(
+    rf"\s*{_DAY}\b[^a-z]*(?:(?:[ap]\.?m|noon|closed|to)\b[^a-z]*)*", re.IGNORECASE
+)
 # Headings that say nothing about who or when.
 _HEADING = _words(
     "visit visiting plan planning your information info hours rates welcome location directions "
-    "details overview passes know before you go how much what does faq about a us & policy"
+    "details overview passes know before you go how much what does faq about a us & policy "
+    "daily today admissions getting here open ages"
 )
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
-_FOOTNOTE = re.compile(r"\S\s?[*\u2020\u2021\u00b9\u00b2\u00b3]")
+_FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
     r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*\s?(?:usd|dollars?|euros?|pounds)\b", re.IGNORECASE
 )
@@ -143,11 +158,15 @@ def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
-    """The quoted lines and the nearest line on each side."""
+    """The quoted lines, the two before and the one after, without a table of opening hours."""
     first = document.rfind("\n", 0, start) + 1
     last = document.find("\n", end)
     last = len(document) if last < 0 else last
-    before = [line for line in document[:first].split("\n")[-4:] if line.strip()][-1:]
+    before = [line for line in document[:first].split("\n")[-12:] if line.strip()]
+    rows = [line for line in before if _DAY_ROW.fullmatch(line)]
+    if len(rows) >= 4:
+        before = [line for line in before if line not in rows]
+    before = before[-2:]
     after = [line for line in document[last:].split("\n")[:4] if line.strip()][:1]
     after = [line for line in after if not re.match(r"Page (?:address|title): |https?://", line)]
     return "\n".join([*before, document[first:last], *after])
@@ -165,10 +184,9 @@ def _is_hours(sentence: str) -> bool:
     time ("Fridays 5-9") may be when it is free."""
     if _people(_tokens(sentence)) or re.search(r"\b(?:only|free)\b", sentence):
         return False
-    days = set(_DAYS.findall(sentence))
-    return bool(_HOURS.match(sentence)) or (
-        len(days) > 1 and re.search(r"\d", sentence) is not None
-    )
+    if _HOURS.match(sentence):
+        return True
+    return _DAY_RANGE.search(sentence) is not None and re.search(r"\d", sentence) is not None
 
 
 def says_free(field: str, excerpt: str, site: str = "") -> bool:
@@ -187,7 +205,7 @@ def says_free(field: str, excerpt: str, site: str = "") -> bool:
             verdict = fee.verdict(sentence)
             if verdict is False or (verdict and _FOOTNOTE.search(line)):
                 return False
-            if verdict and n and fee.under_a_heading(lines[n - 1], sentence):
+            if verdict and n and fee.under_a_heading(lines[n - 1]):
                 return False
             if verdict is None and fee.limited_by(sentence):
                 return False
@@ -237,8 +255,11 @@ class _Fee:
         if site:
             self.allowed |= _GENERIC_NAME
         # What the statement must still name itself. A tour is not the museum that runs it.
-        distinct = self.named - _GENERIC_NAME
-        by_site = admission and not self.named & _SEPARATE and all(w in site for w in distinct)
+        self.distinct = self.named - _GENERIC_NAME
+        # "battlefield" alone is this place; "art_institute" is some institute.
+        here = bool(self.named) and self.named <= {"battlefield", "site", "center", "centre"}
+        by_site = here or all(w in site for w in self.distinct or self.named)
+        by_site = by_site and admission and not self.named & _SEPARATE
         self.required = self.ages | (set() if by_site else self.named)
 
     def verdict(self, sentence: str) -> bool | None:
@@ -291,20 +312,29 @@ class _Fee:
         foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))
         return bool(_CUE.search(plain) or _DAYS.search(plain)) or foreign
 
-    def under_a_heading(self, line: str, sentence: str) -> bool:
-        """A bare label ("Admission: Free") belongs to its heading, which may name an event."""
+    def under_a_heading(self, line: str) -> bool:
+        """What stands under a heading belongs to it, and it may name an event or, on a page
+        about several places, another one."""
         heading = set(_tokens(line))
-        if len(_tokens(sentence)) > 3 or set(_tokens(sentence)) & _BE or line[-1] in ".;!?":
+        if line[-1] in ".;!?" or "free" in heading:
             return False
         if len(heading) > 8 or _is_hours(line) or _MONEY.search(line) or heading & _EXTRAS:
             return False
         known = self.allowed | _HEADING | _GENERIC_NAME | _ADMISSION | _ASIDE
-        return any(t not in known and t not in self.site for t in heading if not t.isdigit())
+        elsewhere = heading - known
+        if self.distinct and elsewhere and not heading & self.distinct:
+            return True
+        return any(t not in self.site for t in elsewhere if not t.isdigit())
 
     def _plain(self, tokens: list[str], visit: bool) -> bool:
         present = set(tokens)
-        unknown = {t for t in present - self.allowed if not self._in_site(t)}
-        if tokens.count("free") != 1 or unknown:
+        extra = present - self.allowed
+        parts = extra & _PARTS
+        name = {t for t in extra - parts if self._in_site(t)}
+        # A part counts only inside the full name: "the Morgan Library", not "the library".
+        if parts and not (name and parts <= set(_tokens(self.site))):
+            return False
+        if tokens.count("free") != 1 or extra - parts - name:
             return False
         if not self.required <= present or _people(tokens) - self.audience:
             return False

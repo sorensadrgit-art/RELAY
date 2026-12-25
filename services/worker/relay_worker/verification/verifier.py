@@ -183,6 +183,16 @@ _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d
 _PRICED_NAME = re.compile(
     r"(?:^|_)(?:admissions?|admittance|entry|entrance|tickets?|pricing)(?:_|$)"
 )
+_NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_MARKED = re.compile(
+    rf"[$\u20ac\u00a3]\s?{_NUMBER}(?:\s?[-\u2013]\s?{_NUMBER})?|{_NUMBER}\s?(?:usd|dollars?|euros?)\b",
+    re.IGNORECASE,
+)
+_BARE_AMOUNT = re.compile(
+    rf"(?<![\d:/.,-]){_NUMBER}"
+    r"(?![\d:/%-]|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|and under))",
+    re.IGNORECASE,
+)
 _AMOUNT = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
 
 
@@ -209,19 +219,29 @@ def _trim_url(token: str) -> str:
     return token
 
 
+def _amounts_in(text: str) -> list[str]:
+    """Numbers that are prices: the marked ones, else any that is not a time, date or age."""
+    marked = [n for m in _MARKED.finditer(text) for n in re.findall(_NUMBER, m[0])]
+    return marked or [m[0] for m in _BARE_AMOUNT.finditer(text)]
+
+
 def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
     # An admission field is a price even without "fee" in its name. A text value that states
     # its own limit ("free for members") is checked as text.
-    admission = claim.kind == "text" and _PRICED_NAME.search(claim.field.lower()) is not None
+    named = _PRICED_NAME.search(claim.field.lower()) is not None
+    bare = FREE_VALUE.fullmatch(claim.value.strip()) and not FREE_EXTRA.search(
+        claim.field.replace("_", " ")
+    )
+    admission = claim.kind == "text" and bool(named or bare)
     if admission and re.search(r"\bfree\b", claim.value.lower()) and FREE_EXTRA.search(claim.value):
         return False
     if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
         return quoted_free(claim.field, excerpt, document, host)
     if claim.kind == "money":
-        amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
+        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
         value = normalize(claim.value, "money")
         said = {normalize(m[0], "money") for m in _AMOUNT.finditer(claim.value)}
         # Every amount the claim states; a bare 0 in the text can be anything.

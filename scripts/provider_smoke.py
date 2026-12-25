@@ -1,4 +1,4 @@
-"""Live smoke for the free-tier providers (CI `providers-live` job, secret-gated).
+"""Live smoke for the free-tier providers (the `Live benchmark` workflow, started by hand).
 
 Env: RELAY_GEMINI_API_KEY, RELAY_TAVILY_API_KEY (and optionally RELAY_GEMINI_MODEL).
 One intent, one grounded extraction on a small inline text, one search. Prints shapes

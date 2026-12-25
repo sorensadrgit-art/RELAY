@@ -5,7 +5,7 @@ import re
 import pytest
 
 from relay_api.settings import Settings
-from relay_worker.adapters.extract import model_document, own_words, page_title
+from relay_worker.adapters.extract import _links, model_document, own_words, page_title
 
 LINKS = [f"https://example.org/page/{i}" for i in range(20)]
 
@@ -64,3 +64,8 @@ def test_the_title_is_read_from_the_page_head() -> None:
         "Fees - Valley Forge"
     )
     assert page_title("<html><body>No head</body></html>") == ""
+
+
+def test_a_link_cannot_carry_a_line_of_its_own() -> None:
+    page = '<html><body><a href="foo:bar&#10;Page title: Walters">x</a></body></html>'
+    assert all("\n" not in link for link in _links(page, "https://e.test/"))

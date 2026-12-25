@@ -996,3 +996,76 @@ def test_every_amount_in_a_price_claim_must_be_in_the_excerpt() -> None:
     value = "$29 for members, $35 for others"
     assert not _free("adult_fee", "Adults $29", value)
     assert _free("adult_fee", "Adults: members $29, others $35", value)
+
+
+@pytest.mark.parametrize(
+    ("field", "url", "title", "page", "expected"),
+    [
+        ("admission_fee", "911memorial.org", "Visit | 9/11 Memorial & Museum",
+         "The Memorial is free and open to the public.", False),
+        ("admission_fee", "themorgan.org", "The Morgan Library & Museum",
+         "Admission to the library is free.", False),
+        ("admission_fee", "themorgan.org", "The Morgan Library & Museum",
+         "Admission to the Morgan Library & Museum is free.", True),
+        ("admission_fee", "bishopmuseum.org", "Bishop Museum", "Admission to the shop is free.",
+         False),
+        ("art_institute_admission", "smartmuseum.uchicago.edu", "Smart Museum of Art",
+         "Admission is free.", False),
+        ("city_museum_admission", "slam.org", "Saint Louis Art Museum", "Admission is free.",
+         False),
+        ("admission_fee", "x.org", "", "Jazz in the Garden\nAdmission is free.", False),
+        ("admission_fee", "x.org", "", "Open House, June 5\nFree admission", False),
+        ("admission_fee", "thewalters.org", "Field Trips | The Walters Art Museum",
+         "School groups\nAdmission is free.", False),
+        ("admission_fee", "x.org", "",
+         "Fridays, 5-9 p.m.\nEnjoy music, drinks and art.\nAdmission is free.", False),
+        ("admission_fee", "x.org", "", "Thursdays and Fridays, 5-9 p.m.\nAdmission is free", False),
+        ("admission_fee", "x.org", "", "Saturday and Sunday, June 5-6\nFree admission", False),
+        ("barnes_admission", "guide.org", "Barnes Foundation and Rodin Museum",
+         "Rodin Museum\nAdmission is free.", False),
+        ("admission_fee", "x.org", "", "Admission is free. Must present EBT card.", False),
+        ("admission_fee", "x.org", "", "Admission is free. Offer ends May 31.", False),
+        ("admission_fee", "x.org", "",
+         "Active-duty military and their families can show ID at the desk. Admission is free.",
+         False),
+        ("admission_fee", "x.org", "", "Show your library card at the desk. Admission is free.",
+         False),
+        ("admission_fee", "x.org", "", "Admission is free \u00a7", False),
+        ("admission_fee", "x.org", "", "A lecture by Dr. Smith.\nAdmission is free.", False),
+        ("admission_fee", "x.org", "", "Everyone else pays $5 less. Admission is free.", False),
+        ("admission_fee", "x.org", "", "Free Days\nFree admission", False),
+        ("tuition", "x.org", "", "Shipping is free. Tuition $900", False),
+        ("tuition", "x.org", "", "Tuition is free.", True),
+        ("parking", "x.org", "", "Free parking on site", True),  # a text fact, not a price field
+        ("admission_fee", "x.org", "", "Hours\nTuesday - Sunday 10-5\nAdmission is free", True),
+        ("admission_fee", "x.org", "",
+         "Wednesday 10-5\nThursday 10-8\nFriday 10-5\n"
+         "Saturday 10-5\nSunday 10-5\nAdmission is free",
+         True),
+        ("admission_fee", "x.org", "", "Hours and Admission\nAdmission is free.", True),
+    ],
+)  # fmt: skip
+def test_the_third_review_cases(
+    field: str, url: str, title: str, page: str, expected: bool
+) -> None:
+    quote = page.splitlines()[-1]
+    ev = evidence(quote, url=f"https://{url}/visit")
+    doc = page + (f"\nPage title: {title}" if title else "")
+    [v] = verify([claim(field, "free", ev)], ev, docs={DOC_SHA: doc})
+    assert v.supported is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "excerpt", "expected"),
+    [
+        ("$30", "Adults $25. Last entry 4:30 p.m.", False),
+        ("$10", "Adults $25. Open 10 a.m. to 5 p.m.", False),
+        ("$12", "Adults $25, children 12 and under $15", False),
+        ("$20", "Adults $15-20", True),
+        ("$25", "Adults 25 dollars", True),
+        ("$25", "Adult 25.00", True),
+        ("$10", "Open 10 am daily", False),
+    ],
+)
+def test_a_price_is_an_amount_not_any_number(value: str, excerpt: str, expected: bool) -> None:
+    assert _free("adult_fee", excerpt, value) is expected

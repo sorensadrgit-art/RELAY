@@ -540,3 +540,75 @@ def test_a_true_fact_about_something_else_is_not_a_contradiction(
     case = {"expect": {"status": ["VERIFIED"], "confirmed": facts}}
     assert score(case, "VERIFIED", facts | extra, None).correct
     assert not score(case, "VERIFIED", extra, None).false_verified
+
+
+HELDOUT = json.loads(
+    (Path(__file__).resolve().parents[2] / "benchmark" / "heldout.json").read_text(encoding="utf-8")
+)
+FACTS = {c["id"]: c["expect"]["confirmed"] for c in HELDOUT if c["expect"].get("confirmed")}
+
+
+@pytest.mark.parametrize(
+    ("case_id", "absent"), [(c, f) for c, facts in FACTS.items() if len(facts) > 1 for f in facts]
+)
+def test_one_fact_never_stands_in_for_another(case_id: str, absent: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": FACTS[case_id]}}
+    rest = {f: v for f, v in FACTS[case_id].items() if f != absent}
+    out = score(case, "VERIFIED", rest, None)
+    assert (out.correct, out.false_verified) == (False, False), out.reason
+    assert absent in out.reason
+
+
+@pytest.mark.parametrize(
+    ("case_id", "got", "correct", "false_verified"),
+    [
+        ("heldout-compare-16", {"bma_admission": "free", "walters_entry_fee": "$25"}, False, True),
+        (
+            "heldout-compare-16",
+            {"walters_admission": "free", "baltimore_museum_of_art_admission": "free"},
+            True,
+            False,
+        ),
+        ("heldout-compare-16", {"general_admission": "free"}, False, False),
+        (
+            "heldout-compare-1",
+            {
+                "franklin_institute_adult_ticket_price": "$29",
+                "please_touch_museum_general_admission_adult_price": "$24",
+            },
+            True,
+            False,
+        ),
+        (
+            "heldout-compare-1",
+            {"franklin_institute_adult_price": "$24", "please_touch_museum_adult_price": "$29"},
+            False,
+            True,
+        ),
+        ("heldout-find-19", {"admission": "free", "entry_fee": "$25"}, False, True),
+        ("heldout-find-19", {"admission": "free", "ticket_price": "$25"}, False, True),
+        ("heldout-find-19", {"admission": "Free with timed-entry reservation"}, True, False),
+        (
+            "heldout-find-1",
+            {"adult_fee": "$29.00 ($26 for members)", "child_fee": "$23"},
+            True,
+            False,
+        ),
+        (
+            "heldout-find-15",
+            {
+                "annual_pass_fee": "$80",
+                "senior_annual_pass_fee": "$20",
+                "fourth_grade_annual_pass": "free",
+            },
+            True,
+            False,
+        ),
+    ],
+)
+def test_a_fact_is_found_under_the_names_a_model_would_give_it(
+    case_id: str, got: dict[str, str], correct: bool, false_verified: bool
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": FACTS[case_id]}}
+    out = score(case, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (correct, false_verified), out.reason

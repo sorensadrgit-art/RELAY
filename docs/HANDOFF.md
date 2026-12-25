@@ -23,7 +23,11 @@ operator's view in `docs/RUNBOOK.md`.
 live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
 Not merged yet, on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
-pacing, a worker deadlock fix, the NAVIGATE destination fixes and "free" as a price.
+pacing, a worker deadlock fix, the NAVIGATE destination fixes, "free" as a price, and live
+runs that only a person can start. Pull request 28 was opened from that branch at `c1ce94a`,
+which predates the last two and has two valid Codex findings on the "free" rule open. Its CI run
+51758955984 passed every job, including `staging` and integration on Postgres 17. **Do not
+merge it at `c1ce94a`**: that commit still starts a live run on every push to `main`.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -34,8 +38,8 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all eight live runs on `gemini-3.5-flash-lite` (latest: 51690036711). One intent call did succeed there (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `providers-live` job; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all nine live runs scored **0/100**: the first on a retired model, the other eight stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in the latest). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; live step in the `providers-live` job, `heldout` artifact |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all nine live runs on `gemini-3.5-flash-lite` (latest: 51758955984). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all ten live runs scored **0/100**: the first on a retired model, the other nine stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -49,8 +53,8 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 2. **The free-tier limits of that project**, read from <https://aistudio.google.com/rate-limit>
    for `gemini-3.5-flash-lite` (the public docs we could read give no numbers): requests per
    minute, tokens per minute and requests per day. They set `--rpm`, `--tpm` and the page cap
-   (see the readout plan); the `--rpm 10` in the `providers-live` step is an assumption. A daily limit under the
-   per-run estimate below cannot finish a run.
+   (see the readout plan); the default of 10 requests a minute is an assumption. A daily limit
+   under the per-run estimate below cannot finish a run.
 3. **A persistent staging host** if staging should outlive a CI run (the compose stack binds
    the API to 127.0.0.1; a TLS reverse proxy is the host's job). Not needed for CI evidence.
 4. **Spend.** Nothing paid is wired. A paid tier for either provider is a separate decision.
@@ -72,8 +76,10 @@ The older "21 Tavily credits, 60 to 90 Gemini calls" was for the first 21-case t
 | Tavily | ~81 credits | one basic search (1 credit) for each of the 80 cases without a `context_url`, plus one in the smoke. Up to 101 if the model classifies every EXTRACT case as another type. About 12 runs in the 1,000 monthly credits |
 | Gemini | ~100 to 360 requests | one intent call per case is the floor (100). Ceiling: 80 searched cases x (1 intent + 3 pages) + 20 EXTRACT x (1 + 1) = 360, if every page is fetched (400 if EXTRACT cases are misclassified). Excludes 2 smoke calls and retries (a 429 or 5xx adds up to 2 requests to a call) |
 
-Every pull request event, and every push to `main` or `plan-*/**`, is a live run when the
-secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
+Only a person starts a live run: the `Live benchmark` workflow (`live.yml`) has no other
+trigger, and `ci.yml` no longer uses the provider keys. Until that change is on `main`, every
+push to `main` still starts one. `ci.yml` keeps `hosted-auth`, which signs in to the free
+Supabase project once per run.
 
 ## How a live run behaves
 
@@ -88,7 +94,7 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   real page sizes have not been measured. The report counts cut pages, because a fact past the
   cut looks like a model miss, and a conflicting value there goes unseen. `--tpm` spreads
   input tokens over the minute like `--rpm` does calls, using the prompt size each reply
-  reports. It is not set in CI yet: it needs the project's limit.
+  reports. It is an input of the workflow, empty by default: it needs the project's limit.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line is present, the score
   includes provider trouble and is not a clean quality measurement.
@@ -103,7 +109,15 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   known fact when its name points at exactly that fact and the value differs. For prices,
   dates, phones and links a more or less specific name counts (`adult_ticket_price` against
   `adult_fee`); free text needs the same words. A price for something narrower can therefore be
-  flagged wrongly, so read the case's line before acting on a false VERIFIED.
+  flagged wrongly, so read the case's line before acting on a false VERIFIED. When a name does
+  not say what kind of fact it is, its value does, so `admission: $25` contradicts "free". A
+  name that says it is something else (a TTY line, a member price, a tour) is not judged.
+- **One institution's answer cannot stand in for another's.** Until 2026-12-25 the scorer let
+  it: in 13 of the 25 COMPARE cases either fact could be absent and the case still counted as
+  correct, which would have inflated the 90 % figure. A test now removes each fact of every
+  multi-fact case in turn and expects a miss, never a pass or a false VERIFIED.
+- **A price is an amount, not any number.** `$30` used to be confirmed by "Last entry 4:30
+  p.m."; times, dates and ages no longer count, and marked amounts win over bare ones.
 - **The best possible score is tested.** `tests/integration/test_heldout_ceiling.py` runs all
   100 cases with a fake Gemini that answers perfectly from only the text it was sent, on
   synthetic pages. It scored 75: in all 25 NAVIGATE cases the answer is the page's own address,
@@ -111,13 +125,22 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   prompts name `destination_url`; the ceiling is 100. It proves our side can score a right
   answer, not that Gemini gives one or that real pages extract as well.
 - **"Free" confirms a price of 0 only when it is tied to that fee** (owner decision,
-  2026-12-25; `verification/free.py`). 17 of the 100 cases have the answer "free", and all 17
-  were lost when the model named the field like a price. "Admission: Free" or "tickets are
-  free" count; free shipping, trial, cancellation, parking and wifi never do, not even for a
-  field about them. Free for members or on Sundays does not make the general price free, and
-  the quote is re-read with the rest of its line on the page, so it cannot leave out "for
-  members". It accepts known sentence shapes only: a true "free" in another wording stays
-  uncertain. The same check covers `*admission*` fields whose name has no price word.
+  2026-12-25; `verification/free.py`). 17 of the 100 cases have the answer "free". "Admission:
+  Free" or "tickets are free" count; free shipping, trial, cancellation, parking and wifi never
+  do, not even for a field about them. The rule is an allowlist: a statement counts only when
+  every word in it is known to be harmless, and the sentences, line and heading around the
+  quote must not limit it ("Members only.", "On Sundays", another price). An earlier version
+  looked for restrictions instead and let through any it did not know; Codex and three rounds
+  of independent review broke it. The cost is that a true "free" in unusual wording stays
+  uncertain. A field that names an institution (`walters_admission`) needs the page's host or
+  title to name it too. The rule covers every price-like field, also those without a price word.
+  Known gaps: a page about one event whose title does not say so ("Jazz in the Garden"), and a
+  limit more than two lines above the quote or one line below it. In a live report, open the
+  page behind every "free" on a VERIFIED receipt.
+- **The browser path (off by default) cannot open windows.** A popup's first request could
+  leave before the read-only guard attached, so a page could sometimes send a POST to its own
+  host. `window.open` and forms that post or target a new window are now disabled before the
+  page's scripts run.
 - **Known risk: several destinations.** If two pages each claim to be the `destination_url`,
   the receipt treats that as a conflict and confirms neither. Two things reduce it: the prompt
   tells the model never to offer a guide's or directory's own address, and one page under two
@@ -125,6 +148,12 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   the receipt and in the scorer. A redirect to a different path still looks like two pages. No
   tie-break by source was added: it would confirm a page on weaker evidence, and how often
   this happens is unknown until the first real score.
+- **Known risk: one stray claim blocks a field.** If the model makes a claim no page supports
+  (say, one park's fee read off another park's page), the receipt confirms nothing for that
+  field, even when another page proves it. That is deliberate and safe, and it costs score.
+- **Known risk: a third party naming itself.** A page can say it is the destination, and only
+  the prompt argues against it. It cannot imitate the worker's own `Page address:` and
+  `Page title:` lines, and `source_quality` on the receipt shows it is not official.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a
   `claim correctness: x/y judged claims` line, judged by the same rule. Claims that match no
   single known fact are only counted. Whether that is what spec §10 means by "material source
@@ -141,9 +170,9 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 | gate | now |
 |---|---|
 | unit / integration / browser / web / e2e / staging green | `tests-ok` required check, green on every push |
-| zero false VERIFIED | fixture set 0/13, hard gate; held-out: 0 on live runs where no case confirmed a single claim, which proves nothing. Needs a working Gemini key (a live false VERIFIED fails its step with an error annotation, non-blocking; promoting it to a hard gate is an owner decision after the first real score) |
+| zero false VERIFIED | fixture set 0/13, hard gate; held-out: 0 on live runs where no case confirmed a single claim, which proves nothing. Needs a working Gemini key (a live false VERIFIED fails the `Live benchmark` run; making it a condition for merging is an owner decision after the first real score) |
 | ≥ 90 % correct held-out, ≥ 95 % claim correctness | **neither is measured yet.** Set complete at 100 cases; both are reported with denominators once Gemini answers (see "How a live run behaves" for what the claim figure covers) |
-| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.11 s p50 in the last report is the 402 coming back) |
+| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.13 s p50 in the last report is the 402 coming back) |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |
 | backup/restore drill | green every push |
@@ -170,8 +199,9 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 
 ## Unblock checklist (held since 2026-12-24)
 
-Until all three are confirmed by the owner: no live run, and no push to `main` or
-`plan-*/**`, pull request or merge, because each of those starts one.
+Until all three are confirmed by the owner: no live run. Until `live.yml` is on `main`, that
+also rules out pushing to or merging into `main` any commit whose `ci.yml` still has a
+`providers-live` job.
 
 - [ ] **Key.** `RELAY_GEMINI_API_KEY` (repository Actions secret) replaced with a key from an
       AI Studio project that has no billing account linked. The value goes only into GitHub.
@@ -189,18 +219,21 @@ it needs about as many tokens as the page cap has characters.
 
 | limit | fits as is | otherwise |
 |---|---|---|
-| requests per minute | 15 or more (the step uses 10) | lower `--rpm`; about `rpm x 35` requests fit in the time budget, so below 10 a full run probably ends `INCOMPLETE` unless `--max-minutes`, the step limit and the job limit rise together |
+| requests per minute | 15 or more (the default is 10) | lower `rpm`; about `rpm x 35` requests fit in the time budget, so below 10 a full run probably ends `INCOMPLETE` unless `--max-minutes`, the step limit and the job limit rise together |
 | requests per day | 400 or more left | the run can die part-way with 429; wait for the reset (midnight Pacific) or accept a partial, non-gating report |
 | tokens per minute (L) | 240,000 or more, with `--tpm` set to L / 2 | set the cap to L / 4 and `--tpm` to L / 2: a minute can hold the paced half plus two cases. A cap under about 20,000 starts to cost facts, and a low `--tpm` can end the run `INCOMPLETE` |
 
-**2. Start exactly one run.** Push this branch and open a pull request, with `--tpm` (and the
-cap, if it changes) set in the `providers-live` step: that is the one live run. Merging is a
-second one, so ask for that go separately. Do not re-run 51690036711: its commit sends pages
-uncapped and can deadlock with its own heartbeat, which the benchmark scores as a wrong
-answer.
+**2. Start exactly one run**, once `live.yml` is on `main`, with inputs from the table above:
 
-**3. Read the `providers-live` log and the `heldout` artifact in this order.** Stop at the
-first line that disqualifies the run. The green check means nothing here.
+```bash
+gh workflow run live.yml -f rpm=10 -f tpm=<L/2> -f max_page_chars=60000
+```
+
+Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above.
+
+**3. Read the log and the `heldout` artifact in this order.** Stop at the first line that
+disqualifies the run. A failed smoke stops the run before the benchmark spends anything. A
+green run means only that there was no false VERIFIED, not that a gate is met.
 
 | look at | good | if not |
 |---|---|---|

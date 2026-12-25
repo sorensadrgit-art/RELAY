@@ -13,15 +13,14 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 model: a new case that fails there cannot be scored right live either.
 
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
-`integration` job on every push. The live set runs in the `providers-live` job (own Postgres,
-40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
-as repository secrets; its summary is the `heldout` artifact. `--rpm` spreads
-model calls between cases (set it below the key's own limit), `--max-minutes` stops starting
-cases; the report is rewritten after every case and starts with `INCOMPLETE` when cases were
-not run. The live step is
-continue-on-error: a false VERIFIED fails the step and raises an error annotation without
-blocking the merge. The set is complete; promoting the step to a hard gate is an owner decision
-after the first live run shows the measured correctness and false-VERIFIED rate.
+`integration` job on every push. The live set runs only when a person starts the
+`Live benchmark` workflow (own Postgres, 40-minute budget; inputs `rpm`, `tpm` and
+`max_page_chars`; needs `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` as repository
+secrets); its summary is the `heldout` artifact. `--rpm` spreads model calls between cases (set
+it below the key's own limit), `--tpm` does the same for input tokens, `--max-minutes` stops
+starting cases; the report is rewritten after every case and starts with `INCOMPLETE` when
+cases were not run. A false VERIFIED fails that run; it blocks no merge. Whether a score must
+pass before a merge is an owner decision after the first real one.
 
 ## Held-out case format
 

@@ -199,11 +199,17 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (not merged)
 - [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination (not merged)
 - [x] Pre-flight 2026-12-25: every offline CI job run in a cloud session before the PR (web, browser, e2e, latency, backup drill, audit); not possible there: staging, hosted-auth, providers-live
-- [ ] Set `--tpm` in the `providers-live` step once the limit is known
+- [x] Live runs start by hand only (`live.yml`); pushes, pull requests and merges no longer spend provider quota (not merged)
+- [x] "Free" rule rewritten as an allowlist after Codex and independent review broke the first version; scorer judges a claim by its value when the name does not say (not merged)
+- [x] Scorer: one institution's answer no longer stands in for another's (13 of 25 COMPARE cases could pass with a fact missing); a price must be an amount, not any number (not merged)
+- [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST (not merged)
+- [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
+- [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
+- [ ] **HELD** Owner: go to push the newer commits to pull request 28 and let it merge (no live provider run follows)
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
-- [ ] **HELD** Owner: go for one live run
-- [ ] First real held-out score read out per the plan (nine live runs so far, none measured quality)
+- [ ] **HELD** Owner: go for one live run (start `Live benchmark` with `rpm`, `tpm` and the page cap from the limits)
+- [ ] First real held-out score read out per the plan (ten live runs so far, none measured quality)
 - [ ] Fix what it shows, test-first
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 
