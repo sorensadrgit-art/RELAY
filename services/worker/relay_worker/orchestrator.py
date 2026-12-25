@@ -344,11 +344,13 @@ async def _step(
         if browsed is not None:
             page_action_id, page = browsed
             body, links = page.text, page.links
-    # Provenance document: body text, the address that was read, and the page's links, so a
+    # Provenance document: body text, the page's address and title, and its links, so a
     # destination claim must point at this page or at a link it really carries. The answer to
     # "where do I ..." is often the page itself, which need not link to itself.
     body = own_words(body)
-    links = [f"Page address: {page.url_final}", *links]
+    title = own_words(page.title if isinstance(page, BrowserResult) else extracted.title or "")
+    own_lines = [f"Page title: {' '.join(title.split())[:200]}"] if title.strip() else []
+    links = [f"Page address: {page.url_final}", *own_lines, *links]
     document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)
     sent = model_document(body, links, deps.settings.model_max_page_chars)

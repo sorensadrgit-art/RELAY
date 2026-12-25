@@ -180,6 +180,12 @@ def _dates_in(text: str) -> set[str]:
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
 
 
+_PRICED_NAME = re.compile(
+    r"(?:^|_)(?:admissions?|admittance|entry|entrance|tickets?|pricing)(?:_|$)"
+)
+_AMOUNT = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
+
+
 def value_kind(field: str, value: str) -> Kind:
     """What a claim is really about: its name, or its value when the name does not say."""
     kind = kind_for(field)
@@ -187,7 +193,7 @@ def value_kind(field: str, value: str) -> Kind:
         return kind
     if re.match(r"\s*https?://", value):
         return "url"
-    if re.search(r"[$\u20ac\u00a3]\s?\d", value):
+    if re.search(r"[$\u20ac\u00a3]\s?\d|\d\s?(?:usd|dollars?)\b", value, re.IGNORECASE):
         return "money"
     if _PHONE_RE.search(value):
         return "phone"
@@ -203,21 +209,23 @@ def _trim_url(token: str) -> str:
     return token
 
 
-def _value_in_excerpt(claim: Claim, excerpt: str, document: str) -> bool:
+def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
     # An admission field is a price even without "fee" in its name. A text value that states
     # its own limit ("free for members") is checked as text.
-    admission = claim.kind == "text" and "admission" in claim.field.lower()
+    admission = claim.kind == "text" and _PRICED_NAME.search(claim.field.lower()) is not None
     if admission and re.search(r"\bfree\b", claim.value.lower()) and FREE_EXTRA.search(claim.value):
         return False
     if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
-        return quoted_free(claim.field, excerpt, document)
+        return quoted_free(claim.field, excerpt, document, host)
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         value = normalize(claim.value, "money")
-        return value != "0.00" and value in amounts  # a bare 0 in the text can be anything
+        said = {normalize(m[0], "money") for m in _AMOUNT.finditer(claim.value)}
+        # Every amount the claim states; a bare 0 in the text can be anything.
+        return value != "0.00" and {value, *said} <= amounts
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
@@ -250,7 +258,7 @@ def verify_claims(
             reason = "evidence older than 24h"
         elif doc is None or ev.excerpt not in doc:
             reason = "excerpt not found in document"
-        elif not _value_in_excerpt(claim, ev.excerpt, doc):
+        elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
             reason = "value not in excerpt"
         else:
             reason = "supported by source text"

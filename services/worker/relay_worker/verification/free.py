@@ -22,7 +22,7 @@ _EXTRAS = _words(
     "returns parking wifi internet shuttle shuttles"
 )
 FREE_EXTRA = re.compile(rf"\b(?:{'|'.join(sorted(_EXTRAS))}|wi-fi)\b", re.IGNORECASE)
-_AUDIENCE = {
+AUDIENCE = {
     word: group
     for group, words in {
         "adult": "adult adults",
@@ -46,26 +46,34 @@ _NEUTRAL = _words(
 _BE = _words("is are be remains always completely absolutely totally entirely")
 # Harmless anywhere in the clause.
 _PLAIN = _words(
-    "free the our all general regular standard basic museum park gallery zoo library memorial "
-    "monument to at for of fee fees price prices cost costs everyone everybody visitors guests "
-    "enjoy it and"
+    "free the our all general regular standard basic museum to at for of fee fees price prices "
+    "cost costs everyone everybody visitors guests enjoy it and"
 )
 _PLAIN_PHRASES = re.compile(
     r"\b(?:every day|each day|all day|all year(?:[ -]round)?|year[ -]round|daily|of charge"
-    r"|open to (?:the public|all|everyone)|(?:to|for) the public"
+    r"|open to (?:the public|all|everyone)|(?:to|for) the public|for all ages"
     r"|(?:we|(?:the )?museum) (?:always )?offers?)\b"
 )
-_FREE_TO_VISIT = re.compile(r"\bfree to (?:visit|enter|attend)\b")
+_FREE_TO_VISIT = re.compile(
+    r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone))\b"
+)
 _AGE_WORDS = _words("under over and ages age aged years old up younger older")
+_AGE_NEUTRAL = _words("and ages age aged years old")
 # Sold apart from admission: a sentence made of these and plain words prices only them.
 _SEPARATE = _words(
     "special exhibition exhibitions exhibit exhibits tour tours guided audio guide guides film "
     "films imax planetarium"
 )
+_EXTRAS_OR_SEPARATE = dict.fromkeys(_EXTRAS | _SEPARATE, "")
+# In an institution's name, but too common to tell two of them apart.
+_GENERIC_NAME = _words(
+    "art arts center centre institute museum museums national american city state historic "
+    "historical site battlefield of the and"
+)
 # Harmless in another clause of the same sentence: "donations welcome", "tickets not required".
 _ASIDE = _words(
     "a an donation donations welcome appreciated suggested accepted encouraged recommended "
-    "reservation reservations timed advance not required needed necessary"
+    "reservation reservations timed advance no or not required needed necessary"
 )
 _NEEDED = _words("required needed necessary")
 # A line that starts with one of these belongs to the statement before it.
@@ -77,10 +85,26 @@ _LIMIT = (
 )
 _LIMITS = re.compile(rf"\b{_LIMIT}\b")
 _CONTINUES = re.compile(rf"(?!https?:)\s*(?:[a-z(*\u2020\u2021]|(?i:{_LIMIT}\b))")
-_ONLY = re.compile(r"\b(?:only|except\w*|exclud\w*|unless|not apply)\b")
+_DAYS = re.compile(r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\b")
+# In a sentence or line beside the statement, one of these may limit it.
+_CUE = re.compile(
+    r"\b(?:only|except\w*|exclud\w*|unless|not apply|valid|proof|eligib\w*|qualif\w*|member\w*|"
+    r"\w*residen\w*|weekdays?|weekends?|holidays?|first|second|third|last|this|today|tonight|"
+    r"(?:community|family|open|opening|special) days?|event|events|win|purchase|pass|passes)\b"
+)
+_HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open|hours)\b")
+# Headings that say nothing about who or when.
+_HEADING = _words(
+    "visit visiting plan planning your information info hours rates welcome location directions "
+    "details overview passes know before you go how much what does faq about a us & policy"
+)
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
-_FOOTNOTE = re.compile(r"\S[*\u2020\u2021\u00b9\u00b2\u00b3]")
-_MONEY = re.compile(r"[$\u20ac\u00a3]\s?\d")
+_FOOTNOTE = re.compile(r"\S\s?[*\u2020\u2021\u00b9\u00b2\u00b3]")
+_MONEY = re.compile(
+    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*\s?(?:usd|dollars?|euros?|pounds)\b", re.IGNORECASE
+)
+_MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
+_TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
 _ZERO = re.compile(r"[$\u20ac\u00a3]\s?0(?:\.00?)?(?![.,]?\d)")
 _URL = re.compile(r"(?:https?://|www\.)\S+")
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\d))+[.;!?]?")  # keeps its end mark
@@ -88,60 +112,84 @@ _CLAUSE = re.compile(r",(?!\d)|\b(?:but|while|although|though|plus)\b")
 
 
 def means_free(field: str, value: str) -> bool:
-    """The claimed value itself: "free", "$0" or "Admission is free", and nothing else."""
+    """The claimed value says free and states no limit of its own: "free", "$0", "always free",
+    "Admission is free". "Free for members" is another claim: it carries its condition."""
     text = re.sub(r"\s+", " ", value).strip().rstrip(".!").lower()
-    return bool(FREE_VALUE.fullmatch(text) or _ZERO.fullmatch(text)) or says_free(field, value)
+    if _ZERO.fullmatch(text) or says_free(field, value):
+        return True
+    tokens = set(_tokens(_PLAIN_PHRASES.sub(" ", _FREE_TO_VISIT.sub("free", text))))
+    return "free" in tokens and tokens <= _PLAIN | _BE | _ADMISSION
 
 
-def quoted_free(field: str, excerpt: str, document: str) -> bool:
+def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool:
     """The excerpt says it, and still does with what surrounds it on the page: the model picks
     the quote, and "Admission is free" may go on "for members", there or on the next line."""
-    if not says_free(field, excerpt):
+    titled = _TITLE.findall(document)
+    title = titled[-1].lower() if titled else ""
+    # "Fees & Passes" is an ordinary title.
+    if _CUE.search(
+        re.sub(r"\bpass(?:es)?\b", " ", title)
+    ):  # "First Friday at the museum": the page is about an occasion
+        return False
+    site = f"{host} {title}".strip()
+    if not says_free(field, excerpt, site):
         return False
     at = document.find(excerpt)
     while at >= 0:
-        if says_free(field, _surroundings(document, at, at + len(excerpt))):
+        if says_free(field, _surroundings(document, at, at + len(excerpt)), site):
             return True
         at = document.find(excerpt, at + 1)
     return False
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
+    """The quoted lines and the nearest line on each side."""
     first = document.rfind("\n", 0, start) + 1
     last = document.find("\n", end)
     last = len(document) if last < 0 else last
-    lines = [document[first:last]]
-    after = [line for line in document[last:].split("\n")[:4] if line.strip()]
-    if after and (_CONTINUES.match(after[0]) or _ONLY.search(after[0].lower())):
-        lines.append(after[0])
-    before = [line for line in document[:first].split("\n")[-4:] if line.strip()]
-    if before and (lines[0].lstrip()[:1].islower() or _heads_a_limit(before[-1])):
-        lines.insert(0, before[-1])
-    return "\n".join(lines)
+    before = [line for line in document[:first].split("\n")[-4:] if line.strip()][-1:]
+    after = [line for line in document[last:].split("\n")[:4] if line.strip()][:1]
+    after = [line for line in after if not re.match(r"Page (?:address|title): |https?://", line)]
+    return "\n".join([*before, document[first:last], *after])
 
 
 def _heads_a_limit(line: str) -> bool:
     """A short heading that limits what follows it: "On Sundays", "Members"."""
     tokens = _tokens(line.lower())
-    limited = _LIMITS.search(line.lower()) or any(t in _AUDIENCE for t in tokens)
+    limited = _LIMITS.search(line.lower()) or any(t in AUDIENCE for t in tokens)
     return len(tokens) <= 4 and bool(limited) and not _MONEY.search(line)
 
 
-def says_free(field: str, excerpt: str) -> bool:
-    """Some sentence says it, and nothing beside it ties "free" to the fee conditionally or
-    names another price for it."""
+def _is_hours(sentence: str) -> bool:
+    """Opening hours, not a limit: "Closed on Mondays", "Tuesday - Sunday 10-5". One day with a
+    time ("Fridays 5-9") may be when it is free."""
+    if _people(_tokens(sentence)) or re.search(r"\b(?:only|free)\b", sentence):
+        return False
+    days = set(_DAYS.findall(sentence))
+    return bool(_HOURS.match(sentence)) or (
+        len(days) > 1 and re.search(r"\d", sentence) is not None
+    )
+
+
+def says_free(field: str, excerpt: str, site: str = "") -> bool:
+    """Some sentence says it, and nothing beside it ties "free" to the fee conditionally, names
+    another price for it or may limit it. `site` is the page's host and title: a museum's own
+    page need not repeat its name to be talking about its own admission."""
     words = {w for w in field.lower().split("_") if w}
     if words & _EXTRAS:
         return False
-    fee = _Fee(words)
-    text = _ZERO.sub(" Free ", _URL.sub(" weblink ", excerpt))
+    fee = _Fee(words, site.lower())
+    text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
     found = False
-    for line in _join_lines(text, fee).split("\n"):
+    lines = _join_lines(text, fee).split("\n")
+    for n, line in enumerate(lines):
         for sentence in _SENTENCE.findall(line):
             verdict = fee.verdict(sentence)
             if verdict is False or (verdict and _FOOTNOTE.search(line)):
                 return False
-            if verdict is None and (fee.priced(sentence) or (found and _ONLY.search(sentence))):
+            if verdict and n and fee.under_a_heading(lines[n - 1], sentence):
+                return False
+            if verdict is None and fee.limited_by(sentence):
                 return False
             found = found or verdict is True
     return found
@@ -152,7 +200,8 @@ def _join_lines(text: str, fee: "_Fee") -> str:
     joined: list[str] = []
     for line in (raw.strip() for raw in text.split("\n") if raw.strip()):
         previous = joined[-1] if joined else ""
-        if previous and previous[-1] not in ".;!?":
+        hours = _is_hours(line.lower()) or _is_hours(previous.lower())
+        if previous and previous[-1] not in ".;!?" and not hours:
             label = bool(fee.items & set(_tokens(previous.lower())))
             cell = label and _FREE_START.match(line) and "free" not in previous.lower()
             if cell or _heads_a_limit(previous) or _CONTINUES.match(line):
@@ -168,26 +217,34 @@ def _tokens(text: str) -> list[str]:
 
 
 def _people(tokens: list[str]) -> set[str]:
-    return {_AUDIENCE[t] for t in tokens if t in _AUDIENCE}
+    return {AUDIENCE[t] for t in tokens if t in AUDIENCE}
 
 
 class _Fee:
     """Which fee a field names: what must be free, for whom, and the words that may say so."""
 
-    def __init__(self, words: set[str]) -> None:
-        self.audience = {_AUDIENCE[w] for w in words if w in _AUDIENCE}
+    def __init__(self, words: set[str], site: str) -> None:
+        self.site = site
+        self.audience = {AUDIENCE[w] for w in words if w in AUDIENCE}
         self.ages = {w for w in words if w.isdigit()}
-        age_words = _AGE_WORDS if self.ages else frozenset()
-        self.named = words - _AUDIENCE.keys() - _NEUTRAL - _ADMISSION - self.ages - age_words
+        # "under 5" is not "over 5": only the field's own comparison is harmless.
+        age_words = words & _AGE_WORDS | _AGE_NEUTRAL if self.ages else frozenset()
+        self.named = words - AUDIENCE.keys() - _NEUTRAL - _ADMISSION - self.ages - age_words
         admission = not self.named or bool(words & _ADMISSION)
-        people = {w for w, group in _AUDIENCE.items() if group in self.audience}
+        people = {w for w, group in AUDIENCE.items() if group in self.audience}
         self.items = set(_ADMISSION | people) if admission else set(self.named)
         self.allowed = _PLAIN | _BE | self.items | self.named | people | self.ages | age_words
+        if site:
+            self.allowed |= _GENERIC_NAME
+        # What the statement must still name itself. A tour is not the museum that runs it.
+        distinct = self.named - _GENERIC_NAME
+        by_site = admission and not self.named & _SEPARATE and all(w in site for w in distinct)
+        self.required = self.ages | (set() if by_site else self.named)
 
     def verdict(self, sentence: str) -> bool | None:
         """True: it is free. False: the fee and "free" are tied, but not plainly. None: neither."""
         if "|" in sentence:  # a table row: a label and one value, or it is unclear whose it is
-            cells = [c for c in sentence.split("|") if c.strip()]
+            cells = sentence.strip().strip("|").split("|")
             clauses = [" ".join(cells)] if len(cells) <= 2 else [f"{sentence} columns"]
         else:
             clauses = [c for c in _CLAUSE.split(sentence) if c.strip()]
@@ -212,7 +269,8 @@ class _Fee:
         if not _MONEY.search(sentence):
             return False
         tokens = _tokens(sentence)
-        if set(tokens) & _EXTRAS:
+        donation = "donation" in sentence and not set(tokens) & _NEEDED
+        if set(tokens) & _EXTRAS or donation:
             return False
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
@@ -221,11 +279,34 @@ class _Fee:
         other_age = bool(self.ages) and not self.ages & set(tokens)
         return not (self.audience and people and not people & self.audience) and not other_age
 
+    def limited_by(self, sentence: str) -> bool:
+        """A sentence beside the statement that prices the same fee or may restrict it."""
+        if self.priced(sentence):
+            return True
+        if _is_hours(sentence) or _MONEY.search(sentence):
+            return False
+        plain = _PLAIN_PHRASES.sub(" ", sentence)
+        # "For seniors." may head the statement; "bring the children" in a longer one does not.
+        tokens = _tokens(plain)
+        foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))
+        return bool(_CUE.search(plain) or _DAYS.search(plain)) or foreign
+
+    def under_a_heading(self, line: str, sentence: str) -> bool:
+        """A bare label ("Admission: Free") belongs to its heading, which may name an event."""
+        heading = set(_tokens(line))
+        if len(_tokens(sentence)) > 3 or set(_tokens(sentence)) & _BE or line[-1] in ".;!?":
+            return False
+        if len(heading) > 8 or _is_hours(line) or _MONEY.search(line) or heading & _EXTRAS:
+            return False
+        known = self.allowed | _HEADING | _GENERIC_NAME | _ADMISSION | _ASIDE
+        return any(t not in known and t not in self.site for t in heading if not t.isdigit())
+
     def _plain(self, tokens: list[str], visit: bool) -> bool:
         present = set(tokens)
-        if tokens.count("free") != 1 or not present <= self.allowed:
+        unknown = {t for t in present - self.allowed if not self._in_site(t)}
+        if tokens.count("free") != 1 or unknown:
             return False
-        if not self.named | self.ages <= present or _people(tokens) - self.audience:
+        if not self.required <= present or _people(tokens) - self.audience:
             return False
         at = tokens.index("free")
         before, after = tokens[:at], tokens[at + 1 :]
@@ -236,13 +317,22 @@ class _Fee:
             return True
         return bool(before if visit else self.items & set(before))
 
+    def _in_site(self, token: str) -> bool:
+        """Part of the institution's own name, so harmless; never a day, a group or a tour."""
+        if len(token) < 3 or token not in self.site or token in AUDIENCE | _EXTRAS_OR_SEPARATE:
+            return False
+        return not (_LIMITS.fullmatch(token) or _CUE.fullmatch(token) or _DAYS.fullmatch(token))
+
     def _harmless(self, clause: str) -> bool:
         tokens = _tokens(_PLAIN_PHRASES.sub(" ", clause))
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
-        if not words <= self.allowed | _ASIDE | _EXTRAS | _AUDIENCE.keys():
+        if not words <= self.allowed | _ASIDE | _EXTRAS | AUDIENCE.keys():
             return False
         if _MONEY.search(clause):
             return not self.priced(clause)
         if _people(tokens) - self.audience:
             return False
-        return bool(words & _NEEDED) == ("not" in words)
+        waived = bool(words & {"not", "no"})
+        if waived or not words & _NEEDED:
+            return waived == bool(words & _NEEDED)
+        return bool(words & {"reservation", "reservations"})  # free, but book ahead

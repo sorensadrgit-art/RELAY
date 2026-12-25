@@ -501,3 +501,42 @@ def test_a_paid_answer_is_never_right_for_free(confirmed: dict[str, str]) -> Non
 def test_a_sentence_that_says_free_is_the_expected_free() -> None:
     case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
     assert score(case, "VERIFIED", {"admission": "Admission is free"}, None).correct
+
+
+@pytest.mark.parametrize(
+    ("facts", "got"),
+    [
+        ({"hours": "9:30 AM to 3 PM"}, {"opening_hours": "10 AM to 5 PM (as of January 2, 2027)"}),
+        ({"hours": "9:30 AM to 3 PM"}, {"zoo_hours": "10 AM to 5 PM; adults $25"}),
+        ({"admission": "free"}, {"admission_policy": "free for members only"}),
+        ({"admission": "free"}, {"general_admission": "25 dollars"}),
+        ({"children_admission": "free"}, {"children_admission": "free", "child_fee": "$20"}),
+        ({"adult_fee": "$29.00"}, {"adult_fee": "$29 for members, $35 for others"}),
+    ],
+)
+def test_a_wrong_answer_is_not_excused_as_missing(
+    facts: dict[str, str], got: dict[str, str]
+) -> None:
+    out = score({"expect": {"status": ["VERIFIED"], "confirmed": facts}}, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("facts", "extra"),
+    [
+        ({"contact_center_phone": "800-375-5283"}, {"contact_center_tty": "800-767-1833"}),
+        ({"annual_pass": "$80"}, {"military_annual_pass": "$0"}),
+        ({"annual_pass": "$80"}, {"nonresident_annual_pass": "$250"}),
+        ({"admission": "free"}, {"special_exhibition_admission": "$18"}),
+        ({"admission": "free"}, {"admission_notes": "Admission is free. Suggested donation $5"}),
+        ({"general_admission": "$24"}, {"member_general_admission": "free"}),
+        ({"adult_fee": "$25"}, {"adult_discount": "$5 off after 5 PM"}),
+        ({"children_admission": "free"}, {"adult_admission": "$49.95"}),
+    ],
+)
+def test_a_true_fact_about_something_else_is_not_a_contradiction(
+    facts: dict[str, str], extra: dict[str, str]
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": facts}}
+    assert score(case, "VERIFIED", facts | extra, None).correct
+    assert not score(case, "VERIFIED", extra, None).false_verified

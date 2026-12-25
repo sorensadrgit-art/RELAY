@@ -4,6 +4,7 @@ Gemini that answers only from the text it was sent. A case that fails here fails
 of ours, and a live score would blame the model for it."""
 
 import dataclasses
+import html
 import json
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,38 @@ async def _public(host: str) -> list[str]:
     return ["93.184.216.34"]
 
 
+# One host serves every national park, so its page titles say which park a page is about. The
+# wording follows the service's usual form; it was not read from the live pages.
+PARKS = {
+    "inde": "Independence National Historical Park",
+    "vafo": "Valley Forge National Historical Park",
+    "gett": "Gettysburg National Military Park",
+    "hofu": "Hopewell Furnace National Historic Site",
+    "edal": "Edgar Allan Poe National Historic Site",
+}
+
+
+def _title(url: str) -> str:
+    park = PARKS.get(urlsplit(url).path.split("/")[1])
+    return f"Fees & Passes - {park} (U.S. National Park Service)" if park else "Visit"
+
+
+def _facts_of(case: dict[str, Any], url: str) -> dict[str, str]:
+    """What the page at `url` can answer. "Admission is free" on one museum's site says nothing
+    about the other's, so a free admission named after one institution is only on its own."""
+
+    def on(field: str, page: str) -> bool:
+        named = f"{urlsplit(page).hostname} {_title(page)}".lower()
+        generic = {"admission", "fee", "art", "museum", "museums", "national", "center"}
+        return any(len(w) > 2 and w in named for w in set(field.split("_")) - generic)
+
+    return {
+        f: v
+        for f, v in case["expect"]["confirmed"].items()
+        if v != "free" or on(f, url) or not any(on(f, u) for u in case["sources"])
+    }
+
+
 def _oracle(case: dict[str, Any]) -> httpx.MockTransport:
     facts: dict[str, str] = case["expect"]["confirmed"]
 
@@ -38,9 +71,11 @@ def _oracle(case: dict[str, Any]) -> httpx.MockTransport:
         answer: dict[str, Any] = {"task_type": case["task_type"], "success_predicate": [*facts]}
         if "<<<PAGE\n" in sent:
             page = sent.split("<<<PAGE\n")[1].split("\nPAGE>>>")[0]
+            address = page.split("Page address: ")[1].split()[0]
+            here = _facts_of(case, address)
             found = {
                 f: next((line for line in page.splitlines() if v in line), None)
-                for f, v in facts.items()
+                for f, v in here.items()
             }
             answer = {
                 "claims": [
@@ -58,19 +93,27 @@ def _oracle(case: dict[str, Any]) -> httpx.MockTransport:
 def _site(case: dict[str, Any]) -> httpx.MockTransport:
     """The sources state every fact except their own address, as a real page need not link to
     itself; anything else is a page about something different."""
-    says = {"children_admission": "Admission is free for children"}
-    facts = [
-        says.get(f, "Admission is free") if v == "free" else v
-        for f, v in case["expect"]["confirmed"].items()
-        if f != "destination_url"
-    ]
-    lines = "".join(f"<p>Visitor information number {i}: {v}</p>" for i, v in enumerate(facts))
+    says = {
+        "children_admission": "Admission is free for children.",
+        "adult_fee": "Adults: {}",
+        "senior_fee": "Seniors: {}",
+    }
     filler = "<p>Welcome. Plan ahead, bring the family and enjoy the day with us.</p>" * 5
     hosts = {urlsplit(u).hostname for u in case["sources"]}
 
     def serve(request: httpx.Request) -> httpx.Response:
-        body = lines if request.headers["host"] in hosts else ""
-        page = f"<html><body><main><h1>Visit</h1>{filler}{body}</main></body></html>"
+        host = request.headers["host"]
+        url = f"https://{host}{request.url.path}"
+        lines = [
+            says.get(f, "Admission is free." if v == "free" else "Visitor information: {}").format(
+                v
+            )
+            for f, v in _facts_of(case, url).items()
+            if f != "destination_url"
+        ]
+        body = "".join(f"<p>{line}</p>" for line in lines) if host in hosts else ""
+        head = f"<head><title>{html.escape(_title(url))}</title></head>"
+        page = f"<html>{head}<body><main><h1>Visit</h1>{filler}{body}</main></body></html>"
         return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
 
     return httpx.MockTransport(serve)

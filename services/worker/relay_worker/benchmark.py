@@ -13,8 +13,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from relay_worker.verification.free import AUDIENCE as _AUDIENCE
 from relay_worker.verification.free import means_free
-from relay_worker.verification.verifier import Kind, normalize, same_fact_key, value_kind
+from relay_worker.verification.verifier import Kind, kind_for, normalize, same_fact_key, value_kind
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -63,7 +64,7 @@ def score(
         # Only a value of the same kind can be the wrong answer: an address does not
         # contradict a phone number. The value decides when the name does not say. Whatever
         # stands under the fact's own name is always the answer given for it.
-        rivals = [v for k, v in near.items() if k == field or value_kind(k, v) == kind]
+        rivals = [v for k, v in near.items() if k == field or _answers(k, v, field, want, kind)]
         if rivals:
             wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
         else:
@@ -101,16 +102,46 @@ def score(
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
+_AMOUNTS = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
 _NEGATION = re.compile(r"\b(not|no|never|closed|except)\b|n't")
 
 
+# Makes a name about something else than the plain fact: a TTY line, a member price.
+_QUALIFIERS = frozenset(
+    "tty tdd fax text sms member military veteran resident nonresident senior student child youth "
+    "infant teacher special exhibition exhibitions exhibit tour discount discounted group "
+    "parking".split()
+)
+
+
 def _identity(field: str) -> set[str]:
-    return set(field.lower().split("_")) - _KIND_WORDS
+    words = field.lower().split("_")
+    return {_AUDIENCE.get(w, w) for w in words} - _KIND_WORDS
+
+
+def _something_else(name: str, fact: str) -> bool:
+    ident, other = _identity(name), _identity(fact)
+    groups = set(_AUDIENCE.values())
+    others_people = ident & groups and other & groups and not ident & other & groups
+    return bool((ident - other) & _QUALIFIERS or others_people)
+
+
+def _answers(name: str, value: str, field: str, want: str, kind: Kind) -> bool:
+    """Would a reader take this claim as the answer to the expected fact?"""
+    if normalize(want, "text") == "free":  # a price or a condition is, a remark is not
+        return value_kind(name, value) == "money" or "free" in value.lower()
+    return kind in (kind_for(name), value_kind(name, value)) and (
+        kind_for(field) != "text" or kind_for(name) == "text" or value_kind(name, value) == kind
+    )
 
 
 def _same_identity(field: str, confirmed: dict[str, str]) -> dict[str, str]:
     ident = _identity(field)
-    return {k: v for k, v in confirmed.items() if not ident or ident & _identity(k)}
+    return {
+        k: v
+        for k, v in confirmed.items()
+        if (not ident or ident & _identity(k)) and not _something_else(k, field)
+    }
 
 
 def _fact_kind(field: str, want: str) -> Kind:
@@ -132,7 +163,7 @@ def _fact_for(name: str, value: str, facts: dict[str, str]) -> str | None:
     for fact, want in facts.items():
         other = _identity(fact)
         shared = ident & other
-        if _fact_kind(fact, want) != kind or not shared:
+        if _fact_kind(fact, want) != kind or not shared or _something_else(name, fact):
             continue
         if ident == other or (kind != "text" and shared in (ident, other)):
             near.setdefault((ident == other, len(shared)), []).append(fact)
@@ -144,6 +175,8 @@ def _matches(got: str, want: str, kind: Kind) -> bool:
     if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
         return means_free("admission", got)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
+    if kind == "money" and len({normalize(a, kind) for a in _AMOUNTS.findall(got)}) > 1:
+        return False  # "$29 for members, $35 for others" is not the answer "$29"
     if not g or kind != "text" or g == w:
         return bool(g) and g == w
     # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to

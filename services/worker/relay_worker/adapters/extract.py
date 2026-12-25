@@ -28,17 +28,26 @@ def extract_text(result: FetchResult) -> Extracted:
     )
     if not isinstance(doc, Document):  # None, or a dict only when as_dict=True
         return Extracted(
-            text=_fallback_text(html), title=None, links=_links(html, result.url_final)
+            text=_fallback_text(html),
+            title=page_title(html) or None,
+            links=_links(html, result.url_final),
         )
-    title: str | None = doc.title or None
+    title: str | None = page_title(html) or doc.title or None
     text: str = doc.text or _fallback_text(html)
     return Extracted(text=text, title=title, links=_links(html, result.url_final))
 
 
 def own_words(body: str) -> str:
-    """The page's text without lines that imitate ours: "Page address:" is how the worker tells
-    the model where it is, so a page must not be able to say it."""
-    return re.sub(r"(?im)^\s*page\s+address\s*:", "Address on the page -", body)
+    """The page's text without lines that imitate ours: "Page address:" and "Page title:" are how
+    the worker says where it is, so a page must not be able to say them."""
+    return re.sub(r"(?i)\bpage\s+(address|title)\s*:", r"page \1 -", body)
+
+
+def page_title(html: str) -> str:
+    """The title in the page's head: often the only place that names the institution."""
+    root = _parse(html)
+    title = root.findtext(".//title") if root is not None else None
+    return " ".join((title or "").split())[:200]
 
 
 def model_document(body: str, links: list[str], limit: int) -> str:
