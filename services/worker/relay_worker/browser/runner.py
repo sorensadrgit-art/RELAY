@@ -30,6 +30,24 @@ def _rules(host: str, pinned: str) -> str:  # mirrors relay_worker.browser.resol
     return f"MAP {host} {pinned}, MAP * ~NOTFOUND"
 
 
+# A new window's first request can leave before the route guard attaches to it, so no page gets
+# to open one. Runs in every frame before the page's own scripts.
+NO_NEW_WINDOWS = """
+Object.defineProperty(window, 'open', {value: () => null});
+const inPlace = (form) => {
+  if (form.method === 'post' || form.target) return;
+  submit.call(form);
+};
+const submit = HTMLFormElement.prototype.submit;
+Object.defineProperty(HTMLFormElement.prototype, 'submit', {value() { inPlace(this); }});
+window.addEventListener('submit', (e) => {
+  const button = e.submitter;
+  const target = e.target.target || (button && button.formTarget);
+  if (e.target.method === 'post' || target) { e.preventDefault(); e.stopImmediatePropagation(); }
+}, true);
+"""
+
+
 async def _drop_socket(ws: WebSocketRoute) -> None:
     await ws.close()  # a socket is a write channel, never a read-only GET
 
@@ -64,13 +82,16 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
         browser = await p.chromium.launch(
             executable_path=req.get("executable") or None,
             headless=True,
-            args=[f"--host-resolver-rules={_rules(host, req['pinned'])}"],
+            args=[
+                f"--host-resolver-rules={_rules(host, req['pinned'])}",
+            ],
         )
         try:
             context = await browser.new_context(accept_downloads=False, service_workers="block")
             # Guards live on the context: a popup is a new Page and would skip a page route.
             await context.route("**/*", guard)
             await context.route_web_socket("**", _drop_socket)
+            await context.add_init_script(NO_NEW_WINDOWS)
             page = await context.new_page()
             context.on("page", _close_popup)
             try:

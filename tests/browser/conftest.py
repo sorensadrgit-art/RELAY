@@ -57,6 +57,14 @@ def pages(port: int) -> dict[str, bytes]:
             "w.document.getElementById('f').submit();"
             "</script>"
         ),
+        # A form can open the window itself, and tells us whether a script can.
+        "/popup-form": _html(
+            "<p>Popup form</p><form method=post action=/popup-form-target target=_blank id=f>"
+            "</form><script>"
+            "document.title='opened '+window.open('about:blank');"
+            "const f=document.getElementById('f');f.submit();f.requestSubmit();"
+            "</script>"
+        ),
         "/ws": _html(
             "<p>Socket page</p><script>"
             "try{new WebSocket('ws://fixture.example/ws-pinned-target')}catch(e){}"
