@@ -20,12 +20,13 @@ operator's view in `docs/RUNBOOK.md`.
 ## State of `main`
 
 `main` carries Plans 1–6, the deferred-minors batches, the live-benchmark fixes and pull requests
-28, 29 and 30 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
-destination fixes, "free" as a price, the scorer fixes, and live runs that only a person can
-start. **Status: held for the owner**, see "Unblock checklist". Pushes and merges no longer call
-Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
-kept it, and approved merging 28, which fixes the two P1s Codex found in 29, and 30. Every review of the
-"free" rule so far has found new wordings, so check each confirmed "free" in the first live report.
+28 to 31 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
+destination fixes, "free" as a price, the scorer fixes, live runs that only a person can
+start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: held for the
+owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31.
+Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
+live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
