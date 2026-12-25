@@ -225,10 +225,33 @@ def _amounts_in(text: str) -> list[str]:
     return marked or [m[0] for m in _BARE_AMOUNT.finditer(text)]
 
 
+_TOKEN = re.compile(r'[^\s<>"|\u2013\u2014\u201c\u201d]*')
+_TOKEN_REACH = 2000  # no price, date, phone number or link is longer; keeps a hostile page cheap
+
+
+def _whole_quotes(excerpt: str, document: str) -> list[str]:
+    """Every place the excerpt stands on the page, with the words at its ends completed: the
+    model picks where a quote ends, and "$29" cut out of "$29.50" is another price."""
+    found = []
+    at = document.find(excerpt)
+    while excerpt and at >= 0:
+        end = at + len(excerpt)
+        head = _TOKEN.match(document[max(at - _TOKEN_REACH, 0) : at][::-1])
+        tail = _TOKEN.match(document[end : end + _TOKEN_REACH])
+        after = tail[0] if tail else ""
+        found.append((head[0][::-1] if head else "") + excerpt + after)
+        at = document.find(excerpt, end + len(after))  # the rest of this word is covered
+    return found
+
+
+def _has_text(value: str, text: str) -> bool:
+    """The value is in the text, and not as part of a longer number: 9 is not in 9:30."""
+    before = r"(?<!\d)(?<!\d[.,:/])" if value[:1].isdigit() else ""
+    after = r"(?!\d|[.,:/]\d)" if value[-1:].isdigit() else ""
+    return re.search(before + re.escape(value) + after, text) is not None
+
+
 def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> bool:
-    if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
-        wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
-        return wanted <= _dates_in(excerpt)
     # An admission field is a price even without "fee" in its name. A text value that states
     # its own limit ("free for members") is checked as text.
     named = _PRICED_NAME.search(claim.field.lower()) is not None
@@ -240,6 +263,15 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> b
         return False
     if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
         return quoted_free(claim.field, excerpt, document, host)
+    return _states(claim, excerpt) and any(
+        _states(claim, quote) for quote in _whole_quotes(excerpt, document)
+    )
+
+
+def _states(claim: Claim, excerpt: str) -> bool:
+    if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
+        wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
+        return wanted <= _dates_in(excerpt)
     if claim.kind == "money":
         amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
         value = normalize(claim.value, "money")
@@ -252,7 +284,7 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> b
     if claim.kind == "phone":
         phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(excerpt)}
         return normalize(claim.value, "phone") in phones
-    return normalize(claim.value, "text") in normalize(excerpt, "text")
+    return _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
 
 
 def verify_claims(

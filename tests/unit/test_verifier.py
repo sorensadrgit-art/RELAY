@@ -1,3 +1,4 @@
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -1206,3 +1207,75 @@ def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None
     ev = evidence("Admission is free")
     [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
     assert v.supported
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "quote", "page"),
+    [
+        ("adult_fee", "$29", "Adults $29", "Adults $29.50"),
+        ("adult_fee", "$29", "Adults $29", "Adults $290"),
+        ("adult_fee", "$1", "Adults $1", "Adults $1,200"),
+        ("adult_admission", "$29", "Adults $29.50", "Adults $29.50"),
+        ("adult_admission", "$2", "Adults $29", "Adults $29"),
+        ("opening_time", "9", "Open 9:30", "Open 9:30"),
+        ("start_date", "1/2/2027", "1/2/2027", "Starts 11/2/2027"),
+        (
+            "destination_url",
+            "https://x.org/visit",
+            "https://x.org/visit",
+            "https://x.org/visit-old",
+        ),
+        (
+            "destination_url",
+            "https://x.org/visit",
+            "https://x.org/visit",
+            "https://x.org/visit/2019",
+        ),
+    ],
+)
+def test_a_value_cut_out_of_a_longer_one_is_not_confirmed(
+    field: str, value: str, quote: str, page: str
+) -> None:
+    ev = evidence(quote)
+    assert not verify([claim(field, value, ev)], ev, docs={DOC_SHA: page})[0].supported
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "quote", "page"),
+    [
+        ("adult_fee", "$29", "Adults $29", "Adults $29.50 at the door. Adults $29 online."),
+        ("adult_fee", "$29", "Adults $29", "Adults $29."),
+        ("adult_fee", "$29", "$29", "Adults: $29/person"),
+        ("adult_admission", "$29", "Adults $29", "Adults $29, children $15"),
+        ("opening_time", "9:30", "Open 9:30", "Open 9:30-5:00"),
+        ("age_range", "7", "from age 7", "from age 7."),
+        ("start_date", "1/2/2027", "1/2/2027", "Starts 1/2/2027."),
+        ("destination_url", "https://x.org/visit", "https://x.org/visit", "(https://x.org/visit)."),
+        ("destination_url", "https://x.org/visit", "https://x.org/visit", "<https://x.org/visit>"),
+        (
+            "destination_url",
+            "https://x.org/visit",
+            "https://x.org/visit",
+            "https://x.org/visit\u2014go",
+        ),
+    ],
+)
+def test_a_whole_value_is_still_confirmed_whatever_follows_it(
+    field: str, value: str, quote: str, page: str
+) -> None:
+    ev = evidence(quote)
+    assert verify([claim(field, value, ev)], ev, docs={DOC_SHA: page})[0].supported
+
+
+@pytest.mark.parametrize(
+    "page", ["a" * 1_000_000, "a " * 500_000, "https://x.org/" + ")" * 1_000_000]
+)
+def test_a_hostile_page_is_checked_quickly(page: str) -> None:
+    ev = evidence("a" if page[0] == "a" else "https://x.org/")
+    t0 = time.perf_counter()
+    verify(
+        [claim("adult_fee", "$1", ev), claim("destination_url", "https://x.org", ev)],
+        ev,
+        docs={DOC_SHA: page},
+    )
+    assert time.perf_counter() - t0 < 5
