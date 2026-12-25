@@ -1105,6 +1105,12 @@ THIRD_REVIEW = """
     The museum is open to researchers.
     Open by appointment.
     Closed to walk-ins.
+    Open to ages 5 and up.
+    Open to children of all ages.
+    Open for extended hours with a pass.
+    $25 per person including parking.
+    Tickets per visitor including tax: $25.
+    Cost per visitor: $25, parking included.
 """
 
 
@@ -1133,6 +1139,11 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Open to the public Tuesday through Sunday, 10 to 5.",
         "Closed on Mondays.",
         "Closed for Thanksgiving.",
+        "Open to visitors of all ages.",
+        "Open for extended hours.",
+        "Suggested donation per visitor: $10.",
+        "Parking including tax: $15.",
+        "Parking is $15 per person plus tax.",
     ],
 )
 def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:

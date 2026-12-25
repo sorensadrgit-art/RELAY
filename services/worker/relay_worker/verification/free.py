@@ -106,6 +106,10 @@ _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hou
 _ACCESS = re.compile(
     r"\b(?:open(?: \w+)? (?:to|for|with|by|if|when|upon)|closed to)\b(?P<who>[^,.;!?]*)"
 )
+# Limits nobody: "visitors of all ages", "extended hours".
+_ANYONE_ANYTIME = re.compile(
+    r"\ball ages\b|\b(?:extended|longer|regular|normal|holiday|summer|winter) hours\b"
+)
 _WHEN = _words(
     "a an am pm noon midnight day days daily week year round season through thru until from in on "
     "public visit mon tue tues wed thu thurs fri sat sun monday tuesday wednesday thursday friday "
@@ -129,6 +133,10 @@ _MONEY = re.compile(
 )
 _AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
 _DONATION = _words("donation donations")
+# Says how an amount is counted, not what it buys.
+_COUNTED = re.compile(
+    r"\bper [\w-]+|\b(?:including|includes|plus|with) (?:sales )?(?:tax(?:es)?|vat)\b"
+)
 # Beside an extra, one of these means that the amount buys something else too.
 _NOT_JUST = _words(
     "including includes include included with plus pay pays visitor visitors guest guests everyone "
@@ -204,7 +212,7 @@ def _limits_access(sentence: str, allowed: frozenset[str] | set[str]) -> bool:
     """It says who may come in, or on what terms: "open to cardholders", "open with a pass"."""
     return any(
         not token[0].isdigit() and token not in allowed | _WHEN
-        for match in _ACCESS.finditer(sentence)
+        for match in _ACCESS.finditer(_ANYONE_ANYTIME.sub(" ", sentence))
         for token in _tokens(match["who"])
     )
 
@@ -212,6 +220,7 @@ def _limits_access(sentence: str, allowed: frozenset[str] | set[str]) -> bool:
 def _only_for_extras(sentence: str) -> bool:
     """Every amount is the price of an extra, not a price that comes with one: "parking is $15",
     not "non-members pay $25 including parking"."""
+    sentence = _COUNTED.sub(" ", sentence)
     extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
     start = 0
     for amount in _AMOUNT.finditer(sentence):
