@@ -56,11 +56,17 @@ def score(
         got = confirmed.get(field)
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
-        candidates = [got] if got is not None else _same_identity(field, confirmed)
-        if not candidates:
+        near = {field: got} if got is not None else _same_identity(field, confirmed)
+        if any(_matches(v, want, kind) for v in near.values()):
+            continue
+        # Only a value of the same kind can be the wrong answer: an address does not
+        # contradict a phone number. A price does contradict "free".
+        kinds = {kind, "money"} if normalize(want, "text") == "free" else {kind}
+        rivals = [v for k, v in near.items() if kind_for(k) in kinds]
+        if rivals:
+            wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
+        else:
             missing.append(field)
-        elif not any(_matches(c, want, kind) for c in candidates):
-            wrong.append(f"{field}: {candidates[0]!r} != {want!r}")
     facts = expect.get("confirmed", {})
     against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
     bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
@@ -95,9 +101,9 @@ def _identity(field: str) -> set[str]:
     return set(field.lower().split("_")) - _KIND_WORDS
 
 
-def _same_identity(field: str, confirmed: dict[str, str]) -> list[str]:
+def _same_identity(field: str, confirmed: dict[str, str]) -> dict[str, str]:
     ident = _identity(field)
-    return [v for k, v in confirmed.items() if not ident or ident & _identity(k)]
+    return {k: v for k, v in confirmed.items() if not ident or ident & _identity(k)}
 
 
 def _fact_for(name: str, facts: dict[str, str]) -> str | None:

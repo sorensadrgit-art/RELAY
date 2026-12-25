@@ -196,6 +196,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (local, not pushed)
 - [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (local, not pushed)
 - [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it; local, not pushed)
+- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (local, not pushed)
 - [ ] Set `--tpm` in the `providers-live` step once the limit is known
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)

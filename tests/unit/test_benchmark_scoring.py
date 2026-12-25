@@ -420,3 +420,27 @@ def test_an_expected_free_still_rejects_anything_else(got: str) -> None:
     case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
     out = score(case, "VERIFIED", {"admission_fee": got}, None)
     assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("fact", "want", "other", "value"),
+    [
+        ("phone", "215-555-0100", "address", "222 N 20th Street"),
+        ("child_fee", "$23.00", "child_age", "3 to 12"),
+        ("contact_center_phone", "800-375-5283", "contact_center_hours", "8 a.m. to 8 p.m."),
+    ],
+)
+def test_a_fact_of_another_kind_is_missing_not_a_false_verified(
+    fact: str, want: str, other: str, value: str
+) -> None:
+    """An address does not contradict a phone number; the phone was just never confirmed."""
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {fact: want}}}
+    out = score(case, "VERIFIED", {other: value}, None)
+    assert (out.correct, out.false_verified, out.reason) == (False, False, f"missing: {fact}")
+
+
+def test_a_wrong_phone_under_another_name_is_still_a_false_verified() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"phone": "215-555-0100"}}}
+    got = {"address": "222 N 20th Street", "contact_phone": "215-555-0199"}
+    out = score(case, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (False, True)
