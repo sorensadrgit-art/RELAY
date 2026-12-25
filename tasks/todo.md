@@ -191,13 +191,13 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Harness: pacing, time budget, report after every case, `INCOMPLETE` marker, provider failures, claim correctness
 - [x] Scoring: a contradicting claim fails its case (owner decision)
 - [x] CI step: nested time limits, artifact always uploaded, false-VERIFIED annotation prints
-- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report (local, not pushed)
-- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (local, not pushed)
-- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (local, not pushed)
-- [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (local, not pushed)
-- [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it; local, not pushed)
-- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (local, not pushed)
-- [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination (local, not pushed)
+- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report (not merged)
+- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (not merged)
+- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (not merged)
+- [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (not merged)
+- [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it; not merged)
+- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (not merged)
+- [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination (not merged)
 - [x] Pre-flight 2026-12-25: every offline CI job run in a cloud session before the PR (web, browser, e2e, latency, backup drill, audit); not possible there: staging, hosted-auth, providers-live
 - [ ] Set `--tpm` in the `providers-live` step once the limit is known
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key

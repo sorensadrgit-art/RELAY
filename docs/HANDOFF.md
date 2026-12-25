@@ -22,7 +22,7 @@ operator's view in `docs/RUNBOOK.md`.
 `main` is `b4d5cde` (2026-12-24) and carries Plans 1–6, the deferred-minors batches and the
 live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
-Local and unpushed on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
+Not merged yet, on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
 pacing, a worker deadlock fix, the NAVIGATE destination fixes and "free" as a price.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
