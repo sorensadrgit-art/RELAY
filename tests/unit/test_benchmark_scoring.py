@@ -19,6 +19,7 @@ from relay_worker.benchmark import (
     score,
     summarize,
 )
+from relay_worker.verification.verifier import normalize
 
 REPO = Path(__file__).resolve().parents[2]
 CASE = {
@@ -1219,3 +1220,178 @@ def test_every_mix_with_another_day_or_time_is_wrong() -> None:
     texts += _hours_mix(RIGHT_DAYS, RIGHT_TIMES, ["; closed Sundays", " by appointment"])
     passed = [t for t in texts if not _hours(t, SIX_DAYS).false_verified]
     assert not passed, (len(passed), len(texts), passed[:8])
+
+
+def _one(field: str, want: str, given: str) -> Outcome:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {field: want}}}
+    return score(case, "VERIFIED", {field: given}, None)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "No charge",
+        "no cost",
+        "There is no entrance fee",
+        "No admission fee.",
+        "No fee",
+        "There is no charge for admission",
+        "Free (no tickets required)",
+        "Free, tickets not required",
+        "Free; reservations are required",
+        "Free (timed tickets recommended)",
+    ],
+)
+def test_no_fee_is_free(given: str) -> None:
+    assert _one("admission", "free", given).correct
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "No charge for members",
+        "There is no entrance fee on Sundays",
+        "No parking fee",
+        "No additional fee",
+        "No booking fee",
+        "Free for members, no tickets required",
+        "No refunds",
+        "There is an entrance fee",
+        "No charge for children",
+    ],
+)
+def test_no_fee_for_some_or_for_something_else_is_not_free(given: str) -> None:
+    assert _one("admission", "free", given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "$29-34",
+        "$29 - $34",
+        "$29\u201334",
+        "$29 to $34",
+        "from $29",
+        "Starting at $29",
+        "up to $29",
+        "$29 off",
+        "$29 discount",
+        "not $29",
+        "at least $29",
+        "more than $29",
+        "$29+",
+        "$29+ per person",
+        "29-34",
+    ],
+)
+def test_a_range_or_limit_is_not_the_price(given: str) -> None:
+    assert _one("adult_fee", "$29.00", given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "$29",
+        "29.00",
+        "US$29",
+        "$29/person",
+        "$29 per adult",
+        "Adults 18-64: $29",
+        "$29 (ages 13+)",
+        "Ages 13 and up $29",
+        "$29 plus tax",
+        "$29 + tax",
+        "$29+tax",
+        "$29 + sales tax",
+        "$29 + fees",
+        "$29 ($26 for members)",
+        "$29 for ages 13 to 64",
+        "Adults over 18: $29",
+        "13 to 64: $29",
+        "From 13 to 64 years: $29",
+    ],
+)
+def test_the_usual_ways_to_write_a_price_are_right(given: str) -> None:
+    assert _one("adult_fee", "$29.00", given).correct
+
+
+def test_a_link_is_the_same_page_in_any_case() -> None:
+    want = "https://www.arlingtoncemetery.mil/Visit"
+    assert _one("destination_url", want, want.lower()).correct
+    assert _one("destination_url", want, want.lower() + "/other").false_verified
+
+
+def test_a_phone_number_may_come_with_an_extension_or_hours() -> None:
+    for more in (" (Mon-Fri 9-5)", " ext. 5", ", option 2"):
+        assert _one("phone", "717-412-5300", "(717) 412-5300" + more).correct
+        assert _one("phone", "717-412-5300", "(717) 412-5301" + more).false_verified
+
+
+_AGE_LEADS = [
+    "",
+    "Adults ",
+    "18-64: ",
+    "18\u201364: ",
+    "Adults 18 to 64: ",
+    "18+: ",
+    "18 and up ",
+    "Ages 18+ ",
+]
+
+
+@pytest.mark.parametrize(
+    "tail", ["", " + tax", "+tax", " + sales tax", " plus tax", " each", "/person"]
+)
+@pytest.mark.parametrize("price", ["$18", "$18.00", "18 dollars", "18.00", "US$18"])
+@pytest.mark.parametrize("age", _AGE_LEADS)
+def test_an_age_before_the_price_does_not_change_the_score(age: str, price: str, tail: str) -> None:
+    given = age + price + tail
+    assert _one("adult_fee", "$18", given).correct
+    assert _one("adult_fee", "$64", given).false_verified
+    assert _one("adult_fee", "$19", given).false_verified
+
+
+@pytest.mark.parametrize("tail", ["", " plus $3 booking fee", " each"])
+@pytest.mark.parametrize(
+    "price", ["$29-34", "$29 to $34", "29-34 dollars", "29 to 34 dollars", "$29 \u2013 $34"]
+)
+@pytest.mark.parametrize("age", _AGE_LEADS)
+def test_a_range_is_never_one_price(age: str, price: str, tail: str) -> None:
+    for want in ("$29", "$34", "$3", "$18", "$64"):
+        assert _one("adult_fee", want, age + price + tail).false_verified
+
+
+@pytest.mark.parametrize("price", ["29.50/person", "29 dollars", "$29", "29", "29-34 dollars"])
+def test_a_second_charge_is_not_the_price(price: str) -> None:
+    assert _one("adult_fee", "$3", f"{price} plus $3 booking fee").false_verified
+
+
+@pytest.mark.parametrize("unit", [" dollars", " USD", "", " per person"])
+@pytest.mark.parametrize("price", ["29+", "29-34", "29 to 34", "under 29", "over 29", "29", "$29+"])
+@pytest.mark.parametrize("lead", ["", "Adults ", "Adults 18-64: ", "Ages 13+: "])
+def test_a_booking_fee_is_never_taken_for_the_price(lead: str, price: str, unit: str) -> None:
+    given = f"{lead}{price}{unit} plus $3 booking fee"
+    if not (price.startswith(("under", "over")) and unit in ("", " per person")):  # an age then
+        assert _one("adult_fee", "$3", given).false_verified
+        assert normalize(given, "money") == "29.00"
+
+
+@pytest.mark.parametrize(
+    "join", [", $3 booking fee", " plus $3 fee", "; $3 booking fee", " ($3 fee)"]
+)
+@pytest.mark.parametrize(
+    "price",
+    ["USD 29-34", "USD  29-34", "USD 29+", "US$29-34", "29-34", "29+", "$29 to 34", "USD 29"],
+)
+@pytest.mark.parametrize("lead", ["", "Adults ", "Adults 18-64: "])
+def test_a_fee_after_a_marked_price_is_not_the_price(lead: str, price: str, join: str) -> None:
+    given = lead + price + join
+    assert _one("adult_fee", "$3", given).false_verified
+    assert normalize(given, "money") == "29.00"
+
+
+@pytest.mark.parametrize(
+    "given", ["+91 717-412-5300", "+917174125300", "+44 (717) 412-5300", "011 91 717 412 5300"]
+)
+def test_the_number_of_another_country_is_another_number(given: str) -> None:
+    assert _one("phone", "717-412-5300", given).false_verified

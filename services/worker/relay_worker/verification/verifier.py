@@ -130,7 +130,8 @@ def normalize(value: str, kind: Kind) -> str:
                 return f"{m[3]}-{month:02d}-{int(m[2]):02d}"
         return text
     if kind == "money":
-        if m := re.search(r"\d[\d,]*(?:\.\d+)?", text):
+        # "Adults 18-64: $29" is $29: the first number that is not an age.
+        if m := re.search(_NUMBER, without_ages(text)):
             return f"{float(m[0].replace(',', '')):.2f}"
         return "0.00" if FREE_VALUE.fullmatch(text.rstrip(".!")) else text  # free is a price of 0
     if kind == "url":
@@ -143,7 +144,8 @@ def normalize(value: str, kind: Kind) -> str:
         except ValueError:
             return value.strip().lower()
     if kind == "phone":
-        digits = re.sub(r"\D", "", text)
+        phones = _PHONE_RE.findall(text)  # "717-412-5300 ext. 5" is that number
+        digits = re.sub(r"\D", "", phones[0] if len(phones) == 1 else text)
         return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits
     return text
 
@@ -156,6 +158,8 @@ def same_fact_key(value: str, kind: Kind) -> str:
     www or a tracking tag; those are not two answers. Never used to check a claim against its
     excerpt, where the address must be the one the page carries."""
     key = normalize(value, kind)
+    if kind == "phone":  # another extension is another answer
+        return " x".join([key, *_EXTENSION.findall(_PHONE_RE.sub(" ", value))])
     if kind != "url":
         return key
     scheme, sep, rest = key.partition("://")
@@ -177,23 +181,63 @@ def _dates_in(text: str) -> set[str]:
     return found
 
 
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+_GAP = r"(?:\s?[.\-\u2010-\u2013]\s?|\s)?"
+_EXTENSION = re.compile(
+    r"(?:\b(?:ext|extension|option|opt|press)\b|\bx(?=\s?\d)|#)[.:]?\s*#?(\d+)", re.IGNORECASE
+)
+# Another country's calling code is part of the number: +91 717-412-5300 is not a US phone.
+_CODE = rf"(?:\+?1{_GAP}|(?:\+|011{_GAP})\d{{1,3}}{_GAP})"
+_PHONE_RE = re.compile(rf"(?<!\d){_CODE}?\(?\d{{3}}\)?{_GAP}\d{{3}}{_GAP}\d{{4}}(?!\d)")
 
 
 _PRICED_NAME = re.compile(
     r"(?:^|_)(?:admissions?|admittance|entry|entrance|tickets?|pricing)(?:_|$)"
 )
 _NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_CURRENCY = r"(?:usd|dollars?|euros?)\b"
+PLUS = r"\+(?!\s*(?:\w+ )?(?:tax(?:es)?|fees?)\b)"  # "18+" and "$29+", not "$29 + tax"
 _MARKED = re.compile(
-    rf"[$\u20ac\u00a3]\s?{_NUMBER}(?:\s?[-\u2013]\s?{_NUMBER})?|{_NUMBER}\s?(?:usd|dollars?|euros?)\b",
+    rf"[$\u20ac\u00a3]\s?{_NUMBER}(?:\s?[-\u2013]\s?{_NUMBER})?"
+    rf"|(?<!\d)(?<!\d,){_NUMBER}\s?{_CURRENCY}",
     re.IGNORECASE,
 )
 _BARE_AMOUNT = re.compile(
     rf"(?<![\d:/.,-]){_NUMBER}"
-    r"(?![\d:/%-]|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|and under))",
+    r"(?![\d:%-]|/(?!\s?(?:person|adult|child|student|senior|ticket|visitor|guest|group|car|day)\b)"
+    r"|[.,]\d|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|"
+    rf"{PLUS}|(?:and|&|or) (?:under|up|over|older|above)))",
     re.IGNORECASE,
 )
-_AMOUNT = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
+_DASHES = re.compile(r"[\u2010-\u2015\u2212]")
+_YEARS = r"(?:years?|yrs?)\b"
+_AGE = re.compile(
+    rf"(?:\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
+    r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)(?<!usd)(?<!usd\s)\d{1,3}"
+    rf"(?:(?:\s*(?:-|to)\s*\d{{1,3}}|{PLUS})(?=[\s):]+(?:(?:from|under|over|up to|only) )?"
+    r"(?:usd?\s?)?[$\u20ac\u00a3]?\s?\d)"
+    rf"|(?:\s*(?:-|to)\s*\d{{1,3}}|\+)?\s*{_YEARS}"
+    r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger)))"
+    rf"(?!\d|[.,]\d|\+|\s*(?:(?:-|to)\s*\d|{_CURRENCY}(?!\s*\d)))",  # "under 29 dollars" is a price
+    re.IGNORECASE,
+)
+_RANGE = re.compile(rf"{_NUMBER}(?:\s*(?:-|to)\s*{_NUMBER})?")
+
+
+def without_ages(text: str) -> str:
+    """The 18-64 taken out of "Adults 18-64: $29"; the text itself when nothing else is left.
+    A bare "18-64" or "18+" is an age only right before a price: "29+ plus $3" is a price."""
+    text = re.sub(r"\s+", " ", _DASHES.sub("-", text))
+    rest = _AGE.sub(" ", text)
+    return rest if re.search(r"\d", rest) else text
+
+
+def prices_in(value: str) -> set[str]:
+    """Every price a claim states: its first number, with the end of its range, and every
+    number marked as money."""
+    text = without_ages(value)
+    first = _RANGE.search(text)
+    stated = " ".join([first[0] if first else "", *(m[0] for m in _MARKED.finditer(text))])
+    return {normalize(n, "money") for n in re.findall(_NUMBER, stated)}
 
 
 def value_kind(field: str, value: str) -> Kind:
@@ -269,22 +313,29 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> b
 
 
 def _states(claim: Claim, excerpt: str) -> bool:
+    quoted = _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
     if claim.kind == "money":
-        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
         value = normalize(claim.value, "money")
-        said = {normalize(m[0], "money") for m in _AMOUNT.finditer(claim.value)}
-        # Every amount the claim states; a bare 0 in the text can be anything.
-        return value != "0.00" and {value, *said} <= amounts
+        if value == "0.00":  # a bare 0 in the text can be anything
+            return False
+        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
+        marked = " ".join(m[0] for m in _MARKED.finditer(claim.value))
+        said = re.findall(_NUMBER, marked or claim.value)
+        others = re.search(r"\d", _MARKED.sub(" ", claim.value)) if marked else len(said) > 1
+        if others:  # "Ages 13-17 $29": the price of that age, not one near it
+            return quoted and value in amounts
+        return {value, *(normalize(n, "money") for n in said)} <= amounts
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
     if claim.kind == "phone":
         phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(excerpt)}
-        return normalize(claim.value, "phone") in phones
-    return _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
+        more = re.search(r"\d", _PHONE_RE.sub(" ", claim.value))  # an extension, hours
+        return normalize(claim.value, "phone") in phones and (more is None or quoted)
+    return quoted
 
 
 def verify_claims(

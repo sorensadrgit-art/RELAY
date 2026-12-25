@@ -9,10 +9,13 @@ from relay_worker.verification.verifier import (
     Claim,
     EvidenceRecord,
     VerifiedClaim,
+    _amounts_in,
     build_receipt,
     classify_source,
     kind_for,
     normalize,
+    same_fact_key,
+    value_kind,
     verify_claims,
 )
 
@@ -1279,3 +1282,213 @@ def test_a_hostile_page_is_checked_quickly(page: str) -> None:
         docs={DOC_SHA: page},
     )
     assert time.perf_counter() - t0 < 5
+
+
+def _stated(field: str, value: str, excerpt: str) -> bool:
+    ev = evidence(excerpt)
+    [v] = verify(
+        [claim(field, value, ev).model_copy(update={"kind": value_kind(field, value)})],
+        ev,
+        docs={DOC_SHA: excerpt},
+    )
+    return v.supported
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Adults 18-64: $29",
+        "Ages 13 and up $29",
+        "Ages 13+: $29",
+        "65 & older $29.00",
+        "Adults (18 and over): 29 dollars",
+    ],
+)
+def test_an_age_in_a_price_claim_is_not_the_price(value: str) -> None:
+    assert normalize(value, "money") == "29.00"
+    assert _stated("adult_fee", value, f"General admission. {value}.")
+    other_age = value.replace("18", "21").replace("13", "16").replace("65", "62")
+    assert not _stated("adult_fee", other_age, f"General admission. {value}.")
+    other_price = value.replace("29", "31")
+    assert not _stated("adult_fee", other_price, f"General admission. {value}.")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("$29-34", "29.00"),
+        ("$29/person", "29.00"),
+        ("29 (plus $3 fee)", "29.00"),
+        ("USD 29", "29.00"),
+        ("$1,250.50", "1250.50"),
+        ("US$29", "29.00"),
+        ("2 for $50", "2.00"),
+    ],
+)
+def test_the_first_price_in_a_claim_is_still_its_price(value: str, expected: str) -> None:
+    assert normalize(value, "money") == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "page"),
+    [
+        ("717-412-5300 (Mon-Fri 9-5)", "Call 717-412-5300 (Mon-Fri 9-5)."),
+        ("(717) 412-5300 ext. 12", "Phone (717) 412-5300 ext. 12"),
+        ("717-412-5300, option 2", "717-412-5300, option 2"),
+        ("1-800-275-8777 (1-800-ASK-USPS)", "Call 1-800-275-8777 (1-800-ASK-USPS)"),
+        ("717-412-5300", "Call 717\u2011412\u20115300 today"),
+        ("717-412-5300", "Call (717) 412 - 5300 today"),
+    ],
+)
+def test_a_phone_number_with_words_around_it_is_still_that_number(value: str, page: str) -> None:
+    assert _stated("phone", value, page)
+    assert not _stated("phone", value.replace("5300", "5301").replace("8777", "8778"), page)
+
+
+def test_an_extension_or_second_number_must_be_on_the_page_too() -> None:
+    assert not _stated("phone", "717-412-5300 ext. 13", "Phone 717-412-5300 ext. 12")
+    assert not _stated("phone", "717-412-5300 or 212-555-0100", "Phone 717-412-5300")
+
+
+def test_a_long_run_of_digits_is_read_in_reasonable_time() -> None:
+    began = time.perf_counter()
+    for text in ("9" * 20000, "1," * 10000, "9 " * 10000):
+        _amounts_in(text + "x")
+        normalize(text + "x", "phone")
+    assert time.perf_counter() - began < 1
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "page"),
+    [
+        # digits of the number itself, or of another line, are not the extension
+        ("phone", "717-412-5300 ext. 717", "Phone 717-412-5300 ext. 12"),
+        ("phone", "717-412-5300 ext. 5300", "Phone 717-412-5300"),
+        ("phone", "717-412-5300 ext. 1", "Phone 717-412-5300 ext. 12"),
+        ("phone", "717-412-5300 ext. 13", "717-412-5300 ext. 12, 717-412-5301 ext. 13"),
+        # the price of one age group is not that of another
+        ("adult_fee", "Ages 13-17 $29", "Ages 13-17 $19. Ages 18-64 $29."),
+        ("adult_fee", "Ages 29 and up $29", "Ages 13 and up $29"),
+        ("adult_fee", "$29 (ages 29+)", "Ages 13+ $29"),
+        ("adult_fee", "Adults 18-64: $29", "Adults 21-64: $29. Tours 18 minutes."),
+    ],
+)
+def test_a_number_from_elsewhere_in_the_quote_does_not_confirm_the_claim(
+    field: str, value: str, page: str
+) -> None:
+    assert not _stated(field, value, page)
+
+
+@pytest.mark.parametrize(
+    "suffix", ["/person", " each", "-34.50", " per adult", "*", "", " (plus tax)", "/adult."]
+)
+@pytest.mark.parametrize("amount", ["29", "29.50", "1,250", "1,250.50"])
+@pytest.mark.parametrize("mark", ["", "$", "US$", "Adults 18-64: $", "USD "])
+def test_a_price_is_read_whole(mark: str, amount: str, suffix: str) -> None:
+    want = f"{float(amount.replace(',', '')):.2f}"
+    assert normalize(mark + amount + suffix, "money") == want
+
+
+def test_part_of_a_bare_decimal_is_not_a_price_on_the_page() -> None:
+    assert not _stated("adult_fee", "$29", "Adults 29.50/person")
+    assert not _stated("adult_fee", "$1", "Adults 1,250/group")
+
+
+def test_two_sources_with_different_extensions_disagree() -> None:
+    def key(value: str) -> str:
+        return same_fact_key(value, "phone")
+
+    assert key("717-412-5300 ext. 12") != key("(717) 412-5300 ext. 13")
+    assert key("717-412-5300 ext. 12") != key("717-412-5300")
+    assert key("717-412-5300, option 2") != key("717-412-5300, option 3")
+    assert key("717-412-5300 ext. 12") == key("1 (717) 412-5300 x12")
+    assert key("717-412-5300 (Mon-Fri 9-5)") == key("717.412.5300")
+
+
+_AGES = [
+    f"{lead}{low}{gap}{high}{end}"
+    for lead in ("", "Ages ", "Adults ", "Youth (")
+    for low, high in (("13", "17"),)
+    for gap in ("-", "\u2013", "\u2014", "\u2011", " - ", " \u2013 ", " to ")
+    for end in (("): ",) if lead.endswith("(") else (": ", " "))
+] + [
+    "13+ ",
+    "Ages 13+: ",
+    "13 and up: ",
+    "Under 13: ",
+    "Age 13: ",
+    "13 & older ",
+    "13 years and up ",
+]
+
+
+@pytest.mark.parametrize("price", ["$29", "$29.50", "29 dollars", "29.50/person", "US$29"])
+@pytest.mark.parametrize("age", _AGES)
+def test_a_price_after_an_age_is_read_and_must_be_quoted_with_it(age: str, price: str) -> None:
+    want = "29.50" if "29.50" in price else "29.00"
+    assert normalize(age + price, "money") == want
+    assert _stated("adult_fee", age + price, f"Tickets. {age}{price}. Parking is extra.")
+    assert not _stated("adult_fee", age + price, f"{age}$19. 18 to 64: {price}.")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("29.50/person plus $3 booking fee", "29.50"),
+        ("Adults 29.50/person plus $3 fee", "29.50"),
+        ("Adults 29 plus $3 fee", "29.00"),
+        ("29 + $3 fee", "29.00"),
+        ("Adults $29, children 5 and under free", "29.00"),
+        ("$29 for adults over 18", "29.00"),
+        ("29-34", "29.00"),
+        ("$29 to $34", "29.00"),
+    ],
+)
+def test_a_later_fee_or_age_is_not_the_price(value: str, expected: str) -> None:
+    assert normalize(value, "money") == expected
+
+
+def test_every_end_of_a_price_range_must_be_in_the_excerpt() -> None:
+    assert _stated("adult_fee", "$29-34", "Adults $29-34")
+    assert not _stated("adult_fee", "$29-34", "Adults $29-40")
+    assert not _stated("adult_fee", "29-34", "Adults $29. Children $34.")
+
+
+def test_hours_and_dates_do_not_confirm_a_price() -> None:
+    assert not _stated("adult_fee", "Open 10-5", "Open 10-5 daily")
+    assert not _stated("adult_fee", "$12", "Closed 12/25. Adults $29")
+    assert not _stated("adult_fee", "12", "Closed 12/Dec and 4:12 pm")
+    assert _stated("adult_fee", "$29.50", "Adults 29.50/person")
+
+
+@pytest.mark.parametrize("tax", [" + tax", "+tax", " + sales tax", " + fees", " plus tax"])
+def test_a_bare_price_with_tax_added_is_on_the_page(tax: str) -> None:
+    assert _stated("adult_fee", "$29", f"Adults 29{tax}")
+    assert not _stated("adult_fee", "$18", "Adults 18+ $29")
+    assert not _stated("adult_fee", "$18", "Adults 18+ welcome")
+
+
+@pytest.mark.parametrize("money", ["29-34 dollars", "29 to 34 dollars", "$29-34", "29+tax"])
+def test_a_price_range_is_not_an_age(money: str) -> None:
+    assert normalize("Ages 13+ USD 29", "money") == normalize("18-64: USD 29", "money") == "29.00"
+    for more in ("", " ($26 for members)", " at 10 am", " for 2 days", " with 20% off"):
+        assert normalize(f"Adults 29-34{more}", "money") == "29.00"
+        assert normalize(f"Adults 18-64: 29-34{more}", "money") == "29.00"
+    assert normalize(f"{money} plus $3 booking fee", "money") == "29.00"
+
+
+@pytest.mark.parametrize("code", ["+91 ", "+91-", "+91", "+7 ", "+353 ", "011 91 ", "011-91-"])
+def test_a_calling_code_is_part_of_the_number(code: str) -> None:
+    foreign = f"{code}717-412-5300"
+    assert same_fact_key(foreign, "phone") != same_fact_key("+1 717-412-5300", "phone")
+    assert not _stated("phone", "717-412-5300", f"Call {foreign} today")
+    assert not _stated("phone", foreign, "Call 717-412-5300 today")
+    assert _stated("phone", foreign, f"Call {foreign} today")
+
+
+@pytest.mark.parametrize(
+    "us", ["+1 717-412-5300", "+17174125300", "1-717-412-5300", "+1 (717) 412-5300"]
+)
+def test_the_us_calling_code_changes_nothing(us: str) -> None:
+    assert same_fact_key(us, "phone") == same_fact_key("717-412-5300", "phone")
+    assert _stated("phone", us, "Call 717-412-5300") and _stated("phone", "717-412-5300", us)
