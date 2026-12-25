@@ -191,6 +191,10 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Harness: pacing, time budget, report after every case, `INCOMPLETE` marker, provider failures, claim correctness
 - [x] Scoring: a contradicting claim fails its case (owner decision)
 - [x] CI step: nested time limits, artifact always uploaded, false-VERIFIED annotation prints
+- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report (local, not pushed)
+- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (local, not pushed)
+- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (local, not pushed)
+- [ ] Set `--tpm` in the `providers-live` step once the limit is known
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
 - [ ] **HELD** Owner: go for one live run

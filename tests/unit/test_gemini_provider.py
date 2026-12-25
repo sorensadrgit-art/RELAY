@@ -236,3 +236,46 @@ async def test_extraction_is_cut_off_by_the_same_budget() -> None:
 
 def test_the_default_budget_leaves_room_inside_the_30_s_job_lease() -> None:
     assert gemini.CALL_BUDGET_S <= 20
+
+
+def _reply_with_usage(tokens: int | None) -> httpx.Response:
+    body: dict[str, Any] = {"candidates": [{"content": {"parts": [{"text": INTENT_JSON}]}}]}
+    if tokens is not None:
+        body["usageMetadata"] = {"promptTokenCount": tokens, "totalTokenCount": tokens + 50}
+    return httpx.Response(200, json=body)
+
+
+@pytest.mark.asyncio
+async def test_input_tokens_are_the_prompt_tokens_gemini_reports() -> None:
+    """Google's tokens-per-minute limit counts input tokens, not the reply."""
+    provider = _provider(httpx.MockTransport(lambda _req: _reply_with_usage(1234)))
+    await provider.propose_intent("find", {}, {})
+    await provider.propose_intent("find", {}, {})
+    assert provider.input_tokens == 2468
+
+
+@pytest.mark.asyncio
+async def test_input_tokens_are_estimated_when_the_reply_has_no_count() -> None:
+    provider = _provider(httpx.MockTransport(lambda _req: _reply_with_usage(None)))
+    await provider.propose_intent("x" * 3000, {}, {})
+    assert 1000 <= provider.input_tokens <= 1500
+
+
+@pytest.mark.asyncio
+async def test_a_rejected_attempt_and_its_retries_count_as_sent_tokens() -> None:
+    """Pacing has to slow down exactly when a 429 says too much was sent."""
+    _, transport = _replies((429, "RESOURCE_EXHAUSTED"))
+    provider = _provider(transport)
+    await provider.propose_intent("x" * 3000, {}, {})
+    assert provider.calls == 3 and provider.input_tokens >= 3000
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "usage", ["many", {"promptTokenCount": "many"}, {"promptTokenCount": None}]
+)
+async def test_an_odd_usage_block_does_not_break_the_reply(usage: Any) -> None:
+    body = {"candidates": [{"content": {"parts": [{"text": INTENT_JSON}]}}], "usageMetadata": usage}
+    provider = _provider(httpx.MockTransport(lambda _req: httpx.Response(200, json=body)))
+    assert isinstance(await provider.propose_intent("find", {}, {}), Intent)
+    assert provider.input_tokens > 0

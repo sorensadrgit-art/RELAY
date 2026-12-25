@@ -22,6 +22,8 @@ operator's view in `docs/RUNBOOK.md`.
 `main` is `b4d5cde` (2026-12-24) and carries Plans 1–6, the deferred-minors batches and the
 live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
+Local and unpushed on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
+pacing and a worker deadlock fix.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -46,8 +48,8 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
    On the free tier Google may use prompts to improve its products.
 2. **The free-tier limits of that project**, read from <https://aistudio.google.com/rate-limit>
    for `gemini-3.5-flash-lite` (the public docs we could read give no numbers): requests per
-   minute, tokens per minute and requests per day. Set `--rpm` in the `providers-live` step
-   below the per-minute limit; the `10` there is an assumption. A daily limit under the
+   minute, tokens per minute and requests per day. They set `--rpm`, `--tpm` and the page cap
+   (see the readout plan); the `--rpm 10` in the `providers-live` step is an assumption. A daily limit under the
    per-run estimate below cannot finish a run.
 3. **A persistent staging host** if staging should outlive a CI run (the compose stack binds
    the API to 127.0.0.1; a TLS reverse proxy is the host's job). Not needed for CI evidence.
@@ -79,7 +81,14 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   wait is outside the task, so it does not count as latency. Inside a task a 429 or 5xx is
   retried twice (about 1 s, then 2 s), and that wait does count. One call, retries included,
   is cut off after 20 s so it stays inside the 30 s job lease. 402 and other 4xx are not
-  retried. Requests are paced, tokens per minute are not.
+  retried.
+- **Page size and tokens.** Google counts input tokens per minute, per project. A page (body
+  plus links) is cut to `RELAY_MODEL_MAX_PAGE_CHARS` (60,000) before it goes to the model, on
+  whole words and whole links, with up to a quarter kept for links. The default is a judgment:
+  real page sizes have not been measured. The report counts cut pages, because a fact past the
+  cut looks like a model miss, and a conflicting value there goes unseen. `--tpm` spreads
+  input tokens over the minute like `--rpm` does calls, using the prompt size each reply
+  reports. It is not set in CI yet: it needs the project's limit.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line is present, the score
   includes provider trouble and is not a clean quality measurement.
@@ -152,18 +161,20 @@ Until all three are confirmed by the owner: no live run, and no push to `main` o
 ## First real score: readout plan
 
 **1. Before the run: do the limits fit?** Pacing averages over a case, so one case can still
-send 4 requests within seconds.
+send 4 requests within seconds. A case reads up to 3 pages; at a cautious 3 characters a token
+it needs about as many tokens as the page cap has characters.
 
 | limit | fits as is | otherwise |
 |---|---|---|
 | requests per minute | 15 or more (the step uses 10) | lower `--rpm`; about `rpm x 35` requests fit in the time budget, so below 10 a full run probably ends `INCOMPLETE` unless `--max-minutes`, the step limit and the job limit rise together |
 | requests per day | 400 or more left | the run can die part-way with 429; wait for the reset (midnight Pacific) or accept a partial, non-gating report |
-| tokens per minute | unknown | page text is sent uncapped (a page may be up to 5 MB of HTML before extraction) and tokens are not paced, so one large page could exceed the limit; watch for 429 in the report |
+| tokens per minute (L) | 240,000 or more, with `--tpm` set to L / 2 | set the cap to L / 4 and `--tpm` to L / 2: a minute can hold the paced half plus two cases. A cap under about 20,000 starts to cost facts, and a low `--tpm` can end the run `INCOMPLETE` |
 
-**2. Start exactly one run.** If `--rpm 10` stands, re-run the `providers-live` job of run
-51690036711 (commit `b4d5cde`; GitHub allows re-runs for 30 days). It needs no commit. If the
-workflow has to change, the pull request is one live run and its merge is a second: get the go
-for both.
+**2. Start exactly one run.** Push this branch and open a pull request, with `--tpm` (and the
+cap, if it changes) set in the `providers-live` step: that is the one live run. Merging is a
+second one, so ask for that go separately. Do not re-run 51690036711: its commit sends pages
+uncapped and can deadlock with its own heartbeat, which the benchmark scores as a wrong
+answer.
 
 **3. Read the `providers-live` log and the `heldout` artifact in this order.** Stop at the
 first line that disqualifies the run. The green check means nothing here.
@@ -175,6 +186,8 @@ first line that disqualifies the run. The green check means nothing here.
 | `provider failures:` | absent | the score includes provider trouble: name the cases, do not claim a gate |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
 | correct | 90 or more of 100 | bucket the failures by reason and by task type |
+| `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |
+| `model input tokens` | well under the limit | use the real figures to set the cap and `--tpm` for the next run |
 | claim correctness | 95 % or more | give x/y and the unjudged count; a small y is weak evidence |
 | latency | p50 at most 15 s, p95 at most 60 s | includes in-task retries; compare with the failures line |
 

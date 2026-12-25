@@ -8,7 +8,7 @@ import re
 import statistics
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -137,35 +137,41 @@ def _pct(values: list[float], p: float) -> float:
     return ordered[min(len(ordered) - 1, round(p * (len(ordered) - 1)))]
 
 
-def pace_delay(calls: int, rpm: float, elapsed_s: float) -> float:
-    """Seconds to wait after a case so its model calls average at most `rpm` a minute."""
-    return max(0.0, calls * 60 / rpm - elapsed_s)
+def pace_delay(
+    calls: int, rpm: float | None, elapsed_s: float, tokens: int = 0, tpm: float | None = None
+) -> float:
+    """Seconds to wait after a case so its model calls average at most `rpm` a minute and its
+    input tokens at most `tpm`. An average: one minute can hold up to two cases more."""
+    need_s = max(calls * 60 / rpm if rpm else 0.0, tokens * 60 / tpm if tpm else 0.0)
+    return max(0.0, need_s - elapsed_s)
 
 
 async def drive(
     cases: list[dict[str, Any]],
-    run_case: Callable[[dict[str, Any]], Awaitable[int]],
+    run_case: Callable[[dict[str, Any]], Awaitable[tuple[int, int]]],
     on_case_done: Callable[[int], None],
     *,
     rpm: float | None = None,
+    tpm: float | None = None,
     budget_s: float | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> int:
     """Run the cases in order and return how many were not run. `run_case` returns the model
-    calls it made; the pacing wait falls between cases, so it never counts as task latency or
-    eats a task's deadline. `on_case_done` gets the number of cases still to run after every
-    case, so a report exists however the run ends. No case starts once budget_s is spent."""
+    calls it made and their input tokens; the pacing wait falls between cases, so it never
+    counts as task latency or eats a task's deadline. `on_case_done` gets the number of cases
+    still to run after every case, so a report exists however the run ends. No
+    case starts once budget_s is spent."""
     start = clock()
     for i, case in enumerate(cases):
         if budget_s is not None and clock() - start >= budget_s:
             return len(cases) - i
         t0 = clock()
-        calls = await run_case(case)
+        calls, tokens = await run_case(case)
         left = len(cases) - i - 1
         on_case_done(left)
-        if rpm and left:
-            await sleep(pace_delay(calls, rpm, clock() - t0))
+        if left and (delay := pace_delay(calls, rpm, clock() - t0, tokens, tpm)):
+            await sleep(delay)
     return 0
 
 
@@ -191,6 +197,8 @@ def summarize(
     not_run: int = 0,
     failures: Counter[str] | None = None,
     touched: int = 0,
+    input_tokens: Sequence[int] = (),
+    cut_pages: Sequence[int] = (),
 ) -> str:
     lines = []
     ran = sum(len(outs) for outs in by_type.values())
@@ -218,6 +226,14 @@ def summarize(
     if failures:
         reasons = ", ".join(f"{k} {v}" for k, v in failures.most_common())
         lines.append(f"provider failures: {reasons} (in {touched} of {ran} cases)")
+    if any(input_tokens):
+        lines.append(
+            f"model input tokens: {sum(input_tokens):,}, most in one case {max(input_tokens):,} "
+            "(as reported by the provider; estimated for calls without a count)"
+        )
+    if any(cut_pages):
+        hit = sum(1 for n in cut_pages if n)
+        lines.append(f"pages cut to fit the model: {sum(cut_pages)} (in {hit} of {ran} cases)")
     if target:
         lines.append(_claim_correctness(total))
         per_type = ", ".join(f"{t} {len(by_type.get(t, []))}/{n}" for t, n in target.items())

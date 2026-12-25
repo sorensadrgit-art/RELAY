@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash-lite"
     # flat reserve charged once per task after intent, against cost_cap_cents
     model_cost_cents: int = 1
+    # page text plus links sent per model call; the rest of a longer page is not read
+    model_max_page_chars: int = Field(default=60_000, ge=1_000)
     search_provider: Literal["fixture", "tavily"] = "fixture"
     tavily_api_key: SecretStr | None = None
     browser_enabled: bool = False

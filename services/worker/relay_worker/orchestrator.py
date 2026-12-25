@@ -27,7 +27,7 @@ from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
 from relay_api.telemetry import annotate, span
-from relay_worker.adapters.extract import extract_text
+from relay_worker.adapters.extract import extract_text, model_document
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import interpret
@@ -346,9 +346,10 @@ async def _step(
             body, links = page.text, page.links
     # Provenance document: body text plus the page's links, so a destination claim
     # must point at a link the page really carries.
-    document = body + "\n" + "\n".join(links)
+    document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)
-    drafts = await deps.model.extract_claims(run.objective, intent, document)
+    sent = model_document(body, links, deps.settings.model_max_page_chars)
+    drafts = await deps.model.extract_claims(run.objective, intent, sent)
     denied_urls = frozenset(
         {
             normalize(d.value, "url")
@@ -394,7 +395,10 @@ async def _step(
         )
         run.verified.extend(verified)
         run.completed += 1
-        await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, verified))
+        result = _page_result(fetched, verified)
+        if cut := len(document) - len(sent):  # a missed fact may be past the cut
+            result["chars_cut"] = cut
+        await _set_action(conn, action_id, "COMPLETED", result)
         if page_action_id != action_id:
             await _set_action(conn, page_action_id, "COMPLETED", _page_result(page, []))
         kind = "official" if quality == "OFFICIAL" else "source"

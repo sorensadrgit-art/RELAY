@@ -267,6 +267,42 @@ def test_pace_spreads_a_cases_calls_over_the_minute_and_credits_the_time_it_took
     assert pace_delay(calls=1, rpm=10, elapsed_s=30.0) == 0.0
 
 
+def test_pace_follows_whichever_limit_is_tighter() -> None:
+    assert pace_delay(calls=1, rpm=10, elapsed_s=0.0, tokens=50_000, tpm=100_000) == 30.0
+    assert pace_delay(calls=10, rpm=10, elapsed_s=0.0, tokens=50_000, tpm=100_000) == 60.0
+    assert pace_delay(calls=4, rpm=None, elapsed_s=6.0, tokens=50_000, tpm=100_000) == 24.0
+    assert pace_delay(calls=4, rpm=None, elapsed_s=0.0, tokens=50_000, tpm=None) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_drive_paces_on_tokens_even_without_a_request_rate() -> None:
+    clock, starts = _Clock(), []
+
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
+        starts.append(clock.now)
+        return 1, 60_000
+
+    await drive(
+        [{"id": i} for i in "abc"],
+        run_case,
+        lambda _n: None,
+        tpm=120_000,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert starts == [0.0, 30.0, 60.0]
+
+
+def test_live_summary_reports_input_tokens_and_cut_pages() -> None:
+    """A fact past the cut looks like a model miss unless the report names the cut."""
+    outs = {"FIND": [Outcome(True, False, "ok", "VERIFIED")] * 2}
+    md = summarize(outs, [1.0, 1.0], 2, input_tokens=[1200, 40_000], cut_pages=[0, 2])
+    assert "model input tokens: 41,200, most in one case 40,000" in md
+    assert "pages cut to fit the model: 2 (in 1 of 2 cases)" in md
+    plain = summarize(outs, [1.0, 1.0], 2)
+    assert "input tokens" not in plain and "pages cut" not in plain
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -282,10 +318,10 @@ class _Clock:
 async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
     clock, starts, reports = _Clock(), [], []
 
-    async def run_case(case: dict[str, str]) -> int:
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
         starts.append(clock.now)
         clock.now += 2.0
-        return 2
+        return 2, 0
 
     not_run = await drive(
         [{"id": i} for i in "abc"], run_case, reports.append, rpm=10, clock=clock, sleep=clock.sleep
@@ -300,10 +336,10 @@ async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
 async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
     clock, ran = _Clock(), []
 
-    async def run_case(case: dict[str, str]) -> int:
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
         ran.append(case["id"])
         clock.now += 40.0
-        return 1
+        return 1, 0
 
     not_run = await drive(
         [{"id": i} for i in "abcd"], run_case, lambda _n: None, budget_s=60, clock=clock
