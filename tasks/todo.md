@@ -205,7 +205,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST (not merged)
 - [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
-- [ ] **HELD** Owner: go to push the newer commits to pull request 28 and let it merge (no live provider run follows)
+- [ ] **HELD** Owner: go to push the combined version (local merge of `48408be`) to pull request 28, then a separate go to merge it (neither starts a live provider run)
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
 - [ ] **HELD** Owner: go for one live run (start `Live benchmark` with `rpm`, `tpm` and the page cap from the limits)

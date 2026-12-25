@@ -24,10 +24,11 @@ live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
 Not merged yet, on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
 pacing, a worker deadlock fix, the NAVIGATE destination fixes, "free" as a price, and live
-runs that only a person can start. Pull request 28 was opened from that branch at `c1ce94a`,
-which predates the last two and has two valid Codex findings on the "free" rule open. Its CI run
-51758955984 passed every job, including `staging` and integration on Postgres 17. **Do not
-merge it at `c1ce94a`**: that commit still starts a live run on every push to `main`.
+runs that only a person can start. Pull request 28 (from that branch) was at `48408be` when
+this was written. That commit patches the older "free" rule and has two valid P1 Codex findings
+open; both are fixed in this version, which merges it and keeps its tests. **Do not merge the
+pull request at `48408be`**: its `ci.yml` still starts a live run on every push to `main`. CI
+run 51758955984 (on `c1ce94a`) passed every job, including `staging` and Postgres 17.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.

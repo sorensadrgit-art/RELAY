@@ -158,7 +158,7 @@ def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
-    """The quoted lines, the two before and the one after, without a table of opening hours."""
+    """The quoted lines, the two before and what follows, without a table of opening hours."""
     first = document.rfind("\n", 0, start) + 1
     last = document.find("\n", end)
     last = len(document) if last < 0 else last
@@ -167,8 +167,13 @@ def _surroundings(document: str, start: int, end: int) -> str:
     if len(rows) >= 4:
         before = [line for line in before if line not in rows]
     before = before[-2:]
-    after = [line for line in document[last:].split("\n")[:4] if line.strip()][:1]
-    after = [line for line in after if not re.match(r"Page (?:address|title): |https?://", line)]
+    after: list[str] = []
+    for line in (raw for raw in document[last:].split("\n") if raw.strip()):
+        # The next line, then every line that goes on with it: "for all visitors", "on Sundays".
+        ours = re.match(r"Page (?:address|title): |https?://", line)
+        if ours or (after and not _CONTINUES.match(line)):
+            break
+        after.append(line)
     return "\n".join([*before, document[first:last], *after])
 
 
