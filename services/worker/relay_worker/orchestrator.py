@@ -309,7 +309,7 @@ async def _step(
         if exc.code == "FETCH_DEADLINE":
             run.stop_code = "POLICY_DEADLINE"
         async with engine.begin() as conn:
-            await _set_action(conn, action_id, "FAILED", {"code": exc.code})
+            await _set_action(conn, action_id, "FAILED", _fetch_failure(exc))
             run.denied.append(exc.code)
             await append_event(
                 conn,
@@ -396,7 +396,14 @@ async def _step(
             )
             claims.append(Claim(field=draft.field, value=draft.value, evidence_id=ev_id))
         verified = verify_claims(
-            claims, evidence, {page.sha256: document}, now=deps.clock(), denied_urls=denied_urls
+            claims,
+            evidence,
+            {page.sha256: document},
+            now=deps.clock(),
+            denied_urls=denied_urls,
+            compared=[*intent.success_predicate, *(c.field for c in claims)]
+            if intent.task_type == "COMPARE"
+            else (),
         )
         run.verified.extend(verified)
         run.completed += 1
@@ -413,6 +420,12 @@ async def _step(
             "task.step",
             {"seq": seq, "text": f"Read {kind} page: {urlsplit(page.url_final).hostname}"},
         )
+
+
+def _fetch_failure(exc: PolicyDenied | FetchError) -> dict[str, Any]:
+    if isinstance(exc, FetchError) and exc.code == "FETCH_HTTP_STATUS":
+        return {"code": exc.code, "http_status": int(exc.detail)}
+    return {"code": exc.code}
 
 
 def _page_result(

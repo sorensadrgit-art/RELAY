@@ -144,7 +144,7 @@ key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means 
 | staging brought up and smoke-tested (images built, migrate, api, worker, task round trip, log-leak check) | every push | `staging` job |
 | staging on a persistent host behind TLS | not done: needs a host | owner |
 | staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
-| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | verified live on every CI run; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
+| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | checked on every CI run: a failed check fails CI, an unreachable issuer only leaves a warning; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
 | live provider smoke (Gemini intent + grounded extraction, Tavily search) | Tavily passes; Gemini fails on 402 until the key is replaced. Started by hand only; a failed smoke stops it before the benchmark | `Live benchmark` workflow |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |

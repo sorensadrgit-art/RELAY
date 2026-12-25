@@ -76,7 +76,8 @@ second street address contradicts the right one. A range, a limit or a discount
 ("$29-34", "from $29") is not the price it mentions, "no entrance fee" is free, a phone number may
 come with an extension, and a link is the same in any letter case. Opening hours are compared by their days and times,
 with the day a field name gives (`wednesday_hours`), when the answer holds nothing else; more than
-one time range is wrong, and closing on other days is fine. Right hours without the expected days are
+one time range is wrong, and closing on other days is fine ("closed Thanksgiving"), as is a last-entry
+time. More clock times than the expected answer has (a summer and a winter schedule) are wrong too. Right hours without the expected days are
 missing, not false. Every expected
 fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
 false VERIFIED, even when the right value is confirmed too under another name (that also

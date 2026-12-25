@@ -1622,3 +1622,129 @@ def test_free_and_no_entrance_fee_agree() -> None:
     docs = {DOC_SHA: "Admission is free\nThere is no entrance fee"}
     receipt = build_receipt(intent, verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW), None)
     assert receipt.status == "VERIFIED"
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "excerpt", "expected"),
+    [
+        # A range is confirmed as a whole, also when its start has no year.
+        ("exhibition_dates", "March 1 - June 30, 2027", "March 5 - June 30, 2027", False),
+        ("exhibition_dates", "March 1 - June 30, 2027", "On view March 1 – June 30, 2027", True),
+        ("deadline_date", "5:00 p.m. on March 15, 2027", "11:59 p.m. on March 15, 2027", False),
+        ("deadline_date", "March 15, 2027", "Apply by 5 p.m. on March 15, 2027", True),
+        ("deadline_date", "2027-03-15", "Apply by March 15, 2027", True),
+        # A value is not found inside a longer word.
+        ("status", "open", "The museum will reopen in 2028", False),
+        ("status", "open", "The museum is open.", True),
+        ("pets", "allowed", "Pets are disallowed", False),
+        ("access", "accessible", "The trail is inaccessible", False),
+        ("access", "accessible", "The trail is non-accessible", False),
+        ("access", "accessible", "All floors are wheelchair-accessible", True),
+        ("status", "", "The museum is open.", False),
+        ("status", "  ", "The museum is open.", False),
+        # The word before it can turn it around.
+        ("days_open", "Tuesday and Wednesday", "Closed Tuesday and Wednesday", False),
+        ("days_open", "Tuesday and Wednesday", "Closed on Tuesday and Wednesday", False),
+        ("closed_days", "Tuesday and Wednesday", "Closed Tuesday and Wednesday", True),
+        ("days_open", "closed Tuesday", "Closed Tuesday", True),
+        ("reservation", "required", "Reservations are not required", False),
+        ("reservation", "required", "Reservations aren't required", False),
+        ("reservation", "reservations required", "No reservations required", False),
+        ("reservation", "not required", "Reservations are not required", True),
+        ("reservation", "required", "Reservations are required", True),
+        ("hours", "10 am to 5 pm", "Closed Monday, 10 am to 5 pm", True),
+        ("days_open", "Tuesday", "Closed Monday. Tuesday 10 to 5", True),
+        ("reservation", "required", "Not required for members. Required for guests", True),
+    ],
+)
+def test_a_text_or_date_value_must_be_what_the_page_says(
+    field: str, value: str, excerpt: str, expected: bool
+) -> None:
+    assert _stated(field, value, excerpt) is expected
+
+
+TOUCH = ("https://www.pleasetouchmuseum.org/visit/", "Visit", "Admission: $24")
+FRANKLIN = ("https://fi.edu/en/tickets", "Tickets | The Franklin Institute", "Adults: $29")
+GUIDE = ("https://guide.example/please-touch", "Philadelphia", "Franklin Institute\nAdults: $29")
+MFA = ("https://www.mfa.org/tickets", "Museum of Fine Arts Boston", "Adults: $30")
+MCNY = ("https://www.mcny.org/visit", "Museum of the City of New York", "Adults: $23")
+USCIS = ("https://www.uscis.gov/contactcenter", "Contact Center", "Call 800-375-5283")
+USA = ("https://www.usa.gov/phone", "Call us", "Call 1-844-872-4681")
+BIRTH = ("https://www.pa.gov/vital/birth-certificates", "Birth Certificates", "The fee is $20")
+
+
+@pytest.mark.parametrize(
+    ("field", "other", "value", "page", "expected"),
+    [
+        ("franklin_institute_adult_fee", "please_touch_museum_adult_fee", "$24", TOUCH, False),
+        ("please_touch_museum_adult_fee", "franklin_institute_adult_fee", "$29", FRANKLIN, False),
+        ("mfa_boston_adult_fee", "museum_of_the_city_of_new_york_adult_fee", "$23", MCNY, False),
+        ("museum_of_the_city_of_new_york_adult_fee", "mfa_boston_adult_fee", "$30", MFA, False),
+        ("uscis_contact_center_phone", "usagov_phone", "1-844-872-4681", USA, False),
+        ("death_certificate_fee", "birth_certificate_fee", "$20", BIRTH, False),
+        # The right page.
+        ("please_touch_museum_adult_fee", "franklin_institute_adult_fee", "$24", TOUCH, True),
+        ("franklin_institute_adult_fee", "please_touch_museum_adult_fee", "$29", FRANKLIN, True),
+        ("mfa_boston_adult_fee", "museum_of_the_city_of_new_york_adult_fee", "$30", MFA, True),
+        ("usagov_phone", "uscis_contact_center_phone", "1-844-872-4681", USA, True),
+        ("uscis_contact_center_phone", "usagov_phone", "800-375-5283", USCIS, True),
+        ("birth_certificate_fee", "death_certificate_fee", "$20", BIRTH, True),
+        # A page about several places names the one it prices.
+        ("franklin_institute_adult_fee", "please_touch_museum_adult_fee", "$29", GUIDE, True),
+        # The page names neither, or the names do not say whose fact it is.
+        ("franklin_institute_adult_fee", "barnes_adult_fee", "$24", TOUCH, True),
+        ("adult_fee", "child_fee", "$24", TOUCH, True),
+        ("adult_fee", "please_touch_museum_adult_fee", "$24", TOUCH, True),
+    ],
+)
+def test_one_institutions_page_does_not_answer_for_another(
+    field: str, other: str, value: str, page: tuple[str, str, str], expected: bool
+) -> None:
+    url, title, text = page
+    ev = evidence(text.split("\n")[-1], url=url)
+    made = claim(field, value, ev).model_copy(update={"kind": value_kind(field, value)})
+    docs = {DOC_SHA: f"{text}\nPage address: {url}\nPage title: {title}"}
+    [v] = verify_claims([made], {ev.id: ev}, docs, now=NOW, compared=[field, other])
+    assert v.supported is expected
+    # Without a comparison there is no other institution to confuse it with.
+    [alone] = verify_claims([made], {ev.id: ev}, docs, now=NOW)
+    assert alone.supported
+
+
+def test_a_negation_outside_the_quote_counts() -> None:
+    ev = evidence("Tuesday and Wednesday")
+    page = "Closed Tuesday and Wednesday\nOpen Thursday through Monday"
+    [v] = verify([claim("days_open", "Tuesday and Wednesday", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
+
+
+@pytest.mark.parametrize("field", ["admission_fee", "admission"])
+@pytest.mark.parametrize("other", ["Admission is free", "$0", "Free admission", "No admission fee"])
+def test_every_spelling_of_free_is_one_answer(field: str, other: str) -> None:
+    intent = INTENT.model_copy(update={"success_predicate": [field]})
+    a, b = evidence("Admission is free"), evidence("Free admission")
+    claims = [
+        c.model_copy(update={"kind": value_kind(field, c.value)})
+        for c in (claim(field, "free", a), claim(field, other, b))
+    ]
+    docs = {DOC_SHA: "Admission is free\nFree admission"}
+    receipt = build_receipt(intent, verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW), None)
+    assert receipt.status == "VERIFIED"
+
+
+def test_a_claim_from_the_other_institutions_page_does_not_block_the_right_one() -> None:
+    fields = ["franklin_institute_adult_fee", "please_touch_museum_adult_fee"]
+    intent = INTENT.model_copy(
+        update={"task_type": "COMPARE", "success_predicate": ["franklin_institute_adult_fee"]}
+    )
+    verified = []
+    for (url, title, text), sha in ((FRANKLIN, "a" * 64), (TOUCH, "b" * 64)):
+        ev = evidence(text, url=url, sha=sha)
+        docs = {sha: f"{text}\nPage address: {url}\nPage title: {title}"}
+        made = claim(fields[0], text.split(": ")[1], ev)
+        verified += verify_claims([made], {ev.id: ev}, docs, now=NOW, compared=fields)
+    assert [v.supported for v in verified] == [True, False]
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "VERIFIED" and [c.value for c in receipt.confirmed] == ["$29"]
+    alone = build_receipt(intent, verified[1:], None)
+    assert alone.status == "PARTIAL" and not alone.confirmed

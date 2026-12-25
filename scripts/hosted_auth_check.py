@@ -7,7 +7,10 @@ asymmetric key (ES256/RS256): RELAY rejects HS256 by design.
 
 Checks: anonymous sign-in mints a token; the token's header is asymmetric; TokenVerifier
 accepts it through the JWKS with role user; a tampered token and an HS256 forgery are
-rejected. Prints alg, kid and pass/fail lines only, never the token or its subject."""
+rejected. Prints alg, kid and pass/fail lines only, never the token or its subject.
+
+Exit codes: 0 all checks passed, 1 a check failed, 2 not configured, 75 the issuer could not be
+reached, so nothing was checked."""
 
 import base64
 import json
@@ -29,7 +32,24 @@ def _check(ok: bool, what: str) -> None:
         raise SystemExit(1)
 
 
+UNREACHABLE = 75  # EX_TEMPFAIL
+
+
+def _reached(status: int) -> None:
+    if status == 429 or status >= 500:
+        print(f"issuer unavailable -> {status}")
+        raise SystemExit(UNREACHABLE)
+
+
 def main() -> int:
+    try:
+        return _checks()
+    except httpx.HTTPError as exc:
+        print(f"issuer unreachable: {type(exc).__name__}")
+        return UNREACHABLE
+
+
+def _checks() -> int:
     url = os.environ.get("RELAY_SUPABASE_URL", "").rstrip("/")
     key = os.environ.get("RELAY_SUPABASE_PUBLISHABLE_KEY", "")
     if not url or not key:
@@ -42,6 +62,7 @@ def main() -> int:
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
             json={},  # anonymous sign-in: no email or phone
         )
+        _reached(r.status_code)
         _check(r.status_code == 200, f"anonymous sign-in -> {r.status_code}")
         token = r.json().get("access_token", "")
         _check(bool(token), "access token present")
@@ -52,6 +73,7 @@ def main() -> int:
             "issuer signs asymmetrically (HS256 means the legacy secret is still in use)",
         )
         jwks = c.get(f"{issuer}/.well-known/jwks.json")
+        _reached(jwks.status_code)
         _check(jwks.status_code == 200 and jwks.json().get("keys"), "JWKS endpoint publishes keys")
 
     settings = Settings(
@@ -62,7 +84,14 @@ def main() -> int:
         jwt_role_claim="app_metadata.relay_role",
     )
     verifier = TokenVerifier(settings)
-    principal = verifier.verify(token)
+    try:
+        principal = verifier.verify(token)
+    except ApiError as exc:
+        if exc.details.get("reason") == "PyJWKClientConnectionError":
+            print("issuer unreachable: its keys could not be fetched")
+            return UNREACHABLE
+        _check(False, f"real token accepted ({exc.details.get('reason')})")
+        raise
     _check(principal.role == "user", "verified through JWKS with role user")
     _check(isinstance(principal.owner_id, uuid.UUID), "owner id is the token subject")
 

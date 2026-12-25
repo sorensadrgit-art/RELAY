@@ -53,6 +53,7 @@ _NEUTRAL = _words(
     "fee fees price prices pricing cost costs general regular standard base total amount "
     "museum park visit visitor visitors online onsite is"
 )
+_NOT_A_NAME = _words("phone number hours address url link in on for contact daily annual")
 _BE = _words("is are be remains always completely absolutely totally entirely")
 # Harmless anywhere in the clause.
 _PLAIN = _words(
@@ -188,11 +189,21 @@ def means_free(field: str, value: str) -> bool:
     return "free" in tokens and tokens <= _PLAIN | _BE | _ADMISSION
 
 
+def page_title(document: str) -> str:
+    titled = _TITLE.findall(document)
+    return titled[-1] if titled else ""
+
+
+def names_in(field: str) -> list[str]:
+    """The words of a field name that can say whose fact it is: "franklin", not "adult fee"."""
+    common = _NEUTRAL | _GENERIC_NAME | _ADMISSION | _AGE_WORDS | AUDIENCE.keys() | _NOT_A_NAME
+    return [w for w in field.lower().split("_") if w and w not in common]
+
+
 def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool:
     """The excerpt says it, and still does with what surrounds it on the page: the model picks
     the quote, and "Admission is free" may go on "for members", there or on the next line."""
-    titled = _TITLE.findall(document)
-    title = titled[-1].lower() if titled else ""
+    title = page_title(document).lower()
     # "Fees & Passes" is an ordinary title.
     if _CUE.search(
         re.sub(r"\bpass(?:es)?\b", " ", title)

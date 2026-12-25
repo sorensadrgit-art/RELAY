@@ -1,6 +1,6 @@
 # RELAY
 
-Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Plan 1 implementation in progress on branch `plan-1/foundation-first-slice`; nothing deployed.**
+Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Plans 1-6 are merged to `main`; the first real live score waits for the owner (docs/HANDOFF.md). Nothing is deployed.**
 
 ## Execution ownership
 **Claude Code is the sole implementation owner.** Hermes is not assigned and is not a prerequisite. The optional Hermes review prompt is retained for later owner-requested read-only review.
@@ -22,7 +22,7 @@ Optional inactive reference: [Hermes read-only review prompt](docs/RELAY_Hermes_
 
 P0: public read-only FIND, NAVIGATE, COMPARE and EXTRACT, verified receipts, explicit context sharing and cancellation. No external writes, unrestricted device control, private account automation, or paid execution.
 
-Dependency strategy: narrow upstream libraries and vetted adapters, not a whole-app fork. No package versions or actual forks approved yet. Research notes and scores are not live benchmarks. Placeholder CI is not evidence of working application tests.
+Dependency strategy: narrow upstream libraries and vetted adapters, not a whole-app fork. Versions are locked; see docs/DEPENDENCIES.md. Research notes and scores are not live benchmarks.
 
 **Agent gate:** read the documents, inspect repository and available tools read-only, prepare the implementation-ready plan, stop. Separate explicit owner authorization required before writing code, installing dependencies, purchasing, deploying or consuming paid APIs.
 

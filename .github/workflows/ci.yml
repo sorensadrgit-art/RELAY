@@ -363,14 +363,20 @@ jobs:
       - if: env.RELAY_SUPABASE_URL != ''
         run: uv sync --all-groups
       - name: Anonymous sign-in, JWKS verification, tamper and HS256 rejection
-        # A third-party outage must not block a merge; the step's result stays in the log.
-        continue-on-error: true
+        # A third-party outage (exit 75) must not block a merge; a failed check must.
         if: env.RELAY_SUPABASE_URL != ''
-        run: uv run python scripts/hosted_auth_check.py
+        run: |
+          status=0
+          uv run python scripts/hosted_auth_check.py || status=$?
+          if [ "$status" -eq 75 ]; then
+            echo "::warning title=hosted-auth::issuer unreachable, nothing was checked"
+            exit 0
+          fi
+          exit "$status"
 
   tests-ok:
     # Required status check for branch protection on main. Explicit
-    # aggregation: fails on any failed, cancelled or unexpectedly skipped job.
+    # aggregation: fails on any failed, cancelled or skipped job.
     needs: [detect, lint, typecheck, audit, unit, browser, integration, staging, hosted-auth, web, e2e]
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -379,19 +385,14 @@ jobs:
       - name: Require every needed job to succeed
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
-          WEB_PRESENT: ${{ needs.detect.outputs.web }}
         run: |
           python3 - <<'PY'
           import json, os, sys
           needs = json.loads(os.environ["NEEDS_JSON"])
-          web_present = os.environ["WEB_PRESENT"] == "true"
           bad = []
           for job, info in sorted(needs.items()):
               result = info.get("result")
               if result == "success":
-                  continue
-              if job in ("web", "e2e") and result == "skipped" and not web_present:
-                  print(f"{job}: skipped (apps/web absent) - allowed")
                   continue
               bad.append(f"{job}={result}")
           if bad:

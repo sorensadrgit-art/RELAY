@@ -101,6 +101,9 @@ def _links(html: str, base: str) -> list[str]:
     for _el, attr, href, _pos in root.iterlinks():
         if attr == "href" and not href.startswith(("mailto:", "tel:", "#", "javascript:")):
             # As a browser does: no line breaks in a URL, or a link could add a line of ours.
-            url = urljoin(base, re.sub(r"[\r\n\t]", "", href))
+            try:
+                url = urljoin(base, re.sub(r"[\r\n\t]", "", href))
+            except ValueError:  # "http://[your-site]/": a dead link, not a dead page
+                continue
             seen[re.sub(r"\s", "%20", url)] = None
     return list(seen)

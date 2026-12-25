@@ -16,6 +16,13 @@ from relay_worker.providers.model import Intent
 ENDPOINT = "https://api.tavily.com/search"
 
 
+def _domain(origin: str) -> str | None:
+    try:
+        return urlsplit(origin).hostname or origin
+    except ValueError:  # the model made it up: "http://[your-site]"
+        return None
+
+
 class TavilySearchProvider:
     def __init__(
         self,
@@ -31,7 +38,7 @@ class TavilySearchProvider:
 
     async def candidates(self, objective: str, intent: Intent) -> list[str]:
         body: dict[str, object] = {"query": objective, "max_results": self._max}
-        domains = [urlsplit(o).hostname or o for o in intent.allowed_origins]
+        domains = [d for o in intent.allowed_origins if (d := _domain(o))]
         if domains:
             body["include_domains"] = domains
         try:
