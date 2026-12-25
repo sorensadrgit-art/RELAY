@@ -7,7 +7,15 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from relay_worker.queue import MAX_ATTEMPTS, LeaseLost, complete, fail, heartbeat, lease_job
+from relay_worker.queue import (
+    MAX_ATTEMPTS,
+    LeaseLost,
+    complete,
+    fail,
+    heartbeat,
+    lease_job,
+    retire_crashed,
+)
 
 
 async def _seed_jobs(admin_engine: AsyncEngine, n: int) -> list[uuid.UUID]:
@@ -174,3 +182,32 @@ async def test_dead_job_on_cancel_requested_task_marks_it_cancelled(
             )
         ).one()
     assert (row.job_state, row.task_state) == ("dead", "CANCELLED")
+
+
+async def test_a_job_that_kills_its_worker_is_not_retried_for_ever(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """A killed worker never reports a failure: only its lease runs out."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        async with worker_engine.begin() as conn:
+            assert not await retire_crashed(conn)
+            job = await lease_job(conn, "w-a", lease_s=0)
+        assert job is not None and job.attempt == attempt
+        await asyncio.sleep(0.01)
+    async with worker_engine.begin() as conn:
+        assert await lease_job(conn, "w-a") is None
+        assert await retire_crashed(conn)
+    async with worker_engine.begin() as conn:
+        assert not await retire_crashed(conn)
+    async with admin_engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT j.state AS job, t.state AS task FROM jobs j "
+                    "JOIN tasks t ON t.id = j.task_id WHERE j.id = :j"
+                ),
+                {"j": jid},
+            )
+        ).one()
+    assert (row.job, row.task) == ("dead", "FAILED")

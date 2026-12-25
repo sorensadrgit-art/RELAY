@@ -12,7 +12,7 @@ import httpx
 import pytest
 
 from relay_worker.adapters.extract import extract_text
-from relay_worker.adapters.fetch import USER_AGENT, FetchError, safe_public_fetch
+from relay_worker.adapters.fetch import USER_AGENT, FetchError, FetchResult, safe_public_fetch
 from relay_worker.policy import PolicyDenied, UrlPolicy
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "web" / "summer_soccer" / "index.html"
@@ -189,3 +189,73 @@ async def test_transport_error_is_a_fetch_error_not_a_crash(policy: UrlPolicy) -
             "https://fixture.example/", policy, transport=httpx.MockTransport(refuse)
         )
     assert exc.value.code == "FETCH_TRANSPORT"
+
+
+def _page(body: bytes, charset: str | None = None, kind: str = "text/html") -> FetchResult:
+    return FetchResult(
+        url_final="https://a.example/",
+        status=200,
+        content_type=kind,
+        body=body,
+        sha256="0" * 64,
+        retrieved_at=datetime.now(UTC),
+        hops=[],
+        charset=charset,
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "charset"),
+    [
+        ("Schüler: £12".encode("cp1252"), "windows-1252"),
+        ("Schüler: £12".encode("cp1252"), "ISO-8859-1"),
+        ("Schüler: £12".encode("cp1252"), "no-such-charset"),
+        ("Schüler: £12".encode("cp1252"), "iso-8859-12"),  # looks right, does not exist
+        ("Schüler: £12".encode("cp1252"), "windows-1259"),
+        ("Schüler: £12".encode("cp1252"), None),
+        ("Schüler: £12".encode(), "iso-8859-1"),  # the label is wrong, the bytes are UTF-8
+        ("Schüler: £12".encode("utf-16"), None),
+    ],
+)
+def test_text_is_decoded_as_the_page_says(body: bytes, charset: str | None) -> None:
+    assert extract_text(_page(body, charset, "text/plain")).text == "Schüler: £12"
+
+
+def test_the_charset_in_the_page_itself_counts() -> None:
+    html = '<html><head><meta charset="shift_jis"></head><body><p>大人 500円</p></body></html>'
+    assert "大人 500円" in extract_text(_page(html.encode("shift_jis"))).text
+
+
+@pytest.mark.parametrize("charset", ["unicode_escape", "punycode", "base64", "zlib"])
+def test_a_page_cannot_pick_an_arbitrary_decoder(charset: str) -> None:
+    assert extract_text(_page(b"\\x41 \xff", charset, "text/plain")).text.startswith("\\x41")
+
+
+def test_a_null_character_in_a_page_is_dropped() -> None:
+    assert extract_text(_page(b"Adults\x00 $29", None, "text/plain")).text == "Adults $29"
+
+
+def test_xhtml_with_a_declaration_keeps_its_links_and_title() -> None:
+    html = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml">'
+        '<head><title>Zoo</title></head><body><p>Hi</p><a href="/fees">Fees</a></body></html>'
+    )
+    found = extract_text(_page(html.encode(), None, "application/xhtml+xml"))
+    assert found.links == ["https://a.example/fees"] and found.title == "Zoo"
+
+
+async def test_the_charset_of_the_response_is_kept(policy: UrlPolicy) -> None:
+    def reply(_request: httpx.Request) -> httpx.Response:
+        kind = {"content-type": 'text/html; Charset="Windows-1252"'}
+        return httpx.Response(200, headers=kind, content=b"<p>x</p>")
+
+    got = await safe_public_fetch(
+        "https://example.com/",
+        UrlPolicy(resolver=_public_host),
+        transport=httpx.MockTransport(reply),
+    )
+    assert got.charset == "windows-1252" and got.content_type == "text/html"
+
+
+async def _public_host(host: str) -> list[str]:
+    return ["93.184.216.34"]

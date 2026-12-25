@@ -9,16 +9,24 @@ from pathlib import Path
 import httpx
 import pytest_asyncio
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from relay_api.main import create_app
 from relay_api.settings import Settings
-from relay_worker.intent import interpret
-from relay_worker.providers.model import MockModelProvider
+from relay_worker.intent import apply_plan, context_and_answers
+from relay_worker.providers.model import Intent, MockModelProvider
 from relay_worker.queue import Job, complete, lease_job
 from tests.conftest import AUDIENCE, ISSUER, DevKeys, MintToken
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "model"
+
+
+async def _plan(conn: AsyncConnection, tid: uuid.UUID) -> Intent | None:
+    """What the worker does with a new task: ask the model, then store its plan."""
+    objective = await conn.scalar(text("SELECT objective FROM tasks WHERE id = :t"), {"t": tid})
+    context, answers = await context_and_answers(conn, tid)
+    proposed = await MockModelProvider(FIXTURES).propose_intent(str(objective), context, answers)
+    return await apply_plan(conn, tid, proposed)
 
 
 @pytest_asyncio.fixture
@@ -112,7 +120,7 @@ async def test_malformed_output_blocks_task_with_code_MODEL_OUTPUT_INVALID(  # n
     tid = await _seed(admin_engine, uuid.uuid4(), "[malformed] find anything", "RUNNING")
     job = await _running_job(admin_engine, worker_engine, tid)
     async with worker_engine.begin() as conn:
-        intent = await interpret(conn, tid, MockModelProvider(FIXTURES))
+        intent = await _plan(conn, tid)
         assert intent is None
         await complete(conn, job.id, "w-test")
     state, events, job_state, _ = await _snapshot(admin_engine, tid)
@@ -134,7 +142,7 @@ async def test_clarification_sets_needs_input_and_pauses_dispatch(
     tid = await _seed(admin_engine, uuid.uuid4(), "Find a pool near me", "RUNNING")
     job = await _running_job(admin_engine, worker_engine, tid)
     async with worker_engine.begin() as conn:
-        assert await interpret(conn, tid, MockModelProvider(FIXTURES)) is None
+        assert await _plan(conn, tid) is None
         await complete(conn, job.id, "w-test")
     state, events, job_state, _ = await _snapshot(admin_engine, tid)
     assert (state, events[-1], job_state) == ("NEEDS_INPUT", "task.needs_input", "done")
@@ -146,7 +154,7 @@ async def test_interpret_stores_intent_and_returns_it(
     tid = await _seed(admin_engine, uuid.uuid4(), "Find the swim program registration", "RUNNING")
     await _running_job(admin_engine, worker_engine, tid)
     async with worker_engine.begin() as conn:
-        intent = await interpret(conn, tid, MockModelProvider(FIXTURES))
+        intent = await _plan(conn, tid)
     assert intent is not None and intent.success_predicate[0] == "program_name"
     async with admin_engine.connect() as conn:
         row = (
@@ -183,7 +191,7 @@ async def test_input_resumes_to_queued(
         await conn.execute(text("UPDATE tasks SET state = 'RUNNING' WHERE id = :t"), {"t": tid})
     async with worker_engine.begin() as conn:
         await lease_job(conn, "w-test")
-        intent = await interpret(conn, tid, MockModelProvider(FIXTURES))
+        intent = await _plan(conn, tid)
     assert intent is not None and intent.clarification is None
     assert intent.constraints["answer_1"] == "Philadelphia"
 

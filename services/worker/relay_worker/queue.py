@@ -37,14 +37,42 @@ async def lease_job(conn: AsyncConnection, worker_id: str, lease_s: int = 30) ->
                 "lease_until = now() + make_interval(secs => :lease), attempt = attempt + 1 "
                 "WHERE id = ("
                 "  SELECT id FROM jobs WHERE state IN ('queued', 'leased') "
-                "  AND (state = 'queued' OR lease_until < now()) AND run_after <= now() "
+                "  AND (state = 'queued' OR (lease_until < now() AND attempt < :max)) "
+                "  AND run_after <= now() "
                 "  ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1) "
                 "RETURNING id, task_id, attempt, lease_until, leased_by"
             ),
-            {"w": worker_id, "lease": lease_s},
+            {"w": worker_id, "lease": lease_s, "max": MAX_ATTEMPTS},
         )
     ).first()
     return None if row is None else Job(**row._mapping)
+
+
+async def retire_crashed(conn: AsyncConnection) -> bool:
+    """End one job whose worker died on its last attempt: a killed worker reports no failure, so
+    only the expired lease shows it. The task row is locked first, as in cancel_task."""
+    row = (
+        await conn.execute(
+            text(
+                "SELECT t.id AS task_id, j.id FROM jobs j JOIN tasks t ON t.id = j.task_id "
+                "WHERE j.state = 'leased' AND j.lease_until < now() AND j.attempt >= :max "
+                "LIMIT 1 FOR UPDATE OF t SKIP LOCKED"
+            ),
+            {"max": MAX_ATTEMPTS},
+        )
+    ).first()
+    if row is None:
+        return False
+    dead = await conn.execute(
+        text(
+            "UPDATE jobs SET state = 'dead', last_error = 'WorkerLost' "
+            "WHERE id = :j AND state = 'leased' AND lease_until < now()"
+        ),
+        {"j": row.id},
+    )
+    if dead.rowcount == 1:
+        await fail_task(conn, row.task_id, "WorkerLost")
+    return True
 
 
 async def heartbeat(conn: AsyncConnection, job_id: UUID, worker_id: str, lease_s: int) -> datetime:

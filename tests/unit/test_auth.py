@@ -1,5 +1,10 @@
+import asyncio
+import threading
 import uuid
+from collections.abc import Callable
+from typing import Any
 
+import httpx
 import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
@@ -182,3 +187,58 @@ def test_supabase_shaped_token_is_accepted_with_a_role_claim_path(
     admin = {**base, "app_metadata": {"relay_role": "admin"}}
     assert _get(client, mint(admin)).json()["role"] == "admin"
     _assert_unauthenticated(_get(client, mint({**base, "app_metadata": {"relay_role": "root"}})))
+
+
+def _jwks_app(fetch: Callable[[Any], Any], monkeypatch: pytest.MonkeyPatch) -> FastAPI:
+    import jwt
+
+    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch)
+    app = create_app(Settings(environment="test", jwt_jwks_url="https://issuer.invalid/jwks"))
+
+    @app.get("/whoami")
+    async def whoami(principal: Principal = Depends(current_principal)) -> dict[str, str]:  # noqa: B008
+        return {"owner_id": str(principal.owner_id)}
+
+    return app
+
+
+def _with_kid(dev_keys: DevKeys) -> str:
+    import jwt
+
+    claims = standard_claims(str(uuid.uuid4()))
+    return jwt.encode(claims, dev_keys.private, algorithm="ES256", headers={"kid": "k1"})
+
+
+def test_an_unreachable_issuer_is_not_the_users_fault(
+    dev_keys: DevKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import jwt
+
+    def down(_self: Any) -> Any:
+        raise jwt.PyJWKClientConnectionError("issuer.invalid did not answer")
+
+    r = _get(TestClient(_jwks_app(down, monkeypatch)), _with_kid(dev_keys))
+    assert r.status_code == 503 and r.json()["code"] == "SIGN_IN_UNAVAILABLE"
+    assert "issuer.invalid" not in r.text
+
+
+async def test_fetching_keys_does_not_stop_other_requests(
+    dev_keys: DevKeys, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fetching = threading.Event()
+    answered = threading.Event()
+
+    def slow(_self: Any) -> Any:
+        fetching.set()
+        assert answered.wait(5), "health was not answered while the keys were fetched"
+        return {"keys": []}
+
+    app = _jwks_app(slow, monkeypatch)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as c:
+        auth = {"Authorization": f"Bearer {_with_kid(dev_keys)}"}
+        first = asyncio.create_task(c.get("/whoami", headers=auth))
+        assert await asyncio.to_thread(fetching.wait, 5)
+        assert (await c.get("/v1/health")).status_code == 200
+        answered.set()
+        assert (await first).status_code == 401

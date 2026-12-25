@@ -9,11 +9,12 @@ not a legal review.
 | provenance | `uv.lock` and `package-lock.json` carry a hash for every download |
 | known advisories | the `audit` job (`pip-audit`, all Python packages) and the `web` job (`npm audit`, runtime, high and above) on every CI run |
 | rollback | revert the lockfile change; both installs are frozen to the lockfile |
-| not covered | development tools, system packages in the container images, the Chromium build Playwright downloads, the terms of Gemini and Tavily |
+| not covered | development tools, system packages in the container images, the Chromium and ffmpeg builds Playwright downloads, the Node.js that runs the web app, the terms of Gemini and Tavily |
 
 ## Licences for a person to look at (16)
 
-Everything else is under a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and alike).
+Every other package declares a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and
+alike). What some of them carry inside is in the next table.
 
 | package | version | declared licence |
 |---|---|---|
@@ -33,6 +34,14 @@ Everything else is under a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF an
 | [@img/sharp-win32-ia32](https://www.npmjs.com/package/@img/sharp-win32-ia32/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
 | [@img/sharp-win32-x64](https://www.npmjs.com/package/@img/sharp-win32-x64/v/0.35.6) | 0.35.6 | Apache-2.0 AND LGPL-3.0-or-later |
 | [caniuse-lite](https://www.npmjs.com/package/caniuse-lite/v/1.0.30001835) | 1.0.30001835 | CC-BY-4.0 |
+
+## Other licences inside a package (3)
+
+| package | carries | used by |
+|---|---|---|
+| lxml | GNU libiconv in the built wheel: LGPL-2.1 | API and worker |
+| next | `@vercel/og`: MPL-2.0; many smaller libraries, each with its LICENSE file | web app |
+| playwright | a Node.js binary with its own list of licences | worker (browser off) |
 
 ## Python: API and worker (52)
 

@@ -216,3 +216,38 @@ def test_sse_closes_after_terminal_event_and_keeps_alive(  # type: ignore[no-unt
     assert any(e.get("comment") == ": keepalive" for e in parsed)
     assert elapsed < 5, elapsed
     _run(eng.dispose())
+
+
+def test_a_stream_resumed_after_the_last_event_ends(  # type: ignore[no-untyped-def]
+    sse_app, admin_url: str, mint_token: MintToken
+) -> None:
+    me = uuid.uuid4()
+    eng = create_async_engine(admin_url, poolclass=NullPool)
+    tid = _run(_seed(eng, me, ["task.received", "task.queued", "task.blocked"]))
+
+    async def end() -> None:
+        async with eng.begin() as conn:
+            await conn.execute(text("UPDATE tasks SET state = 'BLOCKED' WHERE id = :t"), {"t": tid})
+
+    async def read() -> list[str]:
+        engine = sse_app.state.engine
+        try:
+            async with asyncio.timeout(3):
+                return [e async for e in events_mod.event_stream(engine, me, tid, 3)]
+        finally:
+            await engine.dispose()
+
+    _run(end())
+    assert _run(read()) == []
+    _run(eng.dispose())
+
+
+def test_an_event_number_too_large_for_the_database_is_a_422(  # type: ignore[no-untyped-def]
+    sse_app, mint_token: MintToken
+) -> None:
+    url = f"/v1/tasks/{uuid.uuid4()}/events"
+    with TestClient(sse_app) as client:
+        auth = _auth(mint_token(uuid.uuid4()))
+        assert client.get(url, params={"after": 2**31}, headers=auth).status_code == 422
+        late = auth | {"Last-Event-ID": str(2**31)}
+        assert client.get(url, headers=late).status_code == 422

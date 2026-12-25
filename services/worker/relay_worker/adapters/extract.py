@@ -19,10 +19,40 @@ class Extracted:
     links: list[str] = field(default_factory=list)
 
 
+# Encodings still met on the web. A page must not pick any decoder Python has: some are slow on
+# purpose-made input, and some are not text encodings at all.
+_ENCODINGS = re.compile(
+    r"windows-125[0-8]|iso-8859-(?:[1-9]|1[013-6])|shift_jis|euc-(?:jp|kr)|gbk|gb2312|gb18030|big5|koi8-[ru]|"
+    r"macintosh|utf-16(?:le|be)?"
+)
+
+
+def _decode(body: bytes, charset: str | None) -> str:
+    """UTF-8 when the bytes are UTF-8, whatever the label says; else the encoding named by the
+    byte order mark, the server or the page; else Windows-1252, the web's default."""
+    if body.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = body.decode("utf-16", errors="replace")
+    else:
+        try:
+            text = body.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            in_page = re.search(rb"(?i)charset\s*=\s*[\"']?([\w-]+)", body[:2048])
+            named = [charset or "", in_page[1].decode("ascii", "ignore") if in_page else ""]
+            known = next((n for n in named if _ENCODINGS.fullmatch(n.lower())), None)
+            broken = "utf-8" in (n.lower() for n in named)  # UTF-8 with a few bad bytes
+            encoding = known or ("utf-8" if broken else "windows-1252")
+            # Browsers read Latin-1 as Windows-1252, which has it as a subset.
+            encoding = "windows-1252" if encoding.lower() == "iso-8859-1" else encoding
+            text = body.decode(encoding, errors="replace")
+    return text.replace("\x00", "")  # Postgres cannot store one
+
+
 def extract_text(result: FetchResult) -> Extracted:
-    html = result.body.decode("utf-8", errors="replace")
+    html = _decode(result.body, result.charset)
     if result.content_type == "text/plain":
         return Extracted(text=html, title=None)
+    # lxml refuses text that still declares an encoding.
+    html = re.sub(r"\A\s*<\?xml[^>]*\?>", "", html)
     doc = trafilatura.bare_extraction(
         html, url=result.url_final, include_tables=True, include_links=True, with_metadata=True
     )

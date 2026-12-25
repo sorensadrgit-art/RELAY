@@ -25,6 +25,13 @@ const fetchMock = vi.fn();
 const png = () => new File([new Uint8Array(1000)], "shot.png", { type: "image/png" });
 
 describe("ContextUpload", () => {
+  it("says before the upload that a screenshot is stored but not read yet", () => {
+    render(<Harness />);
+    const input = screen.getByLabelText("Add a screenshot (optional)");
+    expect(input).toHaveAccessibleDescription(/uploaded as soon as you choose it/i);
+    expect(input).toHaveAccessibleDescription(/cannot read screenshots yet/i);
+  });
+
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);

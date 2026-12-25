@@ -11,20 +11,19 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from relay_api.domain.events import append_event
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import set_state
-from relay_worker.providers.model import Intent, MalformedOutput, ModelProvider
+from relay_worker.providers.model import Intent, MalformedOutput
 
 
-async def interpret(conn: AsyncConnection, task_id: UUID, model: ModelProvider) -> Intent | None:
-    """Returns the Intent to act on, or None when the task left RUNNING
-    (NEEDS_INPUT or BLOCKED) and the job must be completed without dispatch."""
+async def apply_plan(
+    conn: AsyncConnection, task_id: UUID, proposed: Intent | MalformedOutput
+) -> Intent | None:
+    """Store what the model proposed. Returns the Intent to act on, or None when the task left
+    RUNNING (NEEDS_INPUT or BLOCKED) and the job must be completed without dispatch."""
     task = (
         await conn.execute(
-            text("SELECT state, revision, objective FROM tasks WHERE id = :t FOR UPDATE"),
-            {"t": task_id},
+            text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"), {"t": task_id}
         )
     ).one()
-    context, answers = await _context_and_answers(conn, task_id)
-    proposed = await model.propose_intent(task.objective, context, answers)
     current, revision = TaskState(task.state), int(task.revision)
 
     if isinstance(proposed, MalformedOutput):
@@ -54,7 +53,7 @@ async def interpret(conn: AsyncConnection, task_id: UUID, model: ModelProvider) 
     return proposed
 
 
-async def _context_and_answers(
+async def context_and_answers(
     conn: AsyncConnection, task_id: UUID
 ) -> tuple[dict[str, Any], dict[str, str]]:
     rows = (

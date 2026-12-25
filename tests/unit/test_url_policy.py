@@ -39,6 +39,9 @@ def policy() -> UrlPolicy:
         ("http://[::1]/", "POLICY_PRIVATE_ADDRESS"),
         ("http://[fe80::1]/", "POLICY_PRIVATE_ADDRESS"),
         ("http://[fd00::1]/", "POLICY_PRIVATE_ADDRESS"),
+        ("http://[fec0::1]/", "POLICY_PRIVATE_ADDRESS"),  # old site-local range
+        ("http://[64:ff9b::a9fe:a9fe]/", "POLICY_PRIVATE_ADDRESS"),  # NAT64 to 169.254.169.254
+        ("http://[::7f00:1]/", "POLICY_PRIVATE_ADDRESS"),  # IPv4-compatible 127.0.0.1
         ("http://169.254.169.254/latest/meta-data", "POLICY_PRIVATE_ADDRESS"),
         ("http://100.64.0.1/", "POLICY_PRIVATE_ADDRESS"),
         ("http://0.0.0.0/", "POLICY_PRIVATE_ADDRESS"),

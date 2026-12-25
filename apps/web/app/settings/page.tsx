@@ -127,10 +127,14 @@ export default function SettingsPage() {
             <dd>{usage.tasks_verified}</dd>
             <dt className="text-muted">Tool actions</dt>
             <dd>
-              {usage.tool_actions} of {usage.limits.tool_actions}
+              {usage.tool_actions}
             </dd>
             <dt className="text-muted">Estimated cost</dt>
             <dd>${(usage.est_cost_cents / 100).toFixed(2)}</dd>
+            <dt className="text-muted">Limit per task</dt>
+            <dd>
+              {`${usage.limits.tool_actions} actions, $${(usage.limits.cost_cap_cents / 100).toFixed(2)}`}
+            </dd>
           </dl>
         ) : (
           <p className="text-muted">Loading usage…</p>
@@ -154,7 +158,10 @@ export default function SettingsPage() {
         </div>
         {confirming && (
           <div role="group" aria-label="Confirm deletion" className="flex flex-wrap items-center gap-3">
-            <p>Delete every task, receipt and upload? This cannot be undone.</p>
+            <p>
+              Delete every task, receipt and upload? This cannot be undone. A record that this
+              account asked for the deletion is kept.
+            </p>
             <button
               type="button"
               className={`${BUTTON} bg-danger`}

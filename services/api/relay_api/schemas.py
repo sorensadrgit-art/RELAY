@@ -9,8 +9,15 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl
 from relay_api.domain.states import TaskState
 from relay_api.sensitive import SensitiveContent, reject_sensitive
 
+
+def _storable(value: str) -> str:
+    if "\x00" in value:  # Postgres has no way to store it
+        raise ValueError("null characters are not allowed")
+    return value
+
+
 # Free text the user typed: never a password, card or ID number, never a key.
-Clean = Annotated[str, AfterValidator(reject_sensitive)]
+Clean = Annotated[str, AfterValidator(_storable), AfterValidator(reject_sensitive)]
 
 
 def _clean_url(u: HttpUrl) -> HttpUrl:

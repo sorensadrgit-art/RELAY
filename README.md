@@ -5,7 +5,10 @@ Context-aware personal digital task concierge for parents and families. Hybrid w
 ## Execution ownership
 **Claude Code is the sole implementation owner.** Hermes is not assigned and is not a prerequisite. The optional Hermes review prompt is retained for later owner-requested read-only review.
 
-## Engineering handoff (read in order)
+## Engineering handoff
+
+Start with [docs/HANDOFF.md](docs/HANDOFF.md) (current state, gates, what is blocked) and [docs/RUNBOOK.md](docs/RUNBOOK.md). [docs/PUBLIC_RELEASE.md](docs/PUBLIC_RELEASE.md) lists what is missing before other people use it, and [SECURITY.md](SECURITY.md) says how to report a problem. The documents below are the original specification and planning record, in reading order; where they differ from HANDOFF, HANDOFF is right.
+
 1. [Final design specification](docs/RELAY_Final_Design_Specification.md)
 2. [Open-source research and dependency decisions](docs/OPEN_SOURCE_RESEARCH.md)
 3. [Upstream adoption gates](docs/UPSTREAM_ADOPTION.md)
@@ -24,7 +27,7 @@ P0: public read-only FIND, NAVIGATE, COMPARE and EXTRACT, verified receipts, exp
 
 Dependency strategy: narrow upstream libraries and vetted adapters, not a whole-app fork. Versions are locked; see docs/DEPENDENCIES.md. Research notes and scores are not live benchmarks.
 
-**Agent gate:** read the documents, inspect repository and available tools read-only, prepare the implementation-ready plan, stop. Separate explicit owner authorization required before writing code, installing dependencies, purchasing, deploying or consuming paid APIs.
+**Owner gates:** a live benchmark run, deploying or hosting, spending or billing, paid APIs, credentials, legal choices such as the project licence, and closing the private alpha each need the owner's explicit go. Offline code, tests and documents go through a pull request that passes CI and review; what may be merged without asking is the owner's call and is recorded in [docs/HANDOFF.md](docs/HANDOFF.md).
 
 ## Development
 
@@ -36,7 +39,7 @@ uv run pytest tests/unit -q          # unit tests
 uv run ruff check . && uv run ruff format --check .
 uv run mypy
 RELAY_DATABASE_URL=postgresql+asyncpg://user:pw@localhost:5432/relay_test uv run pytest tests/integration -q  # needs Postgres 17
-uv run uvicorn relay_api.main:create_app --factory --reload   # local API on :8000
+RELAY_DATABASE_URL=postgresql+asyncpg://user:pw@localhost:5432/relay_dev scripts/dev.sh   # the whole app on :3000, with test pages
 ```
 
 Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integration suite is not a pass; the CI job `integration` fails on any skip. The required status check is the `tests-ok` job, which aggregates every job explicitly.

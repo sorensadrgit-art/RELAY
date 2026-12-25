@@ -13,6 +13,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.db import make_engine
+from relay_api.domain.states import TaskState
+from relay_api.domain.tasks import mark_cancelled
 from relay_api.settings import Settings
 from relay_api.telemetry import configure
 from relay_worker.browser import BrowserAdapter
@@ -23,7 +25,7 @@ from relay_worker.providers.gemini import GeminiModelProvider
 from relay_worker.providers.model import MockModelProvider, ModelProvider
 from relay_worker.providers.search import FixtureSearchProvider, SearchProvider
 from relay_worker.providers.tavily import TavilySearchProvider
-from relay_worker.queue import LeaseLost, complete, fail, lease_job
+from relay_worker.queue import LeaseLost, complete, fail, lease_job, retire_crashed
 
 IDLE_S = 0.5
 RETRY_S = 5
@@ -49,6 +51,8 @@ async def run_once(
             await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
         _last_sweep = now
     async with engine.begin() as conn:
+        await retire_crashed(conn)
+    async with engine.begin() as conn:
         job = await lease_job(conn, worker_id, lease_s)
     if job is None:
         return False
@@ -67,10 +71,19 @@ async def run_once(
                 )
             return True
         async with engine.begin() as conn:
+            # Task row first, as in cancel_task: a Stop lands either before this, and is ended
+            # here, or after it, when the API sees a finished job and ends the task itself.
+            task = (
+                await conn.execute(
+                    text("SELECT state, revision FROM tasks WHERE id = :t FOR UPDATE"),
+                    {"t": job.task_id},
+                )
+            ).first()
             await complete(conn, job.id, worker_id)
-            state = await conn.scalar(
-                text("SELECT state FROM tasks WHERE id = :t"), {"t": job.task_id}
-            )
+            state = task.state if task else None
+            if task and state == TaskState.CANCEL_REQUESTED:
+                await mark_cancelled(conn, job.task_id, task.revision)
+                state = TaskState.CANCELLED
         log.info("job done task=%s state=%s", job.task_id, state)
     except LeaseLost:
         pass  # another worker holds the job now and will finish or retry the task

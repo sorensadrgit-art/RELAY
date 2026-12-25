@@ -6,9 +6,11 @@ import uuid
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from relay_api.domain import privacy
 from tests.conftest import MintToken
 from tests.integration.test_delete_task import CHILD_TABLES, _seed_full
 from tests.unit.test_images import png
@@ -157,3 +159,28 @@ async def test_deletion_waits_for_an_in_flight_task_creation(
     assert r.status_code == 409, r.text
     assert r.json()["code"] == "TASK_ACTIVE"
     assert (await _owner_counts(admin_engine, owner))["tasks"] == 1
+
+
+async def test_an_export_is_one_moment_in_time(
+    api_client: httpx.AsyncClient,
+    mint_token: MintToken,
+    admin_engine: AsyncEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A receipt deleted (or written) between two queries must not split task and receipt."""
+    me = uuid.uuid4()
+    tid = await _seed_full(admin_engine, me, "PARTIAL")
+    real = privacy._rows
+
+    async def then_change(conn: Any, sql: str, **params: Any) -> Any:
+        rows = await real(conn, sql, **params)
+        if " FROM tasks " in sql:
+            async with admin_engine.begin() as other:
+                await other.execute(text("DELETE FROM receipts WHERE task_id = :t"), {"t": tid})
+        return rows
+
+    monkeypatch.setattr(privacy, "_rows", then_change)
+    r = await api_client.post("/v1/privacy/exports", headers=_auth(mint_token(me)))
+    assert r.status_code == 200, r.text
+    [task] = r.json()["tasks"]
+    assert task["task"]["state"] == "PARTIAL" and task["receipt"] is not None

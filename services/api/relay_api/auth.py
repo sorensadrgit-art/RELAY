@@ -8,6 +8,7 @@ from uuid import UUID
 
 import jwt
 from fastapi import Request
+from starlette.concurrency import run_in_threadpool
 
 from relay_api.errors import ApiError
 from relay_api.settings import Settings
@@ -36,7 +37,9 @@ class TokenVerifier:
                 f"{settings.environment} API needs RELAY_JWT_JWKS_URL"
                 + (" or RELAY_JWT_DEV_PUBLIC_KEY_PEM" if settings.environment == "staging" else "")
             )
-        self._jwks = jwt.PyJWKClient(settings.jwt_jwks_url) if settings.jwt_jwks_url else None
+        self._jwks = (
+            jwt.PyJWKClient(settings.jwt_jwks_url, timeout=5) if settings.jwt_jwks_url else None
+        )
 
     def _key(self, token: str) -> Any:
         if self._jwks is not None:
@@ -56,6 +59,13 @@ class TokenVerifier:
                 options={"require": REQUIRED_CLAIMS},
             )
             owner_id = UUID(str(claims["sub"]))
+        except jwt.PyJWKClientConnectionError as exc:  # our side, not the user's token
+            raise ApiError(
+                503,
+                "SIGN_IN_UNAVAILABLE",
+                "Sign-in cannot be checked right now. Try again in a minute.",
+                {"reason": type(exc).__name__},
+            ) from None
         except (jwt.PyJWTError, ValueError) as exc:
             raise _unauthenticated(type(exc).__name__) from None
         role = _claim_path(claims, self._settings.jwt_role_claim)
@@ -98,4 +108,5 @@ async def current_principal(request: Request) -> Principal:
     if scheme.lower() != "bearer" or not token:
         raise _unauthenticated("MissingToken")
     verifier: TokenVerifier = request.app.state.verifier
-    return verifier.verify(token.strip())
+    # In a thread: fetching the issuer's keys blocks, and every other request would wait.
+    return await run_in_threadpool(verifier.verify, token.strip())

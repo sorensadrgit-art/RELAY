@@ -2,6 +2,8 @@
 licence outside the known permissive ones must be named for a person to look at."""
 
 import importlib.util
+import re
+from importlib import metadata
 from pathlib import Path
 
 import pytest
@@ -39,3 +41,22 @@ def test_every_locked_package_has_a_licence() -> None:
 )
 def test_anything_but_a_known_permissive_licence_is_for_a_person(licence: str, look: bool) -> None:
     assert register.needs_a_look(licence) is look
+
+
+COPYLEFT = re.compile(r"\b[LA]?GPL\b|General Public Licen[cs]e|Mozilla Public Licen[cs]e|\bMPL\b")
+MENTIONED_ONLY = {"typing-extensions"}  # the PSF text says it is compatible with the GPL
+
+
+def test_copyleft_code_inside_a_package_is_listed() -> None:
+    found = set()
+    for p in register.python_packages():
+        for f in metadata.files(p.name) or []:
+            if not re.match(r"(licen[cs]e|copying|notice)", f.name, re.I) or f.suffix == ".py":
+                continue
+            text = Path(str(f.locate())).read_text(encoding="utf-8", errors="replace")
+            if COPYLEFT.search(text) and not register.needs_a_look(p.licence):
+                found.add(p.name)
+    listed = {name for name, _, _ in register.BUNDLED}
+    assert found - MENTIONED_ONLY <= listed
+    locked = {p.name for p in [*register.python_packages(), *register.web_packages()]}
+    assert listed <= locked
