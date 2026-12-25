@@ -1,6 +1,7 @@
 """Benchmark scoring (spec §10): deterministic, denominators reported, false VERIFIED counted."""
 
 import json
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -1061,3 +1062,37 @@ def test_a_city_the_expected_address_leaves_out_is_fine(rest: str) -> None:
     facts = {"address": "1220 Fifth Avenue"}
     case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": facts}}
     assert score(case, "VERIFIED", {"address": f"1220 Fifth Ave.{rest}"}, None).correct
+
+
+HELD_OUT_ADDRESSES = [
+    want
+    for case in json.loads((REPO / "benchmark/heldout.json").read_text())
+    for field, want in case["expect"].get("confirmed", {}).items()
+    if "address" in field
+]
+
+
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_a_held_out_address_is_right_however_it_is_typed(want: str) -> None:
+    street, _, rest = want.partition(", ")
+    city = rest or "Philadelphia, PA 19103"
+    full = f"{street}, {city}"
+    texts = [want, street, full, f"{full}, USA", full.replace(", ", "\n", 1), f"Address: {full}"]
+    texts += [t.replace("Street", "St.").replace("Avenue", "Ave") for t in texts]
+    for text in [v for t in texts for v in (t, t.lower(), t.upper())]:
+        assert _address(text, want).correct, text
+
+
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_a_held_out_address_with_another_place_is_wrong_in_any_case(want: str) -> None:
+    for more in (" or 15 Main Street", ", 15 Main Street", " parking garage", " until June"):
+        for text in (want + more, (want + more).lower(), (want + more).upper()):
+            assert _address(text, want).false_verified, text
+
+
+@pytest.mark.parametrize("want", ["440 N. Broad Street", FULL_ADDRESS])
+@pytest.mark.parametrize("gap", [" " * 40_000, "\n" * 40_000, " at 1st" + " " * 40_000])
+def test_a_very_long_gap_does_not_stall_the_scorer(want: str, gap: str) -> None:
+    start = time.perf_counter()
+    assert not _address(f"440 N. Broad Street{gap}x9", want).correct
+    assert time.perf_counter() - start < 1

@@ -259,12 +259,17 @@ _RELATIVE = frozenset(
 )
 
 
-_AFTER_STREET = re.compile(
-    r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?i:street|st|avenue|ave)\b\.?)?)?"
-    r"(?:,?\s*(?i:suite|ste\.?|floor|room|unit)\s*#?\w+)?"
-    r"(?P<comma>,?)\s*(?P<city>[A-Z][a-z]+(?: [A-Z][a-z]+){0,2})?"
-    r"(?:,?\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?))?"
-    r"(?:,?\s*\d{5}(?:-\d{4})?)?(?:,?\s*USA)?[\s.,]*"
+_CROSS_AND_SUITE = re.compile(
+    r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?:street|st|avenue|ave)\b\.?)?)?"
+    r"(?:,?\s*(?:suite|ste\.?|floor|room|unit)\s*#?\w+)?",
+    re.I,
+)
+# A city the expected address does not give: on its own only when written as a name, in any case
+# when a state or ZIP follows.
+_ANY_CITY = re.compile(
+    r"(?:,\s*[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}"
+    r"|,\s*(?i:[a-z]+(?: [a-z]+){0,2}(?:,\s*[a-z]{2}|,?\s*[a-z]{2}\s+\d{5}|\s+\d{5})\b)"
+    r"(?:-\d{4}|\s+\d{5}(?:-\d{4})?)?)?(?:,?\s*(?i:usa))?[\s.,]*"
 )
 
 
@@ -294,15 +299,24 @@ def _street_line(text: str) -> tuple[str, ...]:
 def _same_address(got: str, want: str) -> bool:
     """The same street line in a text that is an address and nothing more: a name before it, a
     city, state and ZIP after it. Anything else may point to another place."""
-    street, before, after = _split_address(got.strip().replace("\n", ", "))
+    text = ", ".join(" ".join(line.split()) for line in got.splitlines() if line.strip())
+    street, before, after = _split_address(text)
     due, _, due_after = _split_address(want)
-    rest = _AFTER_STREET.fullmatch(after)
-    if street != due or rest is None or _NEGATION.search(got.lower()):
+    if street != due or _NEGATION.search(got.lower()):
         return False
-    if before.strip() and not re.search(r"^\D.*(?:[,:]|\bat)$", before.strip()):
+    if before.strip() and not re.search(r"^\D.*(?:[,:]|\bat)$", before.strip(), re.I):
         return False
-    city = rest["city"]
-    return not city or (city in due_after if due_after else bool(rest["comma"]))
+    if extra := _CROSS_AND_SUITE.match(after):
+        after = after[extra.end() :]
+    if not due_after:
+        return _ANY_CITY.fullmatch(after) is not None
+    # The expected city and state in any case and punctuation. The ZIP is not compared.
+    known = {*re.findall(r"[a-z]+", due_after.lower()), "usa"}
+    known |= {"pennsylvania"} if "pa" in known else set()
+    rest = re.sub(r"\b\d{5}(?:-\d{4})?\b", " ", after.lower())
+    if not any(len(word) == 2 for word in known):  # the expected address names no state
+        rest = re.sub(r",\s*[a-z]{2}[\s.,]*$", " ", rest)
+    return set(re.findall(r"[^\s.,]+", rest)) <= known
 
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
