@@ -1119,7 +1119,31 @@ THIRD_REVIEW = """
     Parking $15 or $25 admission.
     Parking $15, $25 for adults.
     Parking $15 and $25 for non-members.
+    Parking $15, $25 for the museum's general admission.
+    Parking $15, $25, general admission.
+    Parking $15, $25 for tourists.
+    Parking $15 or $25 to come inside.
 """
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "Please note:\non Sundays only.",
+        "Conditions:\nfor members only.",
+        "Please note\nmembers only",
+        "Contact us\nfor members only",
+        "Contact us\nmembers only",
+        "Contact us\nguests pay $25",
+        "Contact us\nvalid id required",
+        "Good to know\nwith a city pass",
+    ],
+)
+def test_a_limit_two_lines_below_withdraws_it(after: str) -> None:
+    ev = evidence("Admission is free")
+    page = f"Admission is free.\n{after}"
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
 
 
 @pytest.mark.parametrize("after", THIRD_REVIEW.strip().splitlines())
@@ -1166,7 +1190,7 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Parking is $15 for cars, $25 for buses.",
         "Parking $10 to $20.",
         "\nContact us\nmembership@example.org",
-        "\nNewsletter\nspecial events and more",
+        "\nEmail:\nmembership@example.org",
     ],
 )
 def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:
