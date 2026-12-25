@@ -1,0 +1,109 @@
+"""Can a perfect model pass the held-out set? Every case runs through the real worker, the
+Gemini adapter and the scorer, with synthetic pages that state the expected facts and a fake
+Gemini that answers only from the text it was sent. A case that fails here fails for a reason
+of ours, and a live score would blame the model for it."""
+
+import dataclasses
+import json
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from relay_api.settings import Settings
+from relay_worker.benchmark import Outcome, score
+from relay_worker.main import build_deps, run_once
+from relay_worker.policy import UrlPolicy
+from relay_worker.providers.gemini import GeminiModelProvider
+from relay_worker.providers.model import Intent
+from tests.integration.test_orchestrator import _one
+
+REPO = Path(__file__).resolve().parents[2]
+CASES = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+UNRELATED = "https://unrelated.example/"
+
+
+async def _public(host: str) -> list[str]:
+    return ["93.184.216.34"]
+
+
+def _oracle(case: dict[str, Any]) -> httpx.MockTransport:
+    facts: dict[str, str] = case["expect"]["confirmed"]
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        answer: dict[str, Any] = {"task_type": case["task_type"], "success_predicate": [*facts]}
+        if "<<<PAGE\n" in sent:
+            page = sent.split("<<<PAGE\n")[1].split("\nPAGE>>>")[0]
+            found = {
+                f: next((line for line in page.splitlines() if v in line), None)
+                for f, v in facts.items()
+            }
+            answer = {
+                "claims": [
+                    {"field": f, "value": facts[f], "excerpt": line}
+                    for f, line in found.items()
+                    if line
+                ]
+            }
+        part = {"text": json.dumps(answer)}
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [part]}}]})
+
+    return httpx.MockTransport(reply)
+
+
+def _site(case: dict[str, Any]) -> httpx.MockTransport:
+    """The sources state every fact except their own address, as a real page need not link to
+    itself; anything else is a page about something different."""
+    facts = [v for f, v in case["expect"]["confirmed"].items() if f != "destination_url"]
+    lines = "".join(f"<p>Visitor information number {i}: {v}</p>" for i, v in enumerate(facts))
+    filler = "<p>Welcome. Plan ahead, bring the family and enjoy the day with us.</p>" * 5
+    hosts = {urlsplit(u).hostname for u in case["sources"]}
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        body = lines if request.headers["host"] in hosts else ""
+        page = f"<html><body><main><h1>Visit</h1>{filler}{body}</main></body></html>"
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+    return httpx.MockTransport(serve)
+
+
+class _Search:
+    def __init__(self, case: dict[str, Any]) -> None:
+        self._urls = [*case["sources"], UNRELATED]
+
+    async def candidates(self, objective: str, intent: Intent) -> list[str]:
+        return self._urls
+
+
+async def _run_case(admin: AsyncEngine, worker: AsyncEngine, case: dict[str, Any]) -> Outcome:
+    from scripts.benchmark import seed
+
+    async with admin.begin() as conn:
+        tid = await seed(conn, case)
+    deps = dataclasses.replace(
+        build_deps(Settings(environment="test"), worker),
+        model=GeminiModelProvider("k", "m", transport=_oracle(case)),
+        search=_Search(case),
+        url_policy=UrlPolicy(resolver=_public),
+        transport=_site(case),
+    )
+    assert await run_once(worker, deps, f"ceiling:{case['id']}")
+    receipt = await _one(admin, "SELECT status, confirmed FROM receipts WHERE task_id = :t", tid)
+    confirmed = {c["field"]: c["value"] for c in receipt.confirmed}
+    return score(case, receipt.status, confirmed, None)
+
+
+async def test_a_perfect_model_scores_every_heldout_case(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    assert len(CASES) == 100
+    async with admin_engine.begin() as conn:
+        await conn.execute(text("DELETE FROM jobs"))
+    outcomes = {c["id"]: await _run_case(admin_engine, worker_engine, c) for c in CASES}
+    failed = {k: o.reason for k, o in outcomes.items() if not o.correct}
+    assert failed == {}
+    assert not any(o.false_verified for o in outcomes.values())

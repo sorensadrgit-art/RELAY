@@ -23,7 +23,7 @@ operator's view in `docs/RUNBOOK.md`.
 live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
 Local and unpushed on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
-pacing and a worker deadlock fix.
+pacing, a worker deadlock fix and the NAVIGATE destination fix.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -104,6 +104,18 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   dates, phones and links a more or less specific name counts (`adult_ticket_price` against
   `adult_fee`); free text needs the same words. A price for something narrower can therefore be
   flagged wrongly, so read the case's line before acting on a false VERIFIED.
+- **The best possible score is tested.** `tests/integration/test_heldout_ceiling.py` runs all
+  100 cases with a fake Gemini that answers perfectly from only the text it was sent, on
+  synthetic pages. It scored 75: in all 25 NAVIGATE cases the answer is the page's own address,
+  which the model was never given. The document now carries a `Page address:` line and both
+  prompts name `destination_url`; the ceiling is 100. It proves our side can score a right
+  answer, not that Gemini gives one or that real pages extract as well.
+- **Known risk, owner decision: "free" as a price.** 17 of the 100 cases have the answer
+  "free". The verifier confirms a field named `*_fee`, `*_price` or `*_cost` only against a
+  number, so if the model names it `admission_fee` the right answer is dropped as missing (all
+  17 fail in that rehearsal). Accepting the word "free" would loosen the verifier.
+- **Known risk: several destinations.** If two pages each claim to be the `destination_url`,
+  the receipt treats that as a conflict and confirms neither.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a
   `claim correctness: x/y judged claims` line, judged by the same rule. Claims that match no
   single known fact are only counted. Whether that is what spec §10 means by "material source
@@ -185,7 +197,7 @@ first line that disqualifies the run. The green check means nothing here.
 | first line of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran |
 | `provider failures:` | absent | the score includes provider trouble: name the cases, do not claim a gate |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
-| correct | 90 or more of 100 | bucket the failures by reason and by task type |
+| correct | 90 or more of 100 | bucket the failures by reason and by task type; first look for `missing: *admission*` ("free" named as a price) and `missing: destination_url` (conflicting pages), which are ours, not the model's |
 | `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |
 | `model input tokens` | well under the limit | use the real figures to set the cap and `--tpm` for the next run |
 | claim correctness | 95 % or more | give x/y and the unjudged count; a small y is weak evidence |

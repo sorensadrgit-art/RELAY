@@ -344,8 +344,10 @@ async def _step(
         if browsed is not None:
             page_action_id, page = browsed
             body, links = page.text, page.links
-    # Provenance document: body text plus the page's links, so a destination claim
-    # must point at a link the page really carries.
+    # Provenance document: body text, the address that was read, and the page's links, so a
+    # destination claim must point at this page or at a link it really carries. The answer to
+    # "where do I ..." is often the page itself, which need not link to itself.
+    links = [f"Page address: {page.url_final}", *links]
     document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)
     sent = model_document(body, links, deps.settings.model_max_page_chars)

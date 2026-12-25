@@ -279,3 +279,16 @@ async def test_an_odd_usage_block_does_not_break_the_reply(usage: Any) -> None:
     provider = _provider(httpx.MockTransport(lambda _req: httpx.Response(200, json=body)))
     assert isinstance(await provider.propose_intent("find", {}, {}), Intent)
     assert provider.input_tokens > 0
+
+
+@pytest.mark.asyncio
+async def test_both_prompts_name_the_destination_field_the_receipt_opens() -> None:
+    """The model names its own fields; a destination under another name is never matched."""
+    seen, transport = _replies((200, INTENT_JSON), (200, '{"claims": []}'))
+    provider = _provider(transport)
+    intent = await provider.propose_intent("where do I register", {}, {})
+    assert isinstance(intent, Intent)
+    await provider.extract_claims("where do I register", intent, PAGE)
+    for request in seen:
+        instruction = json.loads(request.content)["systemInstruction"]["parts"][0]["text"]
+        assert "destination_url" in instruction
