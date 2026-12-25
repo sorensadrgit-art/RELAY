@@ -414,7 +414,9 @@ _CLOSED = re.compile(
     rf"(?:(?:\s*,\s*(?:and\s+)?|{_AND})(?:{_CLOSED_DAY}|(?:major )?holidays|{_HOLIDAY}))*"
 )
 # When the last visitor may come in is not when it closes.
-_LAST_ENTRY = re.compile(rf"\blast (?:entry|entrance|admission|tickets?)(?: is| at)*[: ]+{_CLOCK}")
+_LAST_ENTRY = re.compile(
+    rf"\blast (?:entry|entrance|admission|tickets?)(?: is| are| sold| at)*[: ]+{_CLOCK}"
+)
 _FILLER = re.compile(
     r"\b(?:open|opening|hours|from|and|museum|library|gallery|zoo|garden|gardens|regular)\b"
 )
@@ -451,8 +453,10 @@ def _opening(text: str) -> _Opening | None:
     return _Opening(days, times, closed) if days or times else None
 
 
-def _clocks(text: str) -> list[str]:
-    return [m[0] for m in re.finditer(_CLOCK, normalize(text, "text"))]
+def _clocks(text: str) -> set[tuple[int, str, str]]:
+    """The different clock times in the text, last entry aside."""
+    text = _LAST_ENTRY.sub(" ", normalize(text, "text"))
+    return {(int(m[1]), m[2] or "00", m[3]) for m in re.finditer(_CLOCK, text)}
 
 
 def _same_opening(said: _Opening, due: _Opening, field: str) -> bool:
@@ -569,13 +573,16 @@ async def drive(
     """Run the cases in order; return how many were not run and, if the run stopped early, why.
     The pacing wait falls between cases, so it never counts as task latency or eats a task's
     deadline; a case that met a per-minute limit is followed by a full minute. `on_case_done`
-    gets the number of cases still to run and the stop reason after every case, so a report
-    exists however the run ends. No case starts once budget_s is spent."""
+    gets the number of cases still to run and the stop reason after every case, and once more
+    when the time is up, so a report exists however the run ends. No case starts once budget_s
+    is spent."""
     start = clock()
     failing_cases = 0
     for i, case in enumerate(cases):
         if budget_s is not None and clock() - start >= budget_s:
-            return len(cases) - i, f"the time budget of {budget_s / 60:g} minutes is spent"
+            spent = f"the time budget of {budget_s / 60:g} minutes is spent"
+            on_case_done(len(cases) - i, spent)
+            return len(cases) - i, spent
         t0 = clock()
         ran = await run_case(case)
         left = len(cases) - i - 1

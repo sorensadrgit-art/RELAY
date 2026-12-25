@@ -346,6 +346,7 @@ async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
 @pytest.mark.asyncio
 async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
     clock, ran = _Clock(), []
+    reports: list[tuple[int, str | None]] = []
 
     async def run_case(case: dict[str, str]) -> Ran:
         ran.append(case["id"])
@@ -353,9 +354,14 @@ async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> Non
         return Ran(1, 0)
 
     not_run = await drive(
-        [{"id": i} for i in "abcd"], run_case, lambda _n, _why: None, budget_s=60, clock=clock
+        [{"id": i} for i in "abcd"],
+        run_case,
+        lambda n, why: reports.append((n, why)),
+        budget_s=60,
+        clock=clock,
     )
     assert ran == ["a", "b"] and not_run == (2, "the time budget of 1 minutes is spent")
+    assert reports[-1] == not_run  # the last report written says why
 
 
 def _claims(expected: dict[str, str], confirmed: dict[str, str]) -> tuple[int, int, int]:
@@ -1451,3 +1457,17 @@ def test_the_usagov_number_by_another_name(name: str) -> None:
 def test_a_provider_that_gives_out_in_the_last_case_is_said_first() -> None:
     md = summarize({"FIND": [Outcome(False, False, "x")]}, [1.0], 0, stopped="http 402")
     assert md.startswith("INCOMPLETE: ") and "stopped early: http 402" in md.splitlines()[1]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Philadelphia Zoo: 9:30 AM to 3 PM (last entry 2:30 PM)",
+        "9:30 AM to 3 PM Eastern Time (last entry 2:30 PM)",
+        "Philadelphia Zoo: 9:30 AM to 3 PM, last tickets sold at 2:30 PM",
+        "Philadelphia Zoo: weekdays 9:30 AM to 3 PM, weekends 9:30 a.m. to 3:00 p.m.",
+    ],
+)
+def test_a_last_entry_time_beside_other_words_is_not_a_second_schedule(said: str) -> None:
+    outcome = _held_out("heldout-find-4", {"hours": said})
+    assert outcome.correct and not outcome.false_verified, outcome.reason
