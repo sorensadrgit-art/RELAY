@@ -1111,6 +1111,11 @@ THIRD_REVIEW = """
     $25 per person including parking.
     Tickets per visitor including tax: $25.
     Cost per visitor: $25, parking included.
+    Visitors: $25, guest parking free.
+    Admission and tours are open by appointment.
+    Open to the public every first Friday.
+    After guided tours, open to cardholders.
+    Visitors with guest parking pay $25.
 """
 
 
@@ -1144,6 +1149,16 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Suggested donation per visitor: $10.",
         "Parking including tax: $15.",
         "Parking is $15 per person plus tax.",
+        "Open to the public every day.",
+        "Open for 24 hours.",
+        "Open to the public from dawn to dusk.",
+        "Open to the public daily except Thanksgiving and December 25.",
+        "The museum is open to all visitors every Sunday.",
+        "Visitor parking: $15.",
+        "Parking for guests: $15.",
+        "Suggested donation for visitors: $10.",
+        "Student parking is $5.",
+        "Guided tours are open by appointment.",
     ],
 )
 def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:

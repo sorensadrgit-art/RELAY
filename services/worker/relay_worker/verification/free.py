@@ -113,7 +113,10 @@ _ANYONE_ANYTIME = re.compile(
 _WHEN = _words(
     "a an am pm noon midnight day days daily week year round season through thru until from in on "
     "public visit mon tue tues wed thu thurs fri sat sun monday tuesday wednesday thursday friday "
-    "saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays"
+    "saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays weekdays "
+    "weekends every each hour hours dawn dusk sunrise sunset morning afternoon evening except "
+    "holiday holidays thanksgiving christmas eve new january february march april may june july "
+    "august september october november december"
 )
 _DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?"
 _DAY_RANGE = re.compile(rf"\b{_DAY}\s*(?:-|\u2013|\u2014|to|thru|through)\s*{_DAY}\b")
@@ -133,6 +136,13 @@ _MONEY = re.compile(
 )
 _AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
 _DONATION = _words("donation donations")
+_VISITORS = "|".join(sorted(["visitors?", "guests?", r"non-?\w+", *AUDIENCE]))
+_EXTRA_NAMES = "|".join(sorted(_EXTRAS | _DONATION))
+# Whose extra it is: "visitor parking", "parking for guests".
+_ITS_AUDIENCE = re.compile(
+    rf"\b(?:{_VISITORS}) (?=(?:{_EXTRA_NAMES})\b)"
+    rf"|\b(?P<extra>{_EXTRA_NAMES}) for (?:all )?(?:{_VISITORS})\b"
+)
 # Says how an amount is counted, not what it buys.
 _COUNTED = re.compile(
     r"\bper [\w-]+|\b(?:including|includes|plus|with) (?:sales )?(?:tax(?:es)?|vat)\b"
@@ -208,19 +218,29 @@ def _heads_a_limit(line: str) -> bool:
     return len(tokens) <= 4 and bool(limited) and not _MONEY.search(line)
 
 
-def _limits_access(sentence: str, allowed: frozenset[str] | set[str]) -> bool:
-    """It says who may come in, or on what terms: "open to cardholders", "open with a pass"."""
-    return any(
-        not token[0].isdigit() and token not in allowed | _WHEN
-        for match in _ACCESS.finditer(_ANYONE_ANYTIME.sub(" ", sentence))
-        for token in _tokens(match["who"])
-    )
+def _limits_access(
+    sentence: str,
+    allowed: frozenset[str] | set[str],
+    apart: frozenset[str] | set[str] = frozenset(),
+) -> bool:
+    """It says who may come in, or on what terms: "open to cardholders", "open with a pass".
+    `apart` is what is sold apart from the fee: "tours are open by appointment" limits tours."""
+    text = _ANYONE_ANYTIME.sub(" ", sentence)
+    for match in _ACCESS.finditer(text):
+        subject = _tokens(text[: match.start()].split(",")[-1])
+        while subject and subject[-1] in _BE | {"only", "also", "now"}:
+            subject.pop()
+        if subject and subject[-1] in apart and not set(subject) & (_ADMISSION | {"and", "museum"}):
+            continue
+        if any(not t[0].isdigit() and t not in allowed | _WHEN for t in _tokens(match["who"])):
+            return True
+    return False
 
 
 def _only_for_extras(sentence: str) -> bool:
     """Every amount is the price of an extra, not a price that comes with one: "parking is $15",
     not "non-members pay $25 including parking"."""
-    sentence = _COUNTED.sub(" ", sentence)
+    sentence = _ITS_AUDIENCE.sub(lambda m: m["extra"] or "", _COUNTED.sub(" ", sentence))
     extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
     start = 0
     for amount in _AMOUNT.finditer(sentence):
@@ -369,7 +389,7 @@ class _Fee:
 
     def limited_by(self, sentence: str) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
-        if self.priced(sentence) or _limits_access(sentence, self.allowed):
+        if self.priced(sentence) or self._closed_to_some(sentence):
             return True
         if _is_hours(sentence) or _MONEY.search(sentence):
             return False
@@ -378,6 +398,9 @@ class _Fee:
         tokens = _tokens(plain)
         foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))
         return bool(_CUE.search(plain) or _DAYS.search(plain)) or foreign
+
+    def _closed_to_some(self, sentence: str) -> bool:
+        return _limits_access(sentence, self.allowed, (_SEPARATE | _EXTRAS) - self.named)
 
     def under_a_heading(self, line: str) -> bool:
         """What stands under a heading belongs to it, and it may name an event or, on a page
