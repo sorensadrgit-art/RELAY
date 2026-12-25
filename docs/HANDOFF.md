@@ -19,21 +19,18 @@ operator's view in `docs/RUNBOOK.md`.
 
 ## State of `main`
 
-`main` is `b4d5cde` (2026-12-24) and carries Plans 1–6, the deferred-minors batches and the
-live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
-run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
-Not merged yet, on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
-pacing, a worker deadlock fix, the NAVIGATE destination fixes, "free" as a price, and live
-runs that only a person can start. Pull request 28 (from that branch) was at `48408be` when
-this was written. That commit patches the older "free" rule and has two valid P1 Codex findings
-open; both are fixed in this version, which merges it and keeps its tests. **Do not merge the
-pull request at `48408be`**: its `ci.yml` still starts a live run on every push to `main`. CI
-run 51758955984 (on `c1ce94a`) passed every job, including `staging` and Postgres 17.
-Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
-Pull request 29 was opened from the backup branch `backup/relay-646df6f-pr28-hold` at
-`646df6f`: this version without the merge of `48408be`. It fixes both open findings and its CI
-has no provider job, but it lacks the two-line limit fix. Auto-merge was turned off on both on
-2026-12-25 because the owner has not approved a merge. Merge one version, not both.
+`main` is `7db91fc` (2026-12-25) and carries Plans 1–6, the deferred-minors batches, the
+live-benchmark fixes and pull request 29 (the page-size cap, token pacing, a worker deadlock
+fix, the NAVIGATE destination fixes, "free" as a price, the scorer fixes, and live runs that
+only a person can start). Its code is identical to `646df6f`. **Status: held for the owner**,
+see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily.
+Pull request 29 merged by auto-merge at 10:05 UTC, from the owner's account, after auto-merge
+had been turned off at 10:03 UTC. The merge deleted the backup branch.
+Not merged yet, on `claude/serene-clarke-wfz62l`: a fix for a limit spread over two lines after
+a "free" quote, the extra tests from `48408be`, and these docs. Pull request 28 is still open at
+`48408be`, an older version that conflicts with `main` and has two valid P1 Codex findings
+open; `main` already fixes both. Live run 51763349806 (on `48408be`) scored 0/100: Gemini
+returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
