@@ -131,8 +131,7 @@ def normalize(value: str, kind: Kind) -> str:
         return text
     if kind == "money":
         # "Adults 18-64: $29" is $29: the first number that is not an age.
-        text = _DASHES.sub("-", text)
-        if m := re.search(_NUMBER, _AGE.sub(" ", text)) or re.search(_NUMBER, text):
+        if m := re.search(_NUMBER, without_ages(text)):
             return f"{float(m[0].replace(',', '')):.2f}"
         return "0.00" if FREE_VALUE.fullmatch(text.rstrip(".!")) else text  # free is a price of 0
     if kind == "url":
@@ -193,16 +192,18 @@ _PRICED_NAME = re.compile(
     r"(?:^|_)(?:admissions?|admittance|entry|entrance|tickets?|pricing)(?:_|$)"
 )
 _NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_CURRENCY = r"(?:usd|dollars?|euros?)\b"
+PLUS = r"\+(?!\s*(?:\w+ )?(?:tax(?:es)?|fees?)\b)"  # "18+" and "$29+", not "$29 + tax"
 _MARKED = re.compile(
     rf"[$\u20ac\u00a3]\s?{_NUMBER}(?:\s?[-\u2013]\s?{_NUMBER})?"
-    rf"|(?<!\d)(?<!\d,){_NUMBER}\s?(?:usd|dollars?|euros?)\b",
+    rf"|(?<!\d)(?<!\d,){_NUMBER}\s?{_CURRENCY}",
     re.IGNORECASE,
 )
 _BARE_AMOUNT = re.compile(
     rf"(?<![\d:/.,-]){_NUMBER}"
     r"(?![\d:%-]|/(?!\s?(?:person|adult|child|student|senior|ticket|visitor|guest|group|car|day)\b)"
-    r"|[.,]\d|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|\+"
-    r"|(?:and|&|or) (?:under|up|over|older|above)))",
+    r"|[.,]\d|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|"
+    rf"{PLUS}|(?:and|&|or) (?:under|up|over|older|above)))",
     re.IGNORECASE,
 )
 _DASHES = re.compile(r"[\u2010-\u2015\u2212]")
@@ -210,10 +211,29 @@ _YEARS = r"(?:years?|yrs?)\b"
 _AGE = re.compile(
     rf"\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
     r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)\d{1,3}"
-    rf"(?:\s*(?:-|to)\s*\d{{1,3}}(?![\d.,]*\d)(?:\s*{_YEARS})?|\+|\s*{_YEARS}"
+    rf"(?:\s*(?:-|to)\s*\d{{1,3}}(?![\d.,]*\d)(?:\s*{_YEARS}|(?=[\s):,]+(?:usd?\s?)?[$\u20ac\u00a3]?\s?\d))"
+    rf"|{PLUS}|\s*{_YEARS}"
     r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger))",
     re.IGNORECASE,
 )
+_RANGE = re.compile(rf"{_NUMBER}(?:\s*(?:-|to)\s*{_NUMBER})?")
+
+
+def without_ages(text: str) -> str:
+    """The 18-64 taken out of "Adults 18-64: $29"; the text itself when nothing else is left.
+    A bare range counts as an age only right before a price: "29-34 plus $3" is a price."""
+    text = _DASHES.sub("-", text)
+    rest = _AGE.sub(" ", text)
+    return rest if re.search(r"\d", rest) else text
+
+
+def prices_in(value: str) -> set[str]:
+    """Every price a claim states: its first number, with the end of its range, and every
+    number marked as money."""
+    text = without_ages(value)
+    first = _RANGE.search(text)
+    stated = " ".join([first[0] if first else "", *(m[0] for m in _MARKED.finditer(text))])
+    return {normalize(n, "money") for n in re.findall(_NUMBER, stated)}
 
 
 def value_kind(field: str, value: str) -> Kind:

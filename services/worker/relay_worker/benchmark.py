@@ -15,7 +15,16 @@ from typing import Any, NamedTuple
 
 from relay_worker.verification.free import AUDIENCE as _AUDIENCE
 from relay_worker.verification.free import means_free
-from relay_worker.verification.verifier import Kind, kind_for, normalize, same_fact_key, value_kind
+from relay_worker.verification.verifier import (
+    PLUS,
+    Kind,
+    kind_for,
+    normalize,
+    prices_in,
+    same_fact_key,
+    value_kind,
+    without_ages,
+)
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -116,7 +125,6 @@ def score(
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
-_AMOUNTS = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
 _NEGATION = re.compile(r"\b(not|no|never|closed|except)\b|n't")
 
 
@@ -152,10 +160,7 @@ _NO_FEE = re.compile(
 # A range, a limit or a discount is not the price it mentions.
 _NOT_THE_PRICE = re.compile(
     r"\b(?:from|starting (?:at|from)|up to|at (?:least|most)|(?:more|less) than|over|not|save)\s+"
-    r"(?:us)?[$\u20ac\u00a3]\s?\d"
-    r"|(?:[$\u20ac\u00a3]\s?|^(?!.*[$\u20ac\u00a3])\s*)\d[\d,]*(?:\.\d+)?\s*"
-    r"(?:\+(?!\s*(?:\w+ )?(?:tax(?:es)?|fees?)\b)"
-    r"|(?:-|\u2013|\u2014|to)\s*[$\u20ac\u00a3]?\d|(?:off|discount)\b)",
+    rf"(?:us)?[$\u20ac\u00a3]?\s?\d|\d\s*(?:{PLUS}|(?:off|discount)\b)",
     re.I,
 )
 
@@ -474,9 +479,9 @@ def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)
-    if kind == "money" and len({normalize(a, kind) for a in _AMOUNTS.findall(got)}) > 1:
+    if kind == "money" and len(prices_in(got)) > 1:
         return False  # "$29 for members, $35 for others" is not the answer "$29"
-    if kind == "money" and _NOT_THE_PRICE.search(got):
+    if kind == "money" and _NOT_THE_PRICE.search(without_ages(got)):
         return False
     if kind == "url":  # a site that tells /Visit from /visit does not use both for one page
         return g.lower() == w.lower()

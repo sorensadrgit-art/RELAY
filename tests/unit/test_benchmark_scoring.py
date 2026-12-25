@@ -1324,3 +1324,42 @@ def test_a_phone_number_may_come_with_an_extension_or_hours() -> None:
     for more in (" (Mon-Fri 9-5)", " ext. 5", ", option 2"):
         assert _one("phone", "717-412-5300", "(717) 412-5300" + more).correct
         assert _one("phone", "717-412-5300", "(717) 412-5301" + more).false_verified
+
+
+_AGE_LEADS = [
+    "",
+    "Adults ",
+    "18-64: ",
+    "18\u201364: ",
+    "Adults 18 to 64: ",
+    "18+: ",
+    "18 and up ",
+    "Ages 18+ ",
+]
+
+
+@pytest.mark.parametrize(
+    "tail", ["", " + tax", "+tax", " + sales tax", " plus tax", " each", "/person"]
+)
+@pytest.mark.parametrize("price", ["$18", "$18.00", "18 dollars", "18.00", "US$18"])
+@pytest.mark.parametrize("age", _AGE_LEADS)
+def test_an_age_before_the_price_does_not_change_the_score(age: str, price: str, tail: str) -> None:
+    given = age + price + tail
+    assert _one("adult_fee", "$18", given).correct
+    assert _one("adult_fee", "$64", given).false_verified
+    assert _one("adult_fee", "$19", given).false_verified
+
+
+@pytest.mark.parametrize("tail", ["", " plus $3 booking fee", " each"])
+@pytest.mark.parametrize(
+    "price", ["$29-34", "$29 to $34", "29-34 dollars", "29 to 34 dollars", "$29 \u2013 $34"]
+)
+@pytest.mark.parametrize("age", _AGE_LEADS)
+def test_a_range_is_never_one_price(age: str, price: str, tail: str) -> None:
+    for want in ("$29", "$34", "$3", "$18", "$64"):
+        assert _one("adult_fee", want, age + price + tail).false_verified
+
+
+@pytest.mark.parametrize("price", ["29.50/person", "29 dollars", "$29", "29", "29-34 dollars"])
+def test_a_second_charge_is_not_the_price(price: str) -> None:
+    assert _one("adult_fee", "$3", f"{price} plus $3 booking fee").false_verified

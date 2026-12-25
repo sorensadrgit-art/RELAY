@@ -1459,3 +1459,18 @@ def test_hours_and_dates_do_not_confirm_a_price() -> None:
     assert not _stated("adult_fee", "$12", "Closed 12/25. Adults $29")
     assert not _stated("adult_fee", "12", "Closed 12/Dec and 4:12 pm")
     assert _stated("adult_fee", "$29.50", "Adults 29.50/person")
+
+
+@pytest.mark.parametrize("tax", [" + tax", "+tax", " + sales tax", " + fees", " plus tax"])
+def test_a_bare_price_with_tax_added_is_on_the_page(tax: str) -> None:
+    assert _stated("adult_fee", "$29", f"Adults 29{tax}")
+    assert not _stated("adult_fee", "$18", "Adults 18+ $29")
+    assert not _stated("adult_fee", "$18", "Adults 18+ welcome")
+
+
+@pytest.mark.parametrize("money", ["29-34 dollars", "29 to 34 dollars", "$29-34", "29+tax"])
+def test_a_price_range_is_not_an_age(money: str) -> None:
+    for more in ("", " ($26 for members)", " at 10 am", " for 2 days", " with 20% off"):
+        assert normalize(f"Adults 29-34{more}", "money") == "29.00"
+        assert normalize(f"Adults 18-64: 29-34{more}", "money") == "29.00"
+    assert normalize(f"{money} plus $3 booking fee", "money") == "29.00"
