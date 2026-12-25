@@ -2,6 +2,7 @@
 DNS) -> evidence -> VERIFYING -> receipt -> terminal, with idempotent replay."""
 
 import asyncio
+import dataclasses
 import json
 import uuid
 from collections.abc import Callable
@@ -367,3 +368,56 @@ async def test_empty_search_candidates_yields_blocked_not_partial(
     last = (await _events(admin_engine, tid))[-1]
     assert last.type == "task.blocked"
     assert last.payload["code"] == "NO_CANDIDATES"
+
+
+async def test_a_huge_page_is_cut_for_the_model_and_the_cut_is_recorded(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    filler = b"<p>" + b"Nothing about the camp in this paragraph. " * 5000 + b"</p>"
+    page = HTML.replace(b"</main>", filler + b"</main>")
+    assert len(page) > len(HTML) + 200_000
+    seen: list[str] = []
+
+    class Spy(MockModelProvider):
+        async def extract_claims(self, objective: str, intent: Intent, text: str) -> Any:
+            seen.append(text)
+            return await super().extract_claims(objective, intent, text)
+
+    d = dataclasses.replace(
+        deps(["https://fixture.example/"]),
+        model=Spy(FIXTURES / "model"),
+        transport=httpx.MockTransport(
+            lambda _r: httpx.Response(200, headers={"content-type": "text/html"}, content=page)
+        ),
+    )
+    tid = await _seed(admin_engine)
+    assert await run_once(worker_engine, d, "w1")
+
+    assert len(seen) == 1 and len(seen[0]) <= d.settings.model_max_page_chars
+    action = await _one(admin_engine, "SELECT result FROM tool_actions WHERE task_id = :t", tid)
+    assert action.result["chars_cut"] > 100_000
+    assert any(v["supported"] for v in action.result["verified"])
+
+
+async def test_the_task_row_is_always_locked_before_the_job_row(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The background heartbeat locks task then job. A step that takes them the other way
+    round deadlocks with it, and the killed job counts as a failed run."""
+    tid = await _seed(admin_engine, "https://fixture.example/")
+    real, unlocked, calls = orchestrator.heartbeat, [], 0
+
+    async def spy(*args: Any, **kw: Any) -> datetime:
+        nonlocal calls
+        calls += 1
+        async with admin_engine.connect() as other:
+            free = await other.scalar(
+                text("SELECT id FROM tasks WHERE id = :t FOR UPDATE SKIP LOCKED"), {"t": tid}
+            )
+            if free is not None:
+                unlocked.append(calls)
+        return await real(*args, **kw)
+
+    monkeypatch.setattr(orchestrator, "heartbeat", spy)
+    assert await run_once(worker_engine, deps(), "w1")
+    assert calls >= 3 and unlocked == []

@@ -16,6 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from relay_worker.providers.model import Intent
+from relay_worker.verification.free import FREE_EXTRA, FREE_VALUE, means_free, quoted_free
 
 SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
 Kind = Literal["text", "date", "money", "url", "phone"]
@@ -131,7 +132,7 @@ def normalize(value: str, kind: Kind) -> str:
     if kind == "money":
         if m := re.search(r"\d[\d,]*(?:\.\d+)?", text):
             return f"{float(m[0].replace(',', '')):.2f}"
-        return text
+        return "0.00" if FREE_VALUE.fullmatch(text.rstrip(".!")) else text  # free is a price of 0
     if kind == "url":
         try:
             parts = urlsplit(value.strip())
@@ -147,6 +148,26 @@ def normalize(value: str, kind: Kind) -> str:
     return text
 
 
+_TRACKING = re.compile(r"(?:utm_\w+|gclid|fbclid|msclkid)(?:=|$)", re.IGNORECASE)
+
+
+def same_fact_key(value: str, kind: Kind) -> str:
+    """For asking whether two claims agree. One page is often reached with and without https,
+    www or a tracking tag; those are not two answers. Never used to check a claim against its
+    excerpt, where the address must be the one the page carries."""
+    key = normalize(value, kind)
+    if kind != "url":
+        return key
+    scheme, sep, rest = key.partition("://")
+    if not sep or scheme not in {"http", "https"}:
+        return key
+    rest, _, query = rest.partition("?")
+    host, slash, path = rest.partition("/")
+    host = host.removesuffix(":443" if scheme == "https" else ":80").removeprefix("www.")
+    kept = "&".join(p for p in query.split("&") if p and not _TRACKING.match(p))
+    return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
+
+
 def _dates_in(text: str) -> set[str]:
     found = set()
     for m in re.finditer(
@@ -159,6 +180,36 @@ def _dates_in(text: str) -> set[str]:
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
 
 
+_PRICED_NAME = re.compile(
+    r"(?:^|_)(?:admissions?|admittance|entry|entrance|tickets?|pricing)(?:_|$)"
+)
+_NUMBER = r"\d[\d,]*(?:\.\d+)?"
+_MARKED = re.compile(
+    rf"[$\u20ac\u00a3]\s?{_NUMBER}(?:\s?[-\u2013]\s?{_NUMBER})?|{_NUMBER}\s?(?:usd|dollars?|euros?)\b",
+    re.IGNORECASE,
+)
+_BARE_AMOUNT = re.compile(
+    rf"(?<![\d:/.,-]){_NUMBER}"
+    r"(?![\d:/%-]|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|and under))",
+    re.IGNORECASE,
+)
+_AMOUNT = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
+
+
+def value_kind(field: str, value: str) -> Kind:
+    """What a claim is really about: its name, or its value when the name does not say."""
+    kind = kind_for(field)
+    if kind != "text":
+        return kind
+    if re.match(r"\s*https?://", value):
+        return "url"
+    if re.search(r"[$\u20ac\u00a3]\s?\d|\d\s?(?:usd|dollars?)\b", value, re.IGNORECASE):
+        return "money"
+    if _PHONE_RE.search(value):
+        return "phone"
+    return "date" if _dates_in(value) else "text"
+
+
 def _trim_url(token: str) -> str:
     """Drop prose punctuation after a link; a closing bracket stays when the link opened it."""
     opener = {")": "(", "]": "["}
@@ -168,13 +219,33 @@ def _trim_url(token: str) -> str:
     return token
 
 
-def _value_in_excerpt(claim: Claim, excerpt: str) -> bool:
+def _amounts_in(text: str) -> list[str]:
+    """Numbers that are prices: the marked ones, else any that is not a time, date or age."""
+    marked = [n for m in _MARKED.finditer(text) for n in re.findall(_NUMBER, m[0])]
+    return marked or [m[0] for m in _BARE_AMOUNT.finditer(text)]
+
+
+def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
+    # An admission field is a price even without "fee" in its name. A text value that states
+    # its own limit ("free for members") is checked as text.
+    named = _PRICED_NAME.search(claim.field.lower()) is not None
+    bare = FREE_VALUE.fullmatch(claim.value.strip()) and not FREE_EXTRA.search(
+        claim.field.replace("_", " ")
+    )
+    admission = claim.kind == "text" and bool(named or bare)
+    if admission and re.search(r"\bfree\b", claim.value.lower()) and FREE_EXTRA.search(claim.value):
+        return False
+    if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
+        return quoted_free(claim.field, excerpt, document, host)
     if claim.kind == "money":
-        amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
-        return normalize(claim.value, "money") in amounts
+        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
+        value = normalize(claim.value, "money")
+        said = {normalize(m[0], "money") for m in _AMOUNT.finditer(claim.value)}
+        # Every amount the claim states; a bare 0 in the text can be anything.
+        return value != "0.00" and {value, *said} <= amounts
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
@@ -207,7 +278,7 @@ def verify_claims(
             reason = "evidence older than 24h"
         elif doc is None or ev.excerpt not in doc:
             reason = "excerpt not found in document"
-        elif not _value_in_excerpt(claim, ev.excerpt):
+        elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
             reason = "value not in excerpt"
         else:
             reason = "supported by source text"
@@ -229,7 +300,7 @@ def build_receipt(
         by_field.setdefault(v.claim.field, []).append(v)
     for items in by_field.values():
         supported = [v for v in items if v.supported]
-        values = {normalize(v.claim.value, v.claim.kind) for v in supported}
+        values = {same_fact_key(v.claim.value, v.claim.kind) for v in supported}
         if len(values) == 1 and len(supported) == len(items):
             confirmed.extend(_receipt_claim(v) for v in items)
         else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed

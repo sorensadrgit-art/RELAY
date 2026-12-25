@@ -27,7 +27,7 @@ from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
 from relay_api.telemetry import annotate, span
-from relay_worker.adapters.extract import extract_text
+from relay_worker.adapters.extract import extract_text, model_document, own_words
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import interpret
@@ -344,11 +344,17 @@ async def _step(
         if browsed is not None:
             page_action_id, page = browsed
             body, links = page.text, page.links
-    # Provenance document: body text plus the page's links, so a destination claim
-    # must point at a link the page really carries.
-    document = body + "\n" + "\n".join(links)
+    # Provenance document: body text, the page's address and title, and its links, so a
+    # destination claim must point at this page or at a link it really carries. The answer to
+    # "where do I ..." is often the page itself, which need not link to itself.
+    body = own_words(body)
+    title = own_words(page.title if isinstance(page, BrowserResult) else extracted.title or "")
+    own_lines = [f"Page title: {' '.join(title.split())[:200]}"] if title.strip() else []
+    links = [f"Page address: {page.url_final}", *own_lines, *links]
+    document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)
-    drafts = await deps.model.extract_claims(run.objective, intent, document)
+    sent = model_document(body, links, deps.settings.model_max_page_chars)
+    drafts = await deps.model.extract_claims(run.objective, intent, sent)
     denied_urls = frozenset(
         {
             normalize(d.value, "url")
@@ -357,6 +363,9 @@ async def _step(
         }
     )
     async with engine.begin() as conn:
+        # Task row before job row, like every other writer: the background heartbeat takes them
+        # in that order, and the reverse deadlocks with it.
+        await conn.execute(text("SELECT 1 FROM tasks WHERE id = :t FOR UPDATE"), {"t": run.task_id})
         await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fence: lease lost during fetch?
         claims: list[Claim] = []
         evidence: dict[UUID, EvidenceRecord] = {}
@@ -391,7 +400,10 @@ async def _step(
         )
         run.verified.extend(verified)
         run.completed += 1
-        await _set_action(conn, action_id, "COMPLETED", _page_result(fetched, verified))
+        result = _page_result(fetched, verified)
+        if cut := len(document) - len(sent):  # a missed fact may be past the cut
+            result["chars_cut"] = cut
+        await _set_action(conn, action_id, "COMPLETED", result)
         if page_action_id != action_id:
             await _set_action(conn, page_action_id, "COMPLETED", _page_result(page, []))
         kind = "official" if quality == "OFFICIAL" else "source"

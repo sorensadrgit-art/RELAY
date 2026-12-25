@@ -9,16 +9,18 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
+`tests/integration/test_heldout_ceiling.py` runs every held-out case offline with a perfect fake
+model: a new case that fails there cannot be scored right live either.
+
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
-`integration` job on every push. The live set runs in the `providers-live` job (own Postgres,
-40-minute budget) only when the owner has set `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY`
-as repository secrets; its summary is the `heldout` artifact. `--rpm` spreads
-model calls between cases (set it below the key's own limit), `--max-minutes` stops starting
-cases; the report is rewritten after every case and starts with `INCOMPLETE` when cases were
-not run. The live step is
-continue-on-error: a false VERIFIED fails the step and raises an error annotation without
-blocking the merge. The set is complete; promoting the step to a hard gate is an owner decision
-after the first live run shows the measured correctness and false-VERIFIED rate.
+`integration` job on every push. The live set runs only when a person starts the
+`Live benchmark` workflow (own Postgres, 40-minute budget; inputs `rpm`, `tpm` and
+`max_page_chars`; needs `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` as repository
+secrets); its summary is the `heldout` artifact. `--rpm` spreads model calls between cases (set
+it below the key's own limit), `--tpm` does the same for input tokens, `--max-minutes` stops
+starting cases; the report is rewritten after every case and starts with `INCOMPLETE` when
+cases were not run. A false VERIFIED fails that run; it blocks no merge. Whether a score must
+pass before a merge is an owner decision after the first real one.
 
 ## Held-out case format
 
@@ -42,7 +44,8 @@ Rules for adding cases: public https pages only, fetchable without JavaScript or
 from the page on `as_of`; fields named so `kind_for` normalizes them (`*_fee`/`*_price`
 money, `*_phone` phone, `*_url` url, `*date*`/`deadline` date, else exact text after
 whitespace and case folding). A free admission is a text fact (`children_admission`: `free`),
-never a money field: the worker confirms money only against numeric amounts in the excerpt. Pages that returned 403, empty text or a JavaScript shell
+so it reads the same whatever the model calls it: the worker confirms a money field against
+a numeric amount, or against a "free" the page ties to that same fee. Pages that returned 403, empty text or a JavaScript shell
 on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
 most phila.gov department pages (intermittent connection errors), ansp.org visit pages; on the
 second tranche also ssa.gov, si.edu/visit, americanhistory.si.edu, nga.gov, metmuseum.org (403 or
@@ -68,4 +71,6 @@ unordered bag of values. Name expected fields with the identity words the object
 after normalization; a multi-word phrase matches inside un-negated model text. Every expected
 fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
 false VERIFIED, even when the right value is confirmed too under another name (that also
-fails a PARTIAL case); a fact the model never confirmed makes the case incorrect but not false.
+fails a PARTIAL case); a fact the model never confirmed makes the case incorrect but not false, and
+a confirmed value of another kind (an address where a phone number was expected) is not a
+contradiction.

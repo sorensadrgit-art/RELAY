@@ -1,0 +1,82 @@
+# The held-out benchmark against the live free tiers (Gemini, Tavily). Only a person starts it:
+# each run spends provider quota, so no push, pull request or merge may trigger one.
+# Start: Actions > Live benchmark > Run workflow, or `gh workflow run live.yml -f rpm=10`.
+# How to choose the inputs and read the result: docs/HANDOFF.md, "First real score".
+name: Live benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      rpm:
+        description: Most model requests a minute (below the key's own limit)
+        default: "10"
+        required: true
+      tpm:
+        description: Most input tokens a minute, about half the key's limit (empty = not paced)
+        default: ""
+      max_page_chars:
+        description: Page text sent to the model, in characters (about a quarter of the token limit)
+        default: "60000"
+        required: true
+
+concurrency:
+  group: live-benchmark
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UV_PYTHON: "3.13"
+  UV_FROZEN: "1"
+
+jobs:
+  providers-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: relay_admin
+          POSTGRES_PASSWORD: relay_admin_ci
+          POSTGRES_DB: relay_bench
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U relay_admin -d relay_bench"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      RELAY_GEMINI_API_KEY: ${{ secrets.RELAY_GEMINI_API_KEY }}
+      RELAY_TAVILY_API_KEY: ${{ secrets.RELAY_TAVILY_API_KEY }}
+      RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:relay_admin_ci@localhost:5432/relay_bench
+      RELAY_ENVIRONMENT: test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --all-groups
+      - name: One intent, one extraction, one search (a failure stops the run here)
+        run: uv run python scripts/provider_smoke.py
+      - name: Held-out live benchmark (fails on a false VERIFIED)
+        # --max-minutes < this < the job's 40: the report must be uploaded before a kill.
+        timeout-minutes: 37
+        env:
+          RELAY_MODEL_PROVIDER: gemini
+          RELAY_SEARCH_PROVIDER: tavily
+          RELAY_MODEL_MAX_PAGE_CHARS: ${{ inputs.max_page_chars }}
+          RPM: ${{ inputs.rpm }}
+          TPM: ${{ inputs.tpm }}
+        run: |
+          status=0  # the runner uses bash -e: without || the annotation below never prints
+          uv run python scripts/benchmark.py --live --out heldout.md --max-minutes 35 --rpm "$RPM" ${TPM:+--tpm "$TPM"} || status=$?
+          [ "$status" -eq 0 ] || echo "::error title=held-out benchmark::false VERIFIED or harness failure, read the heldout artifact"
+          exit "$status"
+      - name: Report in the run summary
+        if: always()
+        run: if [ -f heldout.md ]; then cat heldout.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: heldout
+          path: heldout.md
+          if-no-files-found: ignore

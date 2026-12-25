@@ -8,12 +8,14 @@ import re
 import statistics
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relay_worker.verification.verifier import Kind, kind_for, normalize
+from relay_worker.verification.free import AUDIENCE as _AUDIENCE
+from relay_worker.verification.free import means_free
+from relay_worker.verification.verifier import Kind, kind_for, normalize, same_fact_key, value_kind
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -51,19 +53,29 @@ def score(
         return Outcome(False, False, f"stop_code {stop_code} != {expect['stop_code']}", status)
     wrong: list[str] = []
     missing: list[str] = []
-    for field, want in expect.get("confirmed", {}).items():
-        kind = kind_for(field)
+    facts: dict[str, str] = expect.get("confirmed", {})
+    for field, want in facts.items():
+        kind = _fact_kind(field, want)
         got = confirmed.get(field)
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
-        candidates = [got] if got is not None else _same_identity(field, confirmed)
-        if not candidates:
+        near = {field: got} if got is not None else _same_identity(field, confirmed, facts)
+        if any(_matches(v, want, kind) for v in near.values()):
+            continue
+        # Only a value of the same kind can be the wrong answer: an address does not
+        # contradict a phone number. The value decides when the name does not say. Whatever
+        # stands under the fact's own name is always the answer given for it.
+        rivals = [v for k, v in near.items() if k == field or _answers(k, v, field, want, kind)]
+        if rivals:
+            wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
+        else:
             missing.append(field)
-        elif not any(_matches(c, want, kind) for c in candidates):
-            wrong.append(f"{field}: {candidates[0]!r} != {want!r}")
-    facts = expect.get("confirmed", {})
-    against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
-    bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
+    against = {name: fact for name in confirmed if (fact := _fact_for(name, confirmed, facts))}
+    bad = [
+        n
+        for n, f in against.items()
+        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]))
+    ]
     claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
     # A second value for a known fact fails the case even when the right one is there too: the
     # reader of the receipt cannot tell which to believe.
@@ -88,19 +100,94 @@ def score(
 
 
 _KIND_WORDS = frozenset("fee price cost url link phone date deadline period".split())
+_AMOUNTS = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
 _NEGATION = re.compile(r"\b(not|no|never|closed|except)\b|n't")
 
 
+# Makes a name about something else than the plain fact: a TTY line, a member price.
+_QUALIFIERS = frozenset(
+    "tty tdd fax text sms member military veteran resident nonresident senior student child youth "
+    "infant teacher special exhibition exhibitions exhibit tour discount discounted group "
+    "parking fourth grade access family".split()
+)
+# Other names for the same thing, and words that say nothing about whose fact it is.
+_SYNONYMS = dict.fromkeys(
+    "entry entrance admissions admittance ticket tickets".split(), "admission"
+)
+_VAGUE = frozenset(
+    "admission general regular standard basic total visit visitor online onsite policy notes info "
+    "of the and at in is museum".split()
+)
+_ENTRY_TERMS = re.compile(
+    r"\bwith (?:an? )?(?:free )?(?:advance |timed[ -]?|entry )*(?:reservations?|tickets?)\b", re.I
+)
+
+
 def _identity(field: str) -> set[str]:
-    return set(field.lower().split("_")) - _KIND_WORDS
+    words = field.lower().split("_")
+    return {_SYNONYMS.get(w, _AUDIENCE.get(w, w)) for w in words} - _KIND_WORDS
 
 
-def _same_identity(field: str, confirmed: dict[str, str]) -> list[str]:
-    ident = _identity(field)
-    return [v for k, v in confirmed.items() if not ident or ident & _identity(k)]
+def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -> str | None:
+    """Which expected fact of this kind a name is about. A fact shared by two institutions is
+    told apart by the words the others lack: "general_admission" is neither museum's. A name
+    that fits none by its words ("baltimore_museum_of_art_admission" for "bma_admission") goes to
+    the one fact nothing else answers."""
+    peers = {f: _identity(f) for f, want in facts.items() if _fact_kind(f, want) == kind}
+    if name in facts:
+        return name
+    ident = _identity(name)
+    common = {w for ws in peers.values() for w in ws if sum(w in o for o in peers.values()) > 1}
+
+    def told_apart(fact: str) -> bool:
+        shared = ident & peers[fact]
+        return bool(shared) and bool(shared - common or peers[fact] <= ident)
+
+    fits = {f: (len(ident & ws), -len(ws - ident)) for f, ws in peers.items() if told_apart(f)}
+    if fits:
+        best = [f for f, rank in fits.items() if rank == max(fits.values())]
+        return best[0] if len(best) == 1 else None
+    own_words = ident - {w for ws in peers.values() for w in ws} - _VAGUE - set(_AUDIENCE.values())
+    if not own_words or not ident & common:
+        return None
+    answered = {_owner(n, (), facts, kind) for n in names if n != name}
+    left = [f for f in peers if f not in answered]
+    return left[0] if len(left) == 1 else None
 
 
-def _fact_for(name: str, facts: dict[str, str]) -> str | None:
+def _something_else(name: str, fact: str) -> bool:
+    ident, other = _identity(name), _identity(fact)
+    groups = set(_AUDIENCE.values())
+    others_people = ident & groups and other & groups and not ident & other & groups
+    return bool((ident - other) & _QUALIFIERS or others_people)
+
+
+def _answers(name: str, value: str, field: str, want: str, kind: Kind) -> bool:
+    """Would a reader take this claim as the answer to the expected fact?"""
+    if normalize(want, "text") == "free":  # a price or a condition is, a remark is not
+        return value_kind(name, value) == "money" or "free" in value.lower()
+    return kind in (kind_for(name), value_kind(name, value)) and (
+        kind_for(field) != "text" or kind_for(name) == "text" or value_kind(name, value) == kind
+    )
+
+
+def _same_identity(field: str, confirmed: dict[str, str], facts: dict[str, str]) -> dict[str, str]:
+    ident, kind = _identity(field), _fact_kind(field, facts[field])
+    names = list(confirmed)
+    return {
+        k: v
+        for k, v in confirmed.items()
+        if (_owner(k, names, facts, kind) == field if ident else k not in facts)
+        and not _something_else(k, field)
+    }
+
+
+def _fact_kind(field: str, want: str) -> Kind:
+    """An expected "free" is a price: $25 contradicts it, a sentence about tickets does not."""
+    return "money" if normalize(want, "text") == "free" else value_kind(field, want)
+
+
+def _fact_for(name: str, confirmed: dict[str, str], facts: dict[str, str]) -> str | None:
     """The one expected fact a confirmed claim is about, else None. Stricter than
     _same_identity, so another fact is not called wrong: same kind, and one name's identity
     words contain the other's (adult_ticket_price ~ adult_fee, not program_location ~
@@ -108,21 +195,33 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
     true, two prices cannot. The closest wins; a tie or a bare name (phone) is nobody's."""
     if name in facts:
         return name
-    ident = _identity(name)
+    ident, value = _identity(name), confirmed[name]
     near: dict[tuple[bool, int], list[str]] = {}
-    for fact in facts:
+    kind: Kind = "money" if means_free(name, value) else value_kind(name, value)
+    for fact, want in facts.items():
         other = _identity(fact)
         shared = ident & other
-        if kind_for(fact) != (kind := kind_for(name)) or not shared:
+        if _fact_kind(fact, want) != kind or not shared or _something_else(name, fact):
             continue
         if ident == other or (kind != "text" and shared in (ident, other)):
             near.setdefault((ident == other, len(shared)), []).append(fact)
     best = near[max(near)] if near else []
+    owner = _owner(name, list(confirmed), facts, kind)
+    if owner is not None and _something_else(name, owner):
+        return None
+    if kind != "text" or not best:  # prices and the like: whose it is decides
+        return owner if kind != "text" else None
     return best[0] if len(best) == 1 else None
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
-    g, w = normalize(got, kind), normalize(want, kind)
+    if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
+        return means_free("admission", _ENTRY_TERMS.sub("", got).strip())
+    g, w = same_fact_key(got, kind), same_fact_key(want, kind)
+    if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
+        g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)
+    if kind == "money" and len({normalize(a, kind) for a in _AMOUNTS.findall(got)}) > 1:
+        return False  # "$29 for members, $35 for others" is not the answer "$29"
     if not g or kind != "text" or g == w:
         return bool(g) and g == w
     # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to
@@ -137,35 +236,41 @@ def _pct(values: list[float], p: float) -> float:
     return ordered[min(len(ordered) - 1, round(p * (len(ordered) - 1)))]
 
 
-def pace_delay(calls: int, rpm: float, elapsed_s: float) -> float:
-    """Seconds to wait after a case so its model calls average at most `rpm` a minute."""
-    return max(0.0, calls * 60 / rpm - elapsed_s)
+def pace_delay(
+    calls: int, rpm: float | None, elapsed_s: float, tokens: int = 0, tpm: float | None = None
+) -> float:
+    """Seconds to wait after a case so its model calls average at most `rpm` a minute and its
+    input tokens at most `tpm`. An average: one minute can hold up to two cases more."""
+    need_s = max(calls * 60 / rpm if rpm else 0.0, tokens * 60 / tpm if tpm else 0.0)
+    return max(0.0, need_s - elapsed_s)
 
 
 async def drive(
     cases: list[dict[str, Any]],
-    run_case: Callable[[dict[str, Any]], Awaitable[int]],
+    run_case: Callable[[dict[str, Any]], Awaitable[tuple[int, int]]],
     on_case_done: Callable[[int], None],
     *,
     rpm: float | None = None,
+    tpm: float | None = None,
     budget_s: float | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> int:
     """Run the cases in order and return how many were not run. `run_case` returns the model
-    calls it made; the pacing wait falls between cases, so it never counts as task latency or
-    eats a task's deadline. `on_case_done` gets the number of cases still to run after every
-    case, so a report exists however the run ends. No case starts once budget_s is spent."""
+    calls it made and their input tokens; the pacing wait falls between cases, so it never
+    counts as task latency or eats a task's deadline. `on_case_done` gets the number of cases
+    still to run after every case, so a report exists however the run ends. No
+    case starts once budget_s is spent."""
     start = clock()
     for i, case in enumerate(cases):
         if budget_s is not None and clock() - start >= budget_s:
             return len(cases) - i
         t0 = clock()
-        calls = await run_case(case)
+        calls, tokens = await run_case(case)
         left = len(cases) - i - 1
         on_case_done(left)
-        if rpm and left:
-            await sleep(pace_delay(calls, rpm, clock() - t0))
+        if left and (delay := pace_delay(calls, rpm, clock() - t0, tokens, tpm)):
+            await sleep(delay)
     return 0
 
 
@@ -191,6 +296,8 @@ def summarize(
     not_run: int = 0,
     failures: Counter[str] | None = None,
     touched: int = 0,
+    input_tokens: Sequence[int] = (),
+    cut_pages: Sequence[int] = (),
 ) -> str:
     lines = []
     ran = sum(len(outs) for outs in by_type.values())
@@ -218,6 +325,14 @@ def summarize(
     if failures:
         reasons = ", ".join(f"{k} {v}" for k, v in failures.most_common())
         lines.append(f"provider failures: {reasons} (in {touched} of {ran} cases)")
+    if any(input_tokens):
+        lines.append(
+            f"model input tokens: {sum(input_tokens):,}, most in one case {max(input_tokens):,} "
+            "(as reported by the provider; estimated for calls without a count)"
+        )
+    if any(cut_pages):
+        hit = sum(1 for n in cut_pages if n)
+        lines.append(f"pages cut to fit the model: {sum(cut_pages)} (in {hit} of {ran} cases)")
     if target:
         lines.append(_claim_correctness(total))
         per_type = ", ".join(f"{t} {len(by_type.get(t, []))}/{n}" for t, n in target.items())

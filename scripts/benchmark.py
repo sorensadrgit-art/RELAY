@@ -7,8 +7,9 @@ Live mode (--live): benchmark/heldout.json against real public pages with the pr
 RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
 only on a false VERIFIED; correctness is reported against the 90 % target with the set's
 denominator (100 cases at the target mix). --rpm spreads model calls between cases to stay
-under a per-minute quota; --max-minutes stops starting cases when the budget is spent. The
-report is rewritten after every case, so a killed run still leaves what it measured.
+under a per-minute quota, --tpm does the same for their input tokens; --max-minutes stops
+starting cases when the budget is spent. The report is rewritten after every
+case, so a killed run still leaves what it measured.
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
   python scripts/benchmark.py --out benchmark.md
@@ -128,6 +129,7 @@ async def run(
     live: bool = False,
     out: Path | None = None,
     rpm: float | None = None,
+    tpm: float | None = None,
     budget_s: float | None = None,
 ) -> tuple[str, dict[str, list[Outcome]]]:
     await upgrade_to_head(admin_url)
@@ -144,9 +146,11 @@ async def run(
     by_type: dict[str, list[Outcome]] = {}
     latencies: list[float] = []
     failures: Counter[str] = Counter()
+    input_tokens: list[int] = []
+    cut_pages: list[int] = []
     cost = touched = 0
 
-    async def run_case(case: dict[str, Any]) -> int:
+    async def run_case(case: dict[str, Any]) -> tuple[int, int]:
         nonlocal cost, touched
         async with admin.begin() as conn:
             tid = await seed(conn, case)
@@ -174,6 +178,13 @@ async def run(
                 )
                 or 0
             )
+            cut = await conn.scalar(
+                text(
+                    "SELECT count(*) FROM tool_actions WHERE task_id = :t "
+                    "AND result ->> 'chars_cut' IS NOT NULL"
+                ),
+                {"t": tid},
+            )
             if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
                 state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": tid})
         status = receipt.status if receipt else str(state)
@@ -183,10 +194,13 @@ async def run(
         failed: Counter[str] = getattr(deps.model, "failures", Counter())
         failures.update(failed)
         touched += bool(failed)
+        input_tokens.append(int(getattr(deps.model, "input_tokens", 0)))
+        cut_pages.append(int(cut or 0))
         why = outcome.reason + (f"; provider {', '.join(failed)}" if failed else "")
+        why += f"; {cut} page(s) cut to fit the model" if cut else ""
         # flushed per case: a killed run must not take its log lines with it
         print(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})", flush=True)
-        return int(getattr(deps.model, "calls", 0))
+        return int(getattr(deps.model, "calls", 0)), input_tokens[-1]
 
     def report(not_run: int) -> str:
         if not live:
@@ -202,6 +216,8 @@ async def run(
             not_run=not_run,
             failures=failures,
             touched=touched,
+            input_tokens=input_tokens,
+            cut_pages=cut_pages,
         )
 
     def write(not_run: int) -> None:
@@ -209,7 +225,7 @@ async def run(
             out.write_text(report(not_run), encoding="utf-8")
 
     try:
-        not_run = await drive(cases, run_case, write, rpm=rpm, budget_s=budget_s)
+        not_run = await drive(cases, run_case, write, rpm=rpm, tpm=tpm, budget_s=budget_s)
     finally:
         await worker.dispose()
         await admin.dispose()
@@ -222,6 +238,7 @@ def main() -> int:
     ap.add_argument("--adversarial", action="store_true")
     ap.add_argument("--live", action="store_true", help="held-out set, live providers")
     ap.add_argument("--rpm", type=float, help="most model calls a minute, averaged per case")
+    ap.add_argument("--tpm", type=float, help="most input tokens a minute, averaged per case")
     ap.add_argument("--max-minutes", type=float, help="start no case after this many minutes")
     ap.add_argument("--database-url", default=Settings().database_url)
     args = ap.parse_args()
@@ -241,6 +258,7 @@ def main() -> int:
             live=args.live,
             out=args.out,
             rpm=args.rpm,
+            tpm=args.tpm,
             budget_s=args.max_minutes * 60 if args.max_minutes else None,
         )
     )

@@ -47,6 +47,12 @@ def test_popup_cannot_post_to_the_pinned_host(run_child: Run, host: Host) -> Non
     assert host.log == [("GET", "fixture.example", "/popup-post")]
 
 
+def test_a_page_cannot_open_a_window_or_post_a_form_into_one(run_child: Run, host: Host) -> None:
+    r = run_child("/popup-form")
+    assert r["title"] == "opened null"
+    assert host.log == [("GET", "fixture.example", "/popup-form")]
+
+
 def test_websocket_to_the_pinned_host_is_closed(run_child: Run, host: Host) -> None:
     run_child("/ws")
     assert host.log == [("GET", "fixture.example", "/ws")]

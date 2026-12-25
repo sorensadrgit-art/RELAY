@@ -267,6 +267,42 @@ def test_pace_spreads_a_cases_calls_over_the_minute_and_credits_the_time_it_took
     assert pace_delay(calls=1, rpm=10, elapsed_s=30.0) == 0.0
 
 
+def test_pace_follows_whichever_limit_is_tighter() -> None:
+    assert pace_delay(calls=1, rpm=10, elapsed_s=0.0, tokens=50_000, tpm=100_000) == 30.0
+    assert pace_delay(calls=10, rpm=10, elapsed_s=0.0, tokens=50_000, tpm=100_000) == 60.0
+    assert pace_delay(calls=4, rpm=None, elapsed_s=6.0, tokens=50_000, tpm=100_000) == 24.0
+    assert pace_delay(calls=4, rpm=None, elapsed_s=0.0, tokens=50_000, tpm=None) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_drive_paces_on_tokens_even_without_a_request_rate() -> None:
+    clock, starts = _Clock(), []
+
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
+        starts.append(clock.now)
+        return 1, 60_000
+
+    await drive(
+        [{"id": i} for i in "abc"],
+        run_case,
+        lambda _n: None,
+        tpm=120_000,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    assert starts == [0.0, 30.0, 60.0]
+
+
+def test_live_summary_reports_input_tokens_and_cut_pages() -> None:
+    """A fact past the cut looks like a model miss unless the report names the cut."""
+    outs = {"FIND": [Outcome(True, False, "ok", "VERIFIED")] * 2}
+    md = summarize(outs, [1.0, 1.0], 2, input_tokens=[1200, 40_000], cut_pages=[0, 2])
+    assert "model input tokens: 41,200, most in one case 40,000" in md
+    assert "pages cut to fit the model: 2 (in 1 of 2 cases)" in md
+    plain = summarize(outs, [1.0, 1.0], 2)
+    assert "input tokens" not in plain and "pages cut" not in plain
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -282,10 +318,10 @@ class _Clock:
 async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
     clock, starts, reports = _Clock(), [], []
 
-    async def run_case(case: dict[str, str]) -> int:
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
         starts.append(clock.now)
         clock.now += 2.0
-        return 2
+        return 2, 0
 
     not_run = await drive(
         [{"id": i} for i in "abc"], run_case, reports.append, rpm=10, clock=clock, sleep=clock.sleep
@@ -300,10 +336,10 @@ async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
 async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
     clock, ran = _Clock(), []
 
-    async def run_case(case: dict[str, str]) -> int:
+    async def run_case(case: dict[str, str]) -> tuple[int, int]:
         ran.append(case["id"])
         clock.now += 40.0
-        return 1
+        return 1, 0
 
     not_run = await drive(
         [{"id": i} for i in "abcd"], run_case, lambda _n: None, budget_s=60, clock=clock
@@ -370,3 +406,209 @@ def test_other_text_about_the_same_subject_is_not_a_contradiction() -> None:
     got = {"admission": "free", "admission_policy": "timed tickets required"}
     out = score(case, "VERIFIED", got, None)
     assert out.correct and (out.claims_right, out.claims_judged, out.claims_unjudged) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("got", ["Free", "Free admission", "free of charge"])
+@pytest.mark.parametrize("name", ["admission", "admission_fee"])
+def test_an_expected_free_accepts_the_ways_a_receipt_says_it(name: str, got: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {name: got}, None).correct
+
+
+@pytest.mark.parametrize("got", ["not free", "free parking", "$10"])
+def test_an_expected_free_still_rejects_anything_else(got: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    out = score(case, "VERIFIED", {"admission_fee": got}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("fact", "want", "other", "value"),
+    [
+        ("phone", "215-555-0100", "address", "222 N 20th Street"),
+        ("child_fee", "$23.00", "child_age", "3 to 12"),
+        ("contact_center_phone", "800-375-5283", "contact_center_hours", "8 a.m. to 8 p.m."),
+    ],
+)
+def test_a_fact_of_another_kind_is_missing_not_a_false_verified(
+    fact: str, want: str, other: str, value: str
+) -> None:
+    """An address does not contradict a phone number; the phone was just never confirmed."""
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {fact: want}}}
+    out = score(case, "VERIFIED", {other: value}, None)
+    assert (out.correct, out.false_verified, out.reason) == (False, False, f"missing: {fact}")
+
+
+def test_a_wrong_phone_under_another_name_is_still_a_false_verified() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"phone": "215-555-0100"}}}
+    got = {"address": "222 N 20th Street", "contact_phone": "215-555-0199"}
+    out = score(case, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("got", "correct"),
+    [
+        ("http://libertymuseum.org/visit/", True),
+        ("https://www.libertymuseum.org/visit?utm_source=x", True),
+        ("https://www.libertymuseum.org/visit?id=2", False),
+        ("https://www.libertymuseum.org/", False),
+        ("https://www.visitphilly.com/visit", False),
+    ],
+)
+def test_an_expected_page_matches_under_its_other_addresses(got: str, correct: bool) -> None:
+    want = {"destination_url": "https://www.libertymuseum.org/visit"}
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": want}}
+    out = score(case, "VERIFIED", {"destination_url": got}, None)
+    assert (out.correct, out.false_verified) == (correct, not correct)
+
+
+@pytest.mark.parametrize(
+    ("fact", "want", "name", "got"),
+    [
+        ("general_admission_fee", "$24.00", "general_admission", "$30"),
+        ("adult_fee", "$29.00", "adult_admission", "$35"),
+        ("contact_phone", "717-412-5300", "contact_number", "215-555-0199"),
+        ("destination_url", "https://a.org/x", "destination", "https://evil.org/"),
+        ("application_deadline", "2026-01-10", "application_due", "2026-02-10"),
+    ],
+)
+def test_a_wrong_value_counts_whatever_kind_its_name_suggests(
+    fact: str, want: str, name: str, got: str
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {fact: want}}}
+    out = score(case, "VERIFIED", {name: got}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+    out = score(case, "VERIFIED", {fact: want, name: got}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    "confirmed",
+    [
+        {"admission": "Ages 0 to 3 free, adults $25"},
+        {"admission": "0-2 free; $25 for everyone else"},
+        {"admission_fee": "$0 for members, $25 for others"},
+        {"admission": "free", "admission_fee": "$25"},
+    ],
+)
+def test_a_paid_answer_is_never_right_for_free(confirmed: dict[str, str]) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    out = score(case, "VERIFIED", confirmed, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+def test_a_sentence_that_says_free_is_the_expected_free() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {"admission": "Admission is free"}, None).correct
+
+
+@pytest.mark.parametrize(
+    ("facts", "got"),
+    [
+        ({"hours": "9:30 AM to 3 PM"}, {"opening_hours": "10 AM to 5 PM (as of January 2, 2027)"}),
+        ({"hours": "9:30 AM to 3 PM"}, {"zoo_hours": "10 AM to 5 PM; adults $25"}),
+        ({"admission": "free"}, {"admission_policy": "free for members only"}),
+        ({"admission": "free"}, {"general_admission": "25 dollars"}),
+        ({"children_admission": "free"}, {"children_admission": "free", "child_fee": "$20"}),
+        ({"adult_fee": "$29.00"}, {"adult_fee": "$29 for members, $35 for others"}),
+    ],
+)
+def test_a_wrong_answer_is_not_excused_as_missing(
+    facts: dict[str, str], got: dict[str, str]
+) -> None:
+    out = score({"expect": {"status": ["VERIFIED"], "confirmed": facts}}, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("facts", "extra"),
+    [
+        ({"contact_center_phone": "800-375-5283"}, {"contact_center_tty": "800-767-1833"}),
+        ({"annual_pass": "$80"}, {"military_annual_pass": "$0"}),
+        ({"annual_pass": "$80"}, {"nonresident_annual_pass": "$250"}),
+        ({"admission": "free"}, {"special_exhibition_admission": "$18"}),
+        ({"admission": "free"}, {"admission_notes": "Admission is free. Suggested donation $5"}),
+        ({"general_admission": "$24"}, {"member_general_admission": "free"}),
+        ({"adult_fee": "$25"}, {"adult_discount": "$5 off after 5 PM"}),
+        ({"children_admission": "free"}, {"adult_admission": "$49.95"}),
+    ],
+)
+def test_a_true_fact_about_something_else_is_not_a_contradiction(
+    facts: dict[str, str], extra: dict[str, str]
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": facts}}
+    assert score(case, "VERIFIED", facts | extra, None).correct
+    assert not score(case, "VERIFIED", extra, None).false_verified
+
+
+HELDOUT = json.loads(
+    (Path(__file__).resolve().parents[2] / "benchmark" / "heldout.json").read_text(encoding="utf-8")
+)
+FACTS = {c["id"]: c["expect"]["confirmed"] for c in HELDOUT if c["expect"].get("confirmed")}
+
+
+@pytest.mark.parametrize(
+    ("case_id", "absent"), [(c, f) for c, facts in FACTS.items() if len(facts) > 1 for f in facts]
+)
+def test_one_fact_never_stands_in_for_another(case_id: str, absent: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": FACTS[case_id]}}
+    rest = {f: v for f, v in FACTS[case_id].items() if f != absent}
+    out = score(case, "VERIFIED", rest, None)
+    assert (out.correct, out.false_verified) == (False, False), out.reason
+    assert absent in out.reason
+
+
+@pytest.mark.parametrize(
+    ("case_id", "got", "correct", "false_verified"),
+    [
+        ("heldout-compare-16", {"bma_admission": "free", "walters_entry_fee": "$25"}, False, True),
+        (
+            "heldout-compare-16",
+            {"walters_admission": "free", "baltimore_museum_of_art_admission": "free"},
+            True,
+            False,
+        ),
+        ("heldout-compare-16", {"general_admission": "free"}, False, False),
+        (
+            "heldout-compare-1",
+            {
+                "franklin_institute_adult_ticket_price": "$29",
+                "please_touch_museum_general_admission_adult_price": "$24",
+            },
+            True,
+            False,
+        ),
+        (
+            "heldout-compare-1",
+            {"franklin_institute_adult_price": "$24", "please_touch_museum_adult_price": "$29"},
+            False,
+            True,
+        ),
+        ("heldout-find-19", {"admission": "free", "entry_fee": "$25"}, False, True),
+        ("heldout-find-19", {"admission": "free", "ticket_price": "$25"}, False, True),
+        ("heldout-find-19", {"admission": "Free with timed-entry reservation"}, True, False),
+        (
+            "heldout-find-1",
+            {"adult_fee": "$29.00 ($26 for members)", "child_fee": "$23"},
+            True,
+            False,
+        ),
+        (
+            "heldout-find-15",
+            {
+                "annual_pass_fee": "$80",
+                "senior_annual_pass_fee": "$20",
+                "fourth_grade_annual_pass": "free",
+            },
+            True,
+            False,
+        ),
+    ],
+)
+def test_a_fact_is_found_under_the_names_a_model_would_give_it(
+    case_id: str, got: dict[str, str], correct: bool, false_verified: bool
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": FACTS[case_id]}}
+    out = score(case, "VERIFIED", got, None)
+    assert (out.correct, out.false_verified) == (correct, false_verified), out.reason

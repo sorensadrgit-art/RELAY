@@ -168,7 +168,7 @@ Branch `minors/plans-3-5` (cut from `main` at 8cdc450). Evidence: docs/evidence/
 - [x] Benchmark scorer and inventory, drill table list, staging env/dockerignore/migrate
 - [x] Web: light-scheme fallback, no nav on /signin, label-only toggles, Firefox-safe export; contrast button check
 - [x] CI green on head ab7b3a4 (run 51549798067); owner merged PR #14 at that head (main dd3ee5a) before the docs and the Codex findings
-- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); awaiting owner approval, not merged
+- [x] Follow-up PR #15 (`minors/review-fixes`): evidence docs, Codex fixes test-first (RED run 51556112079, GREEN run 51556620136); merged
 
 ## Plan 6 execution log (actual state, updated per task)
 Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). Plan: docs/superpowers/plans/2026-12-24-relay-p0-plan-6-private-alpha-readiness.md. Durable state: docs/HANDOFF.md.
@@ -181,5 +181,35 @@ Branch `plan-6/private-alpha-readiness` (cut from `main` 698612a after PR #15). 
 - [x] Task 6: provider selection in Settings (`SecretStr` keys), `build_deps` wiring, key-presence check moved to the API `TokenVerifier`, `scripts/provider_smoke.py`, secret-gated `providers-live` job (unit 5)
 - [x] Task 7: `benchmark/heldout.json` 21 cases verified by fetch on 2026-12-24, `scripts/benchmark.py --live`, statuses + denominator in the summary, gated live step in `integration` (unit 5)
 - [x] Task 8: HANDOFF.md, evidence report, fresh review (4 Important fixed test-first in 32a360a, 4 minors deferred), CI green (51578126286), PR opened for approval
-- [ ] Owner: Supabase project + secrets; Gemini and Tavily keys as secrets; persistent staging host (see docs/HANDOFF.md)
+- [x] Owner: Supabase project + 4 repository secrets; hosted auth and Tavily verified live
+- [ ] Owner: persistent staging host (decision after the first real score)
+
+## Live benchmark readiness (status: HELD for the owner, 2026-12-24)
+PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
+
+- [x] Gemini retries (429/5xx), 20 s limit per call, call and failure counters
+- [x] Harness: pacing, time budget, report after every case, `INCOMPLETE` marker, provider failures, claim correctness
+- [x] Scoring: a contradicting claim fails its case (owner decision)
+- [x] CI step: nested time limits, artifact always uploaded, false-VERIFIED annotation prints
+- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report (not merged)
+- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (not merged)
+- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (not merged)
+- [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (not merged)
+- [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it; not merged)
+- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (not merged)
+- [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination (not merged)
+- [x] Pre-flight 2026-12-25: every offline CI job run in a cloud session before the PR (web, browser, e2e, latency, backup drill, audit); not possible there: staging, hosted-auth, providers-live
+- [x] Live runs start by hand only (`live.yml`); pushes, pull requests and merges no longer spend provider quota (not merged)
+- [x] "Free" rule rewritten as an allowlist after Codex and independent review broke the first version; scorer judges a claim by its value when the name does not say (not merged)
+- [x] Scorer: one institution's answer no longer stands in for another's (13 of 25 COMPARE cases could pass with a fact missing); a price must be an amount, not any number (not merged)
+- [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST (not merged)
+- [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
+- [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
+- [ ] **HELD** Owner: go to push the newer commits to pull request 28 and let it merge (no live provider run follows)
+- [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
+- [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
+- [ ] **HELD** Owner: go for one live run (start `Live benchmark` with `rpm`, `tpm` and the page cap from the limits)
+- [ ] First real held-out score read out per the plan (ten live runs so far, none measured quality)
+- [ ] Fix what it shows, test-first
+- [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 
