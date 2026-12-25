@@ -118,6 +118,9 @@ in to the free Supabase project once per run.
   lose a fact; the receipt shows the page's own text. Any other difference drops the claim,
   counted as `quote not on the page`: many of those with missing facts means the model
   misquotes, not that the pages lack the answer.
+- **No claim is dropped in silence.** "Adult Fee" counts as `adult_fee`. A claim with a quote
+  over 500 characters is `claim too long or incomplete`, one for a field nobody asked for
+  `claim for another field` (harmless unless facts are missing: then compare the names).
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line has anything but
   `finish`, `blocked` or `unparseable`, the score includes provider trouble and is not a clean
@@ -286,7 +289,7 @@ green run means only that there was no false VERIFIED, not that a gate is met.
 |---|---|---|
 | smoke, intent and claims | both `ok` | 402: the key is still billed. 400: move to `responseFormat`. 403: key restrictions. 404: model name. 429: quota. Report that, not a score |
 | first lines of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran and the `stopped early:` reason |
-| `provider failures:` | absent, or only `finish`, `blocked`, `unparseable`, `quote not on the page` | the score includes provider trouble: name the cases, do not claim a gate |
+| `provider failures:` | absent, or only `finish`, `blocked`, `unparseable`, `quote not on the page`, `claim ...` | the score includes provider trouble: name the cases, do not claim a gate |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
 | correct | 90 or more of 100 | bucket the failures by reason and by task type; first look for `missing: destination_url` (conflicting pages), which is ours, not the model's |
 | `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |

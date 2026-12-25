@@ -673,7 +673,13 @@ async def test_five_cases_in_a_row_with_provider_trouble_stop_the_run() -> None:
 
 @pytest.mark.parametrize(
     "reason",
-    ["finish RECITATION", "blocked SAFETY", "unparseable reply", "quote not on the page"],
+    [
+        "finish RECITATION",
+        "blocked SAFETY",
+        "unparseable reply",
+        "quote not on the page",
+        "claim for another field",
+    ],
 )
 async def test_what_the_model_would_not_answer_is_a_result_not_an_outage(reason: str) -> None:
     done, starts, _ = await _drive_with([(reason,)] * 8)
