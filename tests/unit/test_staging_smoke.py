@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import httpx
@@ -46,6 +47,15 @@ def test_recovery_needs_the_same_receipt_and_the_waiting_task_done(tmp_path: Pat
         smoke.rehearse(_server({"status": "PARTIAL"}, "VERIFIED"), "recovered", saved, 0)
     with pytest.raises(SystemExit):  # the waiting task never ran
         smoke.rehearse(_server(kept, "QUEUED"), "recovered", saved, 0)
+
+
+def test_a_waiting_task_that_fails_after_recovery_does_not_pass(tmp_path: Path) -> None:
+    saved, kept = tmp_path / "state.json", {"status": "BLOCKED"}
+    saved.write_text(json.dumps({"finished": "t1", "receipt": kept, "queued": "t2"}))
+    smoke.rehearse(_server(kept, "BLOCKED"), "recovered", saved, 0)
+    for state in ("FAILED", "CANCELLED", "PARTIAL"):
+        with pytest.raises(SystemExit):
+            smoke.rehearse(_server(kept, state), "recovered", saved, 0)
 
 
 def test_a_task_that_already_ran_does_not_count_as_waiting(tmp_path: Path) -> None:

@@ -8,7 +8,7 @@
 then create a second task and cancel it. `logs`: fail if the objective or the fixture
 page's facts reached a log line. The rehearsal: `finished` runs a task and keeps its receipt,
 `queued` leaves one waiting (stop the worker first), `recovered` checks after a crash or a
-restore that the receipt is the same and the waiting task gets done. Exit 0 only when every
+restore that the receipt is the same and the waiting task ends the same way. Exit 0 only when every
 check holds."""
 
 import argparse
@@ -83,7 +83,11 @@ def rehearse(c: httpx.Client, step: str, path: Path, deadline_s: float) -> None:
     receipt = c.get(f"/v1/tasks/{saved['finished']}/receipt")
     _check(receipt.status_code == 200, f"old receipt readable -> {receipt.status_code}")
     _check(receipt.json() == saved["receipt"], "old receipt unchanged")
-    _finish(c, saved["queued"], deadline_s)
+    # Same request, so it must end as the one before the crash did, not merely end.
+    state, before = _finish(c, saved["queued"], deadline_s), saved["receipt"]["status"]
+    _check(state == before, f"waiting task ended as before the crash ({state}, was {before})")
+    receipt = c.get(f"/v1/tasks/{saved['queued']}/receipt")
+    _check(receipt.status_code == 200 and receipt.json()["status"] == state, "its receipt readable")
 
 
 def http(url: str, token: str, deadline_s: int) -> None:
