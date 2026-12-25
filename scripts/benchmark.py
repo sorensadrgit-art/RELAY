@@ -5,15 +5,19 @@ Fixture mode (default): benchmark/cases.json against mock pages, mock model, fix
 search. Exit 1 on any false VERIFIED or scoring mismatch.
 Live mode (--live): benchmark/heldout.json against real public pages with the providers
 RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
-only on a false VERIFIED; correctness is reported against the 90 % target with the set's
-denominator (100 cases at the target mix). --rpm spreads model calls between cases to stay
-under a per-minute quota, --tpm does the same for their input tokens; --max-minutes stops
-starting cases when the budget is spent. The report is rewritten after every
-case, so a killed run still leaves what it measured.
+on a false VERIFIED, 3 when cases were not run (no gate can be read); correctness is reported
+against the 90 % target with the set's denominator (100 cases at the target mix). --rpm
+spreads model calls between cases to stay under a per-minute quota, --tpm does the same for
+their input tokens; --max-minutes stops starting cases when the budget is spent, and so does a
+provider that cannot recover (no credits, the day's quota gone, five failing cases in a row).
+The report is rewritten after every case, so a killed run still leaves what it measured.
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
   python scripts/benchmark.py --out benchmark.md
-  python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35
+  python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 60
+  python scripts/benchmark.py --live --check --rpm 10   # inputs and keys present, nothing sent
+  python scripts/benchmark.py --plan 15 250000 500      # limits: requests/min, tokens/min,
+                                                        # requests left today -> start command
   python scripts/benchmark.py --adversarial   # inventory check only, no database"""
 
 import argparse
@@ -34,7 +38,15 @@ from sqlalchemy.pool import NullPool
 
 from relay_api.migrate import upgrade_to_head
 from relay_api.settings import Settings
-from relay_worker.benchmark import Outcome, check_inventory, drive, score, summarize
+from relay_worker.benchmark import (
+    Outcome,
+    Ran,
+    check_inventory,
+    drive,
+    live_plan,
+    score,
+    summarize,
+)
 from relay_worker.main import build_deps, run_once
 from relay_worker.policy import UrlPolicy
 
@@ -150,7 +162,7 @@ async def run(
     cut_pages: list[int] = []
     cost = touched = 0
 
-    async def run_case(case: dict[str, Any]) -> tuple[int, int]:
+    async def run_case(case: dict[str, Any]) -> Ran:
         nonlocal cost, touched
         async with admin.begin() as conn:
             tid = await seed(conn, case)
@@ -191,7 +203,9 @@ async def run(
         confirmed = {c["field"]: c["value"] for c in (receipt.confirmed if receipt else [])}
         outcome = score(case, status, confirmed, last.get("stop_code") or last.get("code"))
         by_type.setdefault(case["task_type"], []).append(outcome)
-        failed: Counter[str] = getattr(deps.model, "failures", Counter())
+        failed: Counter[str] = Counter()
+        for provider in (deps.model, deps.search):
+            failed.update(getattr(provider, "failures", {}))
         failures.update(failed)
         touched += bool(failed)
         input_tokens.append(int(getattr(deps.model, "input_tokens", 0)))
@@ -200,9 +214,9 @@ async def run(
         why += f"; {cut} page(s) cut to fit the model" if cut else ""
         # flushed per case: a killed run must not take its log lines with it
         print(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})", flush=True)
-        return int(getattr(deps.model, "calls", 0)), input_tokens[-1]
+        return Ran(int(getattr(deps.model, "calls", 0)), input_tokens[-1], tuple(failed))
 
-    def report(not_run: int) -> str:
+    def report(not_run: int, stopped: str | None) -> str:
         if not live:
             return summarize(by_type, latencies, cost, not_run=not_run)
         settings = Settings()
@@ -218,18 +232,27 @@ async def run(
             touched=touched,
             input_tokens=input_tokens,
             cut_pages=cut_pages,
+            stopped=stopped,
         )
 
-    def write(not_run: int) -> None:
+    def write(not_run: int, stopped: str | None) -> None:
         if out:
-            out.write_text(report(not_run), encoding="utf-8")
+            out.write_text(report(not_run, stopped), encoding="utf-8")
 
     try:
-        not_run = await drive(cases, run_case, write, rpm=rpm, tpm=tpm, budget_s=budget_s)
+        not_run, stopped = await drive(cases, run_case, write, rpm=rpm, tpm=tpm, budget_s=budget_s)
     finally:
         await worker.dispose()
         await admin.dispose()
-    return report(not_run), by_type
+    return report(not_run, stopped), by_type
+
+
+def positive(value: str) -> float:
+    """--rpm 0 would otherwise mean "not paced"."""
+    number = float(value)
+    if not 0 < number < float("inf"):
+        raise argparse.ArgumentTypeError(f"{value} is not above 0")
+    return number
 
 
 def main() -> int:
@@ -237,11 +260,26 @@ def main() -> int:
     ap.add_argument("--out", type=Path)
     ap.add_argument("--adversarial", action="store_true")
     ap.add_argument("--live", action="store_true", help="held-out set, live providers")
-    ap.add_argument("--rpm", type=float, help="most model calls a minute, averaged per case")
-    ap.add_argument("--tpm", type=float, help="most input tokens a minute, averaged per case")
-    ap.add_argument("--max-minutes", type=float, help="start no case after this many minutes")
+    ap.add_argument("--check", action="store_true", help="with --live: check inputs, send nothing")
+    ap.add_argument(
+        "--plan", type=int, nargs=3, metavar=("RPM", "TPM", "RPD_LEFT"), help="limits to inputs"
+    )
+    ap.add_argument("--rpm", type=positive, help="most model calls a minute, averaged per case")
+    ap.add_argument("--tpm", type=positive, help="most input tokens a minute, averaged per case")
+    ap.add_argument("--max-minutes", type=positive, help="start no case after this many minutes")
     ap.add_argument("--database-url", default=Settings().database_url)
     args = ap.parse_args()
+    if args.plan:
+        plan = live_plan(*args.plan)
+        for warning in plan.warnings:
+            print(("warning: " if plan.command else "no run: ") + warning)
+        if plan.command:
+            print(plan.command)
+        return 0 if plan.command else 1
+    if args.live and args.check:
+        deps_for_live(None)  # raises on a missing key or a bad RELAY_* value
+        print(f"inputs ok: rpm {args.rpm}, tpm {args.tpm}, max {args.max_minutes} minutes")
+        return 0
     if args.adversarial:
         entries = json.loads((REPO / "benchmark" / "adversarial.json").read_text(encoding="utf-8"))
         missing = check_inventory(entries, REPO)
@@ -268,7 +306,7 @@ def main() -> int:
     if args.live:
         ok = sum(o.correct for o in outs)
         print(f"correct {ok}/{len(cases)} ({100 * ok / len(cases):.0f} %, target 90 %)")
-        return 1 if false_verified else 0
+        return 1 if false_verified else 3 if len(outs) < len(cases) else 0
     return 1 if false_verified or any(not o.correct for o in outs) else 0
 
 

@@ -47,12 +47,15 @@ async def main() -> int:
     _check(
         len(drafts) >= 1 and all(d.excerpt in PAGE for d in drafts), "claims grounded on the page"
     )
-    urls = await TavilySearchProvider(tkey).candidates(OBJECTIVE, wanted)
+    search = TavilySearchProvider(tkey)
+    urls = await search.candidates(OBJECTIVE, wanted)
     print(f"info search_results={len(urls)} hosts={sorted({u.split('/')[2] for u in urls})}")
     _check(
         len(urls) >= 1 and all(u.startswith(("http://", "https://")) for u in urls),
         "search returned http(s) urls",
     )
+    for why in [*model.failures, *search.failures]:  # status words only
+        print(f"info failure={why}")
     return 1 if FAILED else 0
 
 

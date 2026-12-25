@@ -86,7 +86,24 @@ in to the free Supabase project once per run.
   wait is outside the task, so it does not count as latency. Inside a task a 429 or 5xx is
   retried twice (about 1 s, then 2 s), and that wait does count. One call, retries included,
   is cut off after 20 s so it stays inside the 30 s job lease. 402 and other 4xx are not
-  retried.
+  retried, nor is a used-up daily quota, nor a 429 that asks for a longer wait than the call
+  has. After a case that met a per-minute limit the harness waits a full minute.
+- **The run stops itself** when going on cannot help: at once on 401, 402, 403, 404, a used-up
+  daily quota, or Tavily's 432/433 (plan or pay-as-you-go limit), and after five cases in a row
+  with provider trouble. The report then starts with `INCOMPLETE` and `stopped early: <why>`,
+  and the run is red (exit 3). Before, a dead quota let every remaining case fail, and the score
+  blamed the model. Google's error page does not promise the detail that names the daily quota;
+  without it, the five-case rule applies.
+- **Search failures are visible.** A Tavily error used to look like a search without results;
+  it is now in the case's line and in `provider failures:` as `search http <status>`.
+- **Why the model gave no answer is named**: `finish RECITATION`, `finish MAX_TOKENS`,
+  `blocked SAFETY`. Those are results of the model, so they count in the score and never stop
+  the run. `RECITATION` is worth watching: we ask for verbatim excerpts.
+- **No sampling parameters.** Google deprecates `temperature` for this model and says to remove
+  it (an in-range value is ignored today, later models may reject it), so it is no longer sent.
+  The model's default thinking level is `minimal`, which Google recommends for extraction.
+  Read 2026-12-25 through a documentation index, because this environment cannot open Google's
+  pages directly.
 - **Page size and tokens.** Google counts input tokens per minute, per project. A page (body
   plus links) is cut to `RELAY_MODEL_MAX_PAGE_CHARS` (60,000) before it goes to the model, on
   whole words and whole links, with up to a quarter kept for links. The default is a judgment:
@@ -95,14 +112,14 @@ in to the free Supabase project once per run.
   input tokens over the minute like `--rpm` does calls, using the prompt size each reply
   reports. It is an input of the workflow, empty by default: it needs the project's limit.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
-  the report give the status and how many cases it touched. If that line is present, the score
-  includes provider trouble and is not a clean quality measurement.
+  the report give the status and how many cases it touched. If that line has anything but
+  `finish`, `blocked` or `unparseable`, the score includes provider trouble and is not a clean
+  quality measurement.
 - **Time.** The report used to be written only at the end, so hitting the 40-minute job limit
-  lost everything. It is now rewritten after every case; no case starts after 35 minutes, the
-  step stops at 37, and the artifact is uploaded in any case. An unfinished report starts with
-  `INCOMPLETE` and cannot satisfy a gate. At 10 requests a minute the 360-request ceiling
-  needs 36 minutes, so a worst-case run would end incomplete: raise `--rpm` if the key allows
-  it, or raise all three limits together.
+  lost everything. It is now rewritten after every case; no case starts after 60 minutes, the
+  step stops at 63 and the job at 70, and the artifact is uploaded in any case. An unfinished
+  report starts with `INCOMPLETE` and cannot satisfy a gate. The old limit of 35 minutes was too
+  short for a worst-case run at 10 requests a minute (402 requests, about 40 minutes).
 - **A contradicting claim fails its case** (owner decision, 2026-12-24), even when the right
   value is confirmed too; on a VERIFIED receipt it is a false VERIFIED. A claim contradicts a
   known fact when its name points at exactly that fact and the value differs. For prices,
@@ -198,7 +215,8 @@ in to the free Supabase project once per run.
 
 ## Unblock checklist (held since 2026-12-24)
 
-Until all three are confirmed by the owner: no live run. `live.yml` is on `main` and has never
+These three, in this order, are all that stands before the first real score. Until the owner
+has confirmed all three: no live run. `live.yml` is on `main` and has never
 been started; pushes, pull requests and merges do not start it.
 
 - [ ] **Key.** `RELAY_GEMINI_API_KEY` (repository Actions secret) replaced with a key from an
@@ -211,25 +229,47 @@ been started; pushes, pull requests and merges do not start it.
 
 ## First real score: readout plan
 
-**1. Before the run: do the limits fit?** Pacing averages over a case, so one case can still
+**1. Before the run: do the limits fit?** Let the script decide; it prints the start command or
+says why these limits cannot finish a run (example: 15 requests and 250,000 tokens a minute, 500
+requests left today):
+
+```bash
+uv run python scripts/benchmark.py --plan 15 250000 500
+```
+
+The rules behind it: pacing averages over a case, so one case can still
 send 4 requests within seconds. A case reads up to 3 pages; at a cautious 3 characters a token
 it needs about as many tokens as the page cap has characters.
 
 | limit | fits as is | otherwise |
 |---|---|---|
-| requests per minute | 15 or more (the default is 10) | lower `rpm`; about `rpm x 35` requests fit in the time budget, so below 10 a full run probably ends `INCOMPLETE` unless `--max-minutes`, the step limit and the job limit rise together |
-| requests per day | 400 or more left | the run can die part-way with 429; wait for the reset (midnight Pacific) or accept a partial, non-gating report |
+| requests per minute | 15 or more (the default is 10) | `rpm` is two thirds of the limit; about `rpm x 60` requests fit in the time budget, so below an `rpm` of 7 a worst-case run ends `INCOMPLETE` |
+| requests per day | 402 or more left | the run can stop part-way; under 102 it cannot finish at all. Wait for the reset (midnight Pacific, 3 a.m. Eastern) |
 | tokens per minute (L) | 240,000 or more, with `--tpm` set to L / 2 | set the cap to L / 4 and `--tpm` to L / 2: a minute can hold the paced half plus two cases. A cap under about 20,000 starts to cost facts, and a low `--tpm` can end the run `INCOMPLETE` |
 
-**2. Start exactly one run** on `main`, with inputs from the table above. Just before: `main`'s
+**2. Start exactly one run** on `main`, with the command from step 1. Just before: `main`'s
 latest CI is green, `gh run list --workflow live.yml` shows no run queued or in progress, and
-Tavily has about 81 credits left this month (an estimate for a full run).
+Tavily has about 101 credits left this month (81 expected, 101 at most; both estimates). The
+expected facts were read on 2026-12-24, and prices often change on 1 January: after that date,
+check every "wrong" price against the page before calling it an error.
 
-```bash
-gh workflow run live.yml --ref main -f rpm=10 -f tpm=<L/2> -f max_page_chars=60000
-```
+Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above. The
+first step checks the inputs and that both keys are set, without sending anything; the second
+makes two model calls and one search, and a failure there ends the run.
 
-Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above.
+**Abort criteria.** The run stops itself on the conditions under "The run stops itself". A
+person cancels it (`gh run cancel <run id>`) only when:
+
+- a second `Live benchmark` run is queued or in progress, or it runs on another commit than
+  intended;
+- the AI Studio or Tavily page shows any charge, or a project other than the free one in use;
+- a log line shows a key, page text or an objective (there should be none).
+
+A false VERIFIED is not a reason to cancel: the gate is lost, but the full list of failures is
+what the fixes need.
+
+After an abort: keep the `heldout` artifact, do not start another run, report what happened. A new
+run needs a new go.
 
 **3. Read the log and the `heldout` artifact in this order.** Stop at the first line that
 disqualifies the run. A failed smoke stops the run before the benchmark spends anything. A
@@ -238,8 +278,8 @@ green run means only that there was no false VERIFIED, not that a gate is met.
 | look at | good | if not |
 |---|---|---|
 | smoke, intent and claims | both `ok` | 402: the key is still billed. 400: move to `responseFormat`. 403: key restrictions. 404: model name. 429: quota. Report that, not a score |
-| first line of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran |
-| `provider failures:` | absent | the score includes provider trouble: name the cases, do not claim a gate |
+| first lines of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran and the `stopped early:` reason |
+| `provider failures:` | absent, or only `finish`, `blocked`, `unparseable` | the score includes provider trouble: name the cases, do not claim a gate |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
 | correct | 90 or more of 100 | bucket the failures by reason and by task type; first look for `missing: destination_url` (conflicting pages), which is ours, not the model's |
 | `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |

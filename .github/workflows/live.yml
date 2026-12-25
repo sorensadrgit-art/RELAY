@@ -32,7 +32,7 @@ env:
 jobs:
   providers-live:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 70
     services:
       postgres:
         image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
@@ -56,11 +56,19 @@ jobs:
           version: "0.14.0"
           enable-cache: true
       - run: uv sync --all-groups
+      - name: Inputs and keys are usable (sends nothing)
+        env:
+          RELAY_MODEL_PROVIDER: gemini
+          RELAY_SEARCH_PROVIDER: tavily
+          RELAY_MODEL_MAX_PAGE_CHARS: ${{ inputs.max_page_chars }}
+          RPM: ${{ inputs.rpm }}
+          TPM: ${{ inputs.tpm }}
+        run: uv run python scripts/benchmark.py --live --check --rpm "$RPM" ${TPM:+--tpm "$TPM"}
       - name: One intent, one extraction, one search (a failure stops the run here)
         run: uv run python scripts/provider_smoke.py
-      - name: Held-out live benchmark (fails on a false VERIFIED)
-        # --max-minutes < this < the job's 40: the report must be uploaded before a kill.
-        timeout-minutes: 37
+      - name: Held-out live benchmark (fails on a false VERIFIED or an unfinished run)
+        # --max-minutes < this < the job's 70: the report must be uploaded before a kill.
+        timeout-minutes: 63
         env:
           RELAY_MODEL_PROVIDER: gemini
           RELAY_SEARCH_PROVIDER: tavily
@@ -69,8 +77,12 @@ jobs:
           TPM: ${{ inputs.tpm }}
         run: |
           status=0  # the runner uses bash -e: without || the annotation below never prints
-          uv run python scripts/benchmark.py --live --out heldout.md --max-minutes 35 --rpm "$RPM" ${TPM:+--tpm "$TPM"} || status=$?
-          [ "$status" -eq 0 ] || echo "::error title=held-out benchmark::false VERIFIED or harness failure, read the heldout artifact"
+          uv run python scripts/benchmark.py --live --out heldout.md --max-minutes 60 --rpm "$RPM" ${TPM:+--tpm "$TPM"} || status=$?
+          case "$status" in
+            0) ;;
+            3) echo "::error title=held-out benchmark::unfinished run, no score can be read from it: see the first lines of the heldout artifact" ;;
+            *) echo "::error title=held-out benchmark::false VERIFIED or harness failure, read the heldout artifact" ;;
+          esac
           exit "$status"
       - name: Report in the run summary
         if: always()

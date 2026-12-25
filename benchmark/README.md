@@ -6,7 +6,7 @@ p50 ≤ 15 s, p95 ≤ 60 s, ≥ 20 adversarial cases, denominators reported.
 | file | what | run |
 |---|---|---|
 | `cases.json` | 13 fixture cases (mock pages, mock model, fixture search). Deterministic regression gate; fails CI on any mismatch. | `python scripts/benchmark.py --out benchmark.md` |
-| `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails CI only on a false VERIFIED; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 35` |
+| `heldout.json` | Held-out public set, complete at 100 cases (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20), the 30/25/25/20 target mix. Live model and search, real pages. Fails its run on a false VERIFIED or when cases were not run; correctness is reported with the set's denominator. | `RELAY_MODEL_PROVIDER=gemini RELAY_SEARCH_PROVIDER=tavily python scripts/benchmark.py --live --out heldout.md --rpm 10 --max-minutes 60` |
 | `adversarial.json` | 33 adversarial entries, each naming the live test that covers it. | `python scripts/benchmark.py --adversarial` |
 
 `tests/integration/test_heldout_ceiling.py` runs every held-out case offline with a perfect fake
@@ -14,7 +14,7 @@ model: a new case that fails there cannot be scored right live either.
 
 Both runs need Postgres (`RELAY_DATABASE_URL`, admin). CI runs the fixture set in the
 `integration` job on every push. The live set runs only when a person starts the
-`Live benchmark` workflow (own Postgres, 40-minute budget; inputs `rpm`, `tpm` and
+`Live benchmark` workflow (own Postgres, 60-minute budget; inputs `rpm`, `tpm` and
 `max_page_chars`; needs `RELAY_GEMINI_API_KEY` and `RELAY_TAVILY_API_KEY` as repository
 secrets); its summary is the `heldout` artifact. `--rpm` spreads model calls between cases (set
 it below the key's own limit), `--tpm` does the same for input tokens, `--max-minutes` stops

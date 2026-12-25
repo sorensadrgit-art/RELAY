@@ -3,13 +3,16 @@
 import json
 from collections import Counter
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from relay_worker.benchmark import (
     Outcome,
+    Ran,
     check_inventory,
     drive,
+    live_plan,
     pace_delay,
     score,
     summarize,
@@ -278,14 +281,14 @@ def test_pace_follows_whichever_limit_is_tighter() -> None:
 async def test_drive_paces_on_tokens_even_without_a_request_rate() -> None:
     clock, starts = _Clock(), []
 
-    async def run_case(case: dict[str, str]) -> tuple[int, int]:
+    async def run_case(case: dict[str, str]) -> Ran:
         starts.append(clock.now)
-        return 1, 60_000
+        return Ran(1, 60_000)
 
     await drive(
         [{"id": i} for i in "abc"],
         run_case,
-        lambda _n: None,
+        lambda _n, _why: None,
         tpm=120_000,
         clock=clock,
         sleep=clock.sleep,
@@ -318,15 +321,20 @@ class _Clock:
 async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
     clock, starts, reports = _Clock(), [], []
 
-    async def run_case(case: dict[str, str]) -> tuple[int, int]:
+    async def run_case(case: dict[str, str]) -> Ran:
         starts.append(clock.now)
         clock.now += 2.0
-        return 2, 0
+        return Ran(2, 0)
 
     not_run = await drive(
-        [{"id": i} for i in "abc"], run_case, reports.append, rpm=10, clock=clock, sleep=clock.sleep
+        [{"id": i} for i in "abc"],
+        run_case,
+        lambda n, _why: reports.append(n),
+        rpm=10,
+        clock=clock,
+        sleep=clock.sleep,
     )
-    assert not_run == 0
+    assert not_run == (0, None)
     assert starts == [0.0, 12.0, 24.0]
     assert reports == [2, 1, 0]  # cases still to run, written each time
     assert clock.now == 26.0  # nothing to wait for after the last case
@@ -336,15 +344,15 @@ async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
 async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
     clock, ran = _Clock(), []
 
-    async def run_case(case: dict[str, str]) -> tuple[int, int]:
+    async def run_case(case: dict[str, str]) -> Ran:
         ran.append(case["id"])
         clock.now += 40.0
-        return 1, 0
+        return Ran(1, 0)
 
     not_run = await drive(
-        [{"id": i} for i in "abcd"], run_case, lambda _n: None, budget_s=60, clock=clock
+        [{"id": i} for i in "abcd"], run_case, lambda _n, _why: None, budget_s=60, clock=clock
     )
-    assert ran == ["a", "b"] and not_run == 2
+    assert ran == ["a", "b"] and not_run == (2, None)
 
 
 def _claims(expected: dict[str, str], confirmed: dict[str, str]) -> tuple[int, int, int]:
@@ -612,3 +620,119 @@ def test_a_fact_is_found_under_the_names_a_model_would_give_it(
     case = {"expect": {"status": ["VERIFIED"], "confirmed": FACTS[case_id]}}
     out = score(case, "VERIFIED", got, None)
     assert (out.correct, out.false_verified) == (correct, false_verified), out.reason
+
+
+async def _drive_with(
+    failures: list[tuple[str, ...]],
+) -> tuple[tuple[int, str | None], list[float], list[str | None]]:
+    """Drive one case per entry; each entry is what its providers reported as failed."""
+    clock, starts, whys = _Clock(), [], []
+
+    async def run_case(case: dict[str, Any]) -> Ran:
+        starts.append(clock.now)
+        clock.now += 1.0
+        return Ran(1, 0, case["failed"])
+
+    done = await drive(
+        [{"failed": f} for f in failures],
+        run_case,
+        lambda _n, why: whys.append(why),
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    return done, starts, whys
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "http 401 UNAUTHENTICATED",
+        "http 402 RESOURCE_EXHAUSTED",
+        "http 403 PERMISSION_DENIED",
+        "http 404 NOT_FOUND",
+        "http 429 RESOURCE_EXHAUSTED per day",
+        "search http 401",
+        "search http 432",
+        "search http 433",
+    ],
+)
+async def test_a_failure_no_later_case_can_escape_stops_the_run_at_once(reason: str) -> None:
+    """The daily quota or the credits are gone: more cases spend the rest and score nothing."""
+    (left, why), starts, whys = await _drive_with([(), (reason,), (), ()])
+    assert len(starts) == 2 and left == 2
+    assert why is not None and reason in why
+    assert whys == [None, why]  # the report on disk says why, not only the log
+
+
+async def test_five_cases_in_a_row_with_provider_trouble_stop_the_run() -> None:
+    down = ("http 503 UNAVAILABLE",)
+    (left, why), starts, _ = await _drive_with([down] * 4 + [()] + [down] * 5 + [()])
+    assert len(starts) == 10 and left == 1  # the good fifth case reset the count
+    assert why is not None and "5 cases in a row" in why and "503" in why
+
+
+@pytest.mark.parametrize("reason", ["finish RECITATION", "blocked SAFETY", "unparseable reply"])
+async def test_what_the_model_would_not_answer_is_a_result_not_an_outage(reason: str) -> None:
+    done, starts, _ = await _drive_with([(reason,)] * 8)
+    assert done == (0, None) and len(starts) == 8
+
+
+@pytest.mark.parametrize("reason", ["http 429 RESOURCE_EXHAUSTED per minute", "search http 429"])
+async def test_a_per_minute_limit_is_given_a_minute_to_clear(reason: str) -> None:
+    _, starts, _ = await _drive_with([(reason,), (), ()])
+    assert starts == [0.0, 61.0, 62.0]
+
+
+def test_a_stopped_run_says_why_in_the_report() -> None:
+    md = summarize({"FIND": [Outcome(True, False, "ok")]}, [1.0], 0, not_run=9, stopped="http 402")
+    assert md.startswith("INCOMPLETE: 9 of 10 cases not run")
+    assert "stopped early: http 402" in md.splitlines()[1]
+
+
+@pytest.mark.parametrize(
+    ("limits", "command"),
+    [
+        ((15, 250_000, 500), "-f rpm=10 -f tpm=125000 -f max_page_chars=60000"),
+        ((30, 1_000_000, 1500), "-f rpm=20 -f tpm=500000 -f max_page_chars=60000"),
+        ((10, 120_000, 1000), "-f rpm=6 -f tpm=60000 -f max_page_chars=30000"),
+    ],
+)
+def test_the_owners_limits_become_the_exact_start_command(
+    limits: tuple[int, int, int], command: str
+) -> None:
+    plan = live_plan(*limits)
+    assert plan.command == f"gh workflow run live.yml --ref main {command}"
+
+
+def test_a_plan_with_room_everywhere_has_no_warning() -> None:
+    assert live_plan(15, 250_000, 500).warnings == []
+
+
+@pytest.mark.parametrize(
+    ("limits", "says"),
+    [
+        ((15, 250_000, 101), "requests left today"),  # under one call per case, plus the smoke
+        ((1, 250_000, 500), "requests a minute"),
+        ((15, 3_000, 500), "tokens a minute"),
+    ],
+)
+def test_limits_that_cannot_finish_a_run_give_no_command(
+    limits: tuple[int, int, int], says: str
+) -> None:
+    plan = live_plan(*limits)
+    assert plan.command is None and any(says in w for w in plan.warnings)
+
+
+@pytest.mark.parametrize(
+    ("limits", "says"),
+    [
+        ((15, 250_000, 300), "run out today"),
+        ((8, 250_000, 500), "INCOMPLETE"),
+        ((15, 60_000, 500), "facts"),
+    ],
+)
+def test_limits_that_might_not_be_enough_are_a_warning(
+    limits: tuple[int, int, int], says: str
+) -> None:
+    plan = live_plan(*limits)
+    assert plan.command is not None and any(says in w for w in plan.warnings)

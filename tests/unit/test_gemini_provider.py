@@ -294,3 +294,115 @@ async def test_both_prompts_name_the_destination_field_the_receipt_opens() -> No
         assert "destination_url" in instruction
     # Two pages each naming themselves is a conflict, and neither is confirmed.
     assert "never its own address" in instruction
+
+
+def _quota_429(*quota_ids: str, retry: str | None = None) -> dict[str, Any]:
+    details: list[dict[str, Any]] = [
+        {
+            "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+            "violations": [{"quotaId": q} for q in quota_ids],
+        }
+    ]
+    if retry:
+        details.append({"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": retry})
+    return {"error": {"code": 429, "status": "RESOURCE_EXHAUSTED", "details": details}}
+
+
+def _always(status: int, body: Any) -> httpx.MockTransport:
+    return httpx.MockTransport(lambda _r: httpx.Response(status, json=body))
+
+
+@pytest.mark.parametrize(
+    ("ids", "said"),
+    [
+        (["GenerateRequestsPerDayPerProjectPerModel-FreeTier"], " per day"),
+        (["GenerateContentInputTokensPerModelPerMinute-FreeTier"], " per minute"),
+        (["GenerateRequestsPerMinutePerProject", "GenerateRequestsPerDayPerProject"], " per day"),
+        (["SomethingElse"], ""),
+        ([], ""),
+    ],
+)
+async def test_a_429_says_which_quota_ran_out_when_google_does(ids: list[str], said: str) -> None:
+    provider = _provider(_always(429, _quota_429(*ids)))
+    await provider.propose_intent("find", {}, {})
+    assert dict(provider.failures) == {f"http 429 RESOURCE_EXHAUSTED{said}": 1}
+
+
+async def test_an_exhausted_daily_quota_is_not_retried() -> None:
+    provider = _provider(_always(429, _quota_429("GenerateRequestsPerDayPerProject")))
+    await provider.propose_intent("find", {}, {})
+    assert provider.calls == 1
+
+
+async def test_no_retry_when_google_asks_for_a_longer_wait_than_the_call_has() -> None:
+    body = _quota_429("GenerateRequestsPerMinutePerProject", retry="37.5s")
+    provider = _provider(_always(429, body))
+    await provider.propose_intent("find", {}, {})
+    assert provider.calls == 1
+
+
+async def test_a_short_wait_google_asks_for_is_respected(monkeypatch: pytest.MonkeyPatch) -> None:
+    waits: list[float] = []
+
+    async def sleep(s: float) -> None:
+        waits.append(s)
+
+    monkeypatch.setattr(gemini.asyncio, "sleep", sleep)
+    provider = _provider(_always(429, _quota_429(retry="4s")))
+    await provider.propose_intent("find", {}, {})
+    assert waits == [4.0, 4.0] and provider.calls == 3
+
+
+@pytest.mark.parametrize(
+    "error",
+    [None, [], "x", {"details": "x"}, {"details": [None, {"violations": [None, {"quotaId": 3}]}]}]
+    + [{"details": [{"retryDelay": d}]} for d in (3, "soon", "-1s", "nan s")],
+)
+async def test_an_odd_error_body_is_a_failure_not_an_exception(error: Any) -> None:
+    provider = _provider(_always(429, {"error": error}))
+    assert isinstance(await provider.propose_intent("find", {}, {}), MalformedOutput)
+    assert dict(provider.failures) == {"http 429": 1}
+
+
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        ({"candidates": [{"finishReason": "RECITATION"}]}, "finish RECITATION"),
+        (
+            {
+                "candidates": [
+                    {"finishReason": "MAX_TOKENS", "content": {"parts": [{"text": '{"claims": ['}]}}
+                ]
+            },
+            "finish MAX_TOKENS",
+        ),
+        ({"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}}, "blocked PROHIBITED_CONTENT"),
+        ({"candidates": [{"finishReason": "STOP"}]}, "unparseable reply"),
+        ({"candidates": [{"finishReason": "page text, not a code"}]}, "unparseable reply"),
+        ({"promptFeedback": None, "candidates": None}, "unparseable reply"),
+        ([], "unparseable reply"),
+    ],
+)
+async def test_a_reply_without_an_answer_says_why(body: Any, said: str) -> None:
+    provider = _provider(_always(200, body))
+    await provider.propose_intent("find", {}, {})
+    assert dict(provider.failures) == {said: 1}
+
+
+async def test_the_answer_is_read_across_parts_and_without_the_thoughts() -> None:
+    half = len(INTENT_JSON) // 2
+    parts = [
+        {"text": "Let me think.", "thought": True},
+        {"text": INTENT_JSON[:half], "thoughtSignature": "c2ln"},
+        {"text": INTENT_JSON[half:]},
+    ]
+    provider = _provider(_always(200, {"candidates": [{"content": {"parts": parts}}]}))
+    assert isinstance(await provider.propose_intent("find", {}, {}), Intent)
+
+
+async def test_no_deprecated_sampling_parameter_is_sent() -> None:
+    """Google: remove temperature, top_p and top_k from all requests to this model."""
+    seen, transport = _gemini(INTENT_JSON)
+    await _provider(transport).propose_intent("find", {}, {})
+    config = json.loads(seen[0].content)["generationConfig"]
+    assert set(config) == {"responseMimeType", "responseSchema"}

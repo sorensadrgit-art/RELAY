@@ -83,3 +83,26 @@ async def test_malformed_body_yields_no_candidates() -> None:
 
     provider = TavilySearchProvider("k", transport=httpx.MockTransport(handler))
     assert await provider.candidates("x", INTENT) == []
+
+
+async def test_a_failed_search_is_counted_and_an_empty_one_is_not() -> None:
+    """432 is Tavily's "plan limit used up": it must not look like a web without answers."""
+    for status, failures in ((432, {"search http 432": 1}), (200, {})):
+        _, transport = _tavily([], status=status)
+        search = TavilySearchProvider("k", transport=transport)
+        assert await search.candidates("x", INTENT) == []
+        assert dict(search.failures) == failures
+
+
+async def test_a_search_that_breaks_or_answers_nonsense_is_counted() -> None:
+    def broken(_r: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    for handler, said in (
+        (broken, "search transport ReadTimeout"),
+        (lambda _r: httpx.Response(200, text="<html>"), "search unparseable reply"),
+        (lambda _r: httpx.Response(200, json={"results": "none"}), "search unparseable reply"),
+    ):
+        search = TavilySearchProvider("k", transport=httpx.MockTransport(handler))
+        assert await search.candidates("x", INTENT) == []
+        assert dict(search.failures) == {said: 1}
