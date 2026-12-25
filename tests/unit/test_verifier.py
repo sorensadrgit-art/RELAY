@@ -1403,3 +1403,59 @@ def test_two_sources_with_different_extensions_disagree() -> None:
     assert key("717-412-5300, option 2") != key("717-412-5300, option 3")
     assert key("717-412-5300 ext. 12") == key("1 (717) 412-5300 x12")
     assert key("717-412-5300 (Mon-Fri 9-5)") == key("717.412.5300")
+
+
+_AGES = [
+    f"{lead}{low}{gap}{high}{end}"
+    for lead in ("", "Ages ", "Adults ", "Youth (")
+    for low, high in (("13", "17"),)
+    for gap in ("-", "\u2013", "\u2014", "\u2011", " - ", " \u2013 ", " to ")
+    for end in (("): ",) if lead.endswith("(") else (": ", " "))
+] + [
+    "13+ ",
+    "Ages 13+: ",
+    "13 and up: ",
+    "Under 13: ",
+    "Age 13: ",
+    "13 & older ",
+    "13 years and up ",
+]
+
+
+@pytest.mark.parametrize("price", ["$29", "$29.50", "29 dollars", "29.50/person", "US$29"])
+@pytest.mark.parametrize("age", _AGES)
+def test_a_price_after_an_age_is_read_and_must_be_quoted_with_it(age: str, price: str) -> None:
+    want = "29.50" if "29.50" in price else "29.00"
+    assert normalize(age + price, "money") == want
+    assert _stated("adult_fee", age + price, f"Tickets. {age}{price}. Parking is extra.")
+    assert not _stated("adult_fee", age + price, f"{age}$19. 18 to 64: {price}.")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("29.50/person plus $3 booking fee", "29.50"),
+        ("Adults 29.50/person plus $3 fee", "29.50"),
+        ("Adults 29 plus $3 fee", "29.00"),
+        ("29 + $3 fee", "29.00"),
+        ("Adults $29, children 5 and under free", "29.00"),
+        ("$29 for adults over 18", "29.00"),
+        ("29-34", "29.00"),
+        ("$29 to $34", "29.00"),
+    ],
+)
+def test_a_later_fee_or_age_is_not_the_price(value: str, expected: str) -> None:
+    assert normalize(value, "money") == expected
+
+
+def test_every_end_of_a_price_range_must_be_in_the_excerpt() -> None:
+    assert _stated("adult_fee", "$29-34", "Adults $29-34")
+    assert not _stated("adult_fee", "$29-34", "Adults $29-40")
+    assert not _stated("adult_fee", "29-34", "Adults $29. Children $34.")
+
+
+def test_hours_and_dates_do_not_confirm_a_price() -> None:
+    assert not _stated("adult_fee", "Open 10-5", "Open 10-5 daily")
+    assert not _stated("adult_fee", "$12", "Closed 12/25. Adults $29")
+    assert not _stated("adult_fee", "12", "Closed 12/Dec and 4:12 pm")
+    assert _stated("adult_fee", "$29.50", "Adults 29.50/person")

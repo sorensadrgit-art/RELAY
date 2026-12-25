@@ -1279,6 +1279,7 @@ def test_no_fee_for_some_or_for_something_else_is_not_free(given: str) -> None:
         "at least $29",
         "more than $29",
         "$29+",
+        "$29+ per person",
         "29-34",
     ],
 )
@@ -1298,6 +1299,10 @@ def test_a_range_or_limit_is_not_the_price(given: str) -> None:
         "$29 (ages 13+)",
         "Ages 13 and up $29",
         "$29 plus tax",
+        "$29 + tax",
+        "$29+tax",
+        "$29 + sales tax",
+        "$29 + fees",
         "$29 ($26 for members)",
         "$29 for ages 13 to 64",
         "Adults over 18: $29",

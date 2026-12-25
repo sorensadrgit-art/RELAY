@@ -154,7 +154,8 @@ _NOT_THE_PRICE = re.compile(
     r"\b(?:from|starting (?:at|from)|up to|at (?:least|most)|(?:more|less) than|over|not|save)\s+"
     r"(?:us)?[$\u20ac\u00a3]\s?\d"
     r"|(?:[$\u20ac\u00a3]\s?|^(?!.*[$\u20ac\u00a3])\s*)\d[\d,]*(?:\.\d+)?\s*"
-    r"(?:\+|(?:-|\u2013|\u2014|to)\s*[$\u20ac\u00a3]?\d|(?:off|discount)\b)",
+    r"(?:\+(?!\s*(?:\w+ )?(?:tax(?:es)?|fees?)\b)"
+    r"|(?:-|\u2013|\u2014|to)\s*[$\u20ac\u00a3]?\d|(?:off|discount)\b)",
     re.I,
 )
 

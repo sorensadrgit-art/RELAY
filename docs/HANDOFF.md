@@ -127,7 +127,8 @@ in to the free Supabase project once per run.
   days and times. The rule was never tried on real answers and unusual wording can fool it both
   ways: read all 10 cases by hand, the correct ones too. `heldout-find-6` expects ZIP 19014, which looks like a typo for 19104: check
   the page by hand; the score does not depend on it.
-- **A price with an age, or a phone number with an extension, must be quoted word for word.**
+- **A price given with any other number (an age, hours), or a phone number with an extension,
+  must be quoted word for word.**
   "Ages 13-17 $29" is not confirmed by "Ages 13-17 $19. Ages 18-64 $29". Sources that give
   different extensions disagree.
 - **Not decided (owner):** a page that says "there is no entrance fee" and never "free" does not

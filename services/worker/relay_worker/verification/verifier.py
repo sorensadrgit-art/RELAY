@@ -130,8 +130,9 @@ def normalize(value: str, kind: Kind) -> str:
                 return f"{m[3]}-{month:02d}-{int(m[2]):02d}"
         return text
     if kind == "money":
-        priced = _first_price(text)
-        if m := re.search(_NUMBER, priced[0] if priced else text):
+        # "Adults 18-64: $29" is $29: the first number that is not an age.
+        text = _DASHES.sub("-", text)
+        if m := re.search(_NUMBER, _AGE.sub(" ", text)) or re.search(_NUMBER, text):
             return f"{float(m[0].replace(',', '')):.2f}"
         return "0.00" if FREE_VALUE.fullmatch(text.rstrip(".!")) else text  # free is a price of 0
     if kind == "url":
@@ -199,17 +200,20 @@ _MARKED = re.compile(
 )
 _BARE_AMOUNT = re.compile(
     rf"(?<![\d:/.,-]){_NUMBER}"
-    r"(?![\d:/%-]|[.,]\d|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|\+"
+    r"(?![\d:%-]|/(?!\s?(?:person|adult|child|student|senior|ticket|visitor|guest|group|car|day)\b)"
+    r"|[.,]\d|\s*(?:[ap]\.?m\b|st\b|nd\b|rd\b|th\b|years?\b|\+"
     r"|(?:and|&|or) (?:under|up|over|older|above)))",
     re.IGNORECASE,
 )
-_AMOUNT = re.compile(r"[$\u20ac\u00a3]\s?\d[\d,]*(?:\.\d+)?")
-
-
-def _first_price(text: str) -> re.Match[str] | None:
-    """In "Adults 18-64: $29" it is $29: the price that is marked as one, unless one opens it."""
-    ages = re.match(r"\d+ to \d", text)  # "13 to 64: $29"
-    return (None if ages else _BARE_AMOUNT.match(text)) or _MARKED.search(text)
+_DASHES = re.compile(r"[\u2010-\u2015\u2212]")
+_YEARS = r"(?:years?|yrs?)\b"
+_AGE = re.compile(
+    rf"\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
+    r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)\d{1,3}"
+    rf"(?:\s*(?:-|to)\s*\d{{1,3}}(?![\d.,]*\d)(?:\s*{_YEARS})?|\+|\s*{_YEARS}"
+    r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger))",
+    re.IGNORECASE,
+)
 
 
 def value_kind(field: str, value: str) -> Kind:
@@ -284,30 +288,22 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> b
     )
 
 
-def _numbers(text: str) -> set[float]:
-    return {float(n.replace(",", "")) for n in re.findall(_NUMBER, text)}
-
-
 def _states(claim: Claim, excerpt: str) -> bool:
     quoted = _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
     if claim.kind == "money":
-        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
         value = normalize(claim.value, "money")
-        said = {normalize(m[0], "money") for m in _AMOUNT.finditer(claim.value)}
-        # Every amount the claim states; a bare 0 in the text can be anything.
-        if value == "0.00" or not {value, *said} <= amounts:
+        if value == "0.00":  # a bare 0 in the text can be anything
             return False
-        price = _first_price(claim.value)
-        if price and re.search(r"\d", claim.value[: price.start()]):
-            return quoted  # "Ages 13-17 $29": the price of that age, not one near it
-        # An age the claim adds must be there too, and not as the price itself.
-        return _numbers(claim.value) <= _numbers(excerpt) and (
-            _MARKED.search(claim.value) is None
-            or _numbers(_MARKED.sub(" ", claim.value)) <= _numbers(_MARKED.sub(" ", excerpt))
-        )
+        amounts = {normalize(n, "money") for n in _amounts_in(excerpt)}
+        marked = " ".join(m[0] for m in _MARKED.finditer(claim.value))
+        said = re.findall(_NUMBER, marked or claim.value)
+        others = re.search(r"\d", _MARKED.sub(" ", claim.value)) if marked else len(said) > 1
+        if others:  # "Ages 13-17 $29": the price of that age, not one near it
+            return quoted and value in amounts
+        return {value, *(normalize(n, "money") for n in said)} <= amounts
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
