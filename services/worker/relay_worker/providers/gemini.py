@@ -215,6 +215,8 @@ class GeminiModelProvider:
             },
         }
         estimate = (len(instruction) + len(text)) // CHARS_PER_TOKEN
+        clock = asyncio.get_running_loop().time
+        ends = clock() + self._budget_s
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=30) as client:
                 self.calls += 1
@@ -223,10 +225,11 @@ class GeminiModelProvider:
                 for delay in self._retry_delays:
                     if r.status_code not in RETRY_STATUSES or _quota(r) == PER_DAY:
                         break
-                    if (asked := _asked_wait_s(r)) >= self._budget_s:
-                        break  # an earlier retry only spends another request
                     jittered = delay * random.uniform(1, 1.25)  # noqa: S311 - jitter
-                    await asyncio.sleep(max(jittered, asked))
+                    wait = max(jittered, _asked_wait_s(r))
+                    if clock() + wait >= ends:
+                        break  # no time to retry: report this status, not a timeout
+                    await asyncio.sleep(wait)
                     self.calls += 1
                     self.input_tokens += estimate
                     r = await client.post(self._url, headers=self._headers, json=body)

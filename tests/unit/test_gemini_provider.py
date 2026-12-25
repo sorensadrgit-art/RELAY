@@ -406,3 +406,12 @@ async def test_no_deprecated_sampling_parameter_is_sent() -> None:
     await _provider(transport).propose_intent("find", {}, {})
     config = json.loads(seen[0].content)["generationConfig"]
     assert set(config) == {"responseMimeType", "responseSchema"}
+
+
+async def test_a_wait_that_no_longer_fits_keeps_the_429_instead_of_becoming_a_timeout() -> None:
+    """Each wait fits the whole budget, both together do not; the 429 is what cools the run down."""
+    body = _quota_429("GenerateRequestsPerMinutePerProject", retry="0.6s")
+    provider = _provider(_always(429, body), budget_s=1.0)
+    await provider.propose_intent("find", {}, {})
+    assert dict(provider.failures) == {"http 429 RESOURCE_EXHAUSTED per minute": 1}
+    assert provider.calls == 2
