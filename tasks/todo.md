@@ -191,25 +191,27 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Harness: pacing, time budget, report after every case, `INCOMPLETE` marker, provider failures, claim correctness
 - [x] Scoring: a contradicting claim fails its case (owner decision)
 - [x] CI step: nested time limits, artifact always uploaded, false-VERIFIED annotation prints
-- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report (not merged)
-- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (not merged)
-- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (not merged)
-- [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (not merged)
-- [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it; not merged)
-- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed (not merged)
-- [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination (not merged)
+- [x] Page text capped before it goes to the model (`RELAY_MODEL_MAX_PAGE_CHARS`), cuts counted in the report
+- [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports
+- [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal
+- [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address
+- [x] Owner decision (2026-12-25): "free" counts as a price of 0 only when the page ties it to that same fee; free shipping, trial, cancellation, parking and wifi never count (negative tests; 17 held-out cases depended on it)
+- [x] Scorer false alarm: a missing phone or price was reported as a false VERIFIED when another kind of fact was confirmed
+- [x] One page under two addresses no longer counts as two destinations; third-party guides are not offered as the destination
 - [x] Pre-flight 2026-12-25: every offline CI job run in a cloud session before the PR (web, browser, e2e, latency, backup drill, audit); not possible there: staging, hosted-auth, providers-live
-- [x] Live runs start by hand only (`live.yml`); pushes, pull requests and merges no longer spend provider quota (not merged)
-- [x] "Free" rule rewritten as an allowlist after Codex and independent review broke the first version; scorer judges a claim by its value when the name does not say (not merged)
-- [x] Scorer: one institution's answer no longer stands in for another's (13 of 25 COMPARE cases could pass with a fact missing); a price must be an amount, not any number (not merged)
-- [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST (not merged)
+- [x] Live runs start by hand only (`live.yml`); pushes, pull requests and merges no longer spend provider quota
+- [x] "Free" rule rewritten as an allowlist after Codex and independent review broke the first version; scorer judges a claim by its value when the name does not say
+- [x] Scorer: one institution's answer no longer stands in for another's (13 of 25 COMPARE cases could pass with a fact missing); a price must be an amount, not any number
+- [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST
 - [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
 - [x] Combined version: local merge of `48408be` (merge commit `c033e0c`), both open Codex P1s on pull request 28 fixed
 - [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
 - [x] Both Codex P1s on pull request 29 (extras hiding a price, "open to cardholders") fixed test-first, in pull request 28
 - [x] Approval 1: owner go to push the combined version to pull request 28 (2026-12-25)
-- [x] Approval 2: owner go to merge pull request 28 (2026-12-25)
+- [x] Approval 2: owner go to merge pull request 28 (2026-12-25); merged as `8f15162`
+- [x] Pull request 30 (follow-up to 28): an email address below "free" no longer withdraws it, and two lines below the quote are read instead of one, which closes "Admission is free / Plan your visit / Adults $25" (open on `main` until then)
+- [x] Decided 2026-12-25, reversible: several parking rates in one sentence and newsletter text below "free" still withdraw it. Codex broke both exceptions three times ("Parking $15 per car, $25 per ticket"); a missed "free" costs one answer, a wrong one is a false VERIFIED
 - [ ] **HELD, approval 3** Owner: the next three items together
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)

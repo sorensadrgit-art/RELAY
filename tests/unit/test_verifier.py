@@ -1116,7 +1116,45 @@ THIRD_REVIEW = """
     Open to the public every first Friday.
     After guided tours, open to cardholders.
     Visitors with guest parking pay $25.
+    Parking $15 or $25 admission.
+    Parking $15, $25 for adults.
+    Parking $15 and $25 for non-members.
+    Parking $15, $25 for the museum's general admission.
+    Parking $15, $25, general admission.
+    Parking $15, $25 for tourists.
+    Parking $15 or $25 to come inside.
+    Parking $15 per car, $25 per ticket.
+    Parking $15 per car or $25 per bus.
+    Entry $25@door.
+    Entry $25@door.example.org
+    Entry 25@door.example.org dollars, $25.
 """
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "Please note:\non Sundays only.",
+        "Conditions:\nfor members only.",
+        "Please note\nmembers only",
+        "Contact us\nfor members only",
+        "Contact us\nmembers only",
+        "Contact us\nguests pay $25",
+        "Contact us\nvalid id required",
+        "Good to know\nwith a city pass",
+        "Plan your visit\nAdults $25",
+        "Plan your visit\nNon-members $25",
+        "Tickets\nGeneral admission $25",
+        "Good to know\nMembers only",
+        "Good to know\nResidents only",
+        "Contact us\nmembership@example.org\nAdults $25",
+    ],
+)
+def test_a_limit_two_lines_below_withdraws_it(after: str) -> None:
+    ev = evidence("Admission is free")
+    page = f"Admission is free.\n{after}"
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
 
 
 @pytest.mark.parametrize("after", THIRD_REVIEW.strip().splitlines())
@@ -1159,6 +1197,8 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Suggested donation for visitors: $10.",
         "Student parking is $5.",
         "Guided tours are open by appointment.",
+        "\nContact us\nmembership@example.org",
+        "\nEmail:\nmembership@example.org",
     ],
 )
 def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:

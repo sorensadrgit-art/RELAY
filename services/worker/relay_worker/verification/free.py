@@ -155,7 +155,8 @@ _NOT_JUST = _words(
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
 _ZERO = re.compile(r"[$\u20ac\u00a3]\s?0(?:\.00?)?(?![.,]?\d)")
-_URL = re.compile(r"(?:https?://|www\.)\S+")
+# No digits before the "@": "$25@door" is a price.
+_URL = re.compile(r"(?:https?://|www\.)\S+|(?<![\w$.@+-])[A-Za-z][A-Za-z._+-]*@[\w-]+(?:\.[\w-]+)+")
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\d))+[.;!?]?")  # keeps its end mark
 _CLAUSE = re.compile(r",(?!\d)|\b(?:but|while|although|though|plus)\b")
 
@@ -203,11 +204,12 @@ def _surroundings(document: str, start: int, end: int) -> str:
     before = before[-2:]
     after: list[str] = []
     for line in (raw for raw in document[last:].split("\n") if raw.strip()):
-        # The next line, then every line that goes on with it: "for all visitors", "on Sundays".
+        # The next two lines, then every line that goes on with them: "for all visitors".
         ours = re.match(r"Page (?:address|title): |https?://", line)
-        if ours or (after and not _CONTINUES.match(line)):
+        if ours or (len(after) >= 2 and not _CONTINUES.match(line)):
             break
-        after.append(line)
+        if not _URL.fullmatch(line.strip()):
+            after.append(line)
     return "\n".join([*before, document[first:last], *after])
 
 
