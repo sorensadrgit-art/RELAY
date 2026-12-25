@@ -604,3 +604,58 @@ def test_a_quote_cannot_leave_out_the_words_that_limit_it(
     doc = f"Visit us\n{line}\nHours 9 to 5"
     [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: doc})
     assert v.supported is expected
+
+
+HOURS = "https://www.example.org/visit/hours"
+
+
+def _destinations(first: str, second: str) -> str:
+    intent = INTENT.model_copy(
+        update={"task_type": "NAVIGATE", "success_predicate": ["destination_url"]}
+    )
+    a, b = evidence(f"Page address: {first}"), evidence(f"Hours: {second}")
+    claims = [claim("destination_url", first, a), claim("destination_url", second, b)]
+    docs = {DOC_SHA: f"{a.excerpt}\n{b.excerpt}"}
+    verified = verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW)
+    assert all(v.supported for v in verified)
+    return build_receipt(intent, verified, None).status
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "http://www.example.org/visit/hours",
+        "https://example.org/visit/hours",
+        "https://www.example.org/visit/hours/",
+        "https://www.example.org/visit/hours?utm_source=news&utm_medium=email",
+        "https://www.example.org/visit/hours?gclid=abc",
+    ],
+)
+def test_one_page_under_two_addresses_is_not_a_conflict(other: str) -> None:
+    assert _destinations(HOURS, other) == "VERIFIED"
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        "https://www.example.org/visit",
+        "https://www.example.org/visit/hours?id=2",
+        "https://shop.example.org/visit/hours",
+        "https://www.example.com/visit/hours",
+        "https://www.example.org:8443/visit/hours",
+        "https://www.example.org/visit/Hours",
+        "https://www.example.org.evil.test/visit/hours",
+    ],
+)
+def test_two_different_pages_are_still_a_conflict(other: str) -> None:
+    assert _destinations(HOURS, other) == "PARTIAL"
+
+
+def test_a_claimed_address_must_still_be_written_as_the_page_has_it() -> None:
+    ev = evidence(f"Page address: {HOURS}")
+    [v] = verify(
+        [claim("destination_url", "https://example.org/visit/hours", ev)],
+        ev,
+        docs={DOC_SHA: ev.excerpt},
+    )
+    assert not v.supported

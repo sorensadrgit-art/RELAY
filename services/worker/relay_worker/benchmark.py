@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relay_worker.verification.verifier import Kind, kind_for, normalize
+from relay_worker.verification.verifier import Kind, kind_for, normalize, same_fact_key
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -128,7 +128,7 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
-    g, w = normalize(got, kind), normalize(want, kind)
+    g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if w == "free":  # "Free admission" and "$0" are the same fact, "not free" and "$10" are not
         return normalize(got, "money") == normalize(w, "money")
     if not g or kind != "text" or g == w:

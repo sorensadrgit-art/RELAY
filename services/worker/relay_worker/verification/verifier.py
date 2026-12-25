@@ -148,6 +148,26 @@ def normalize(value: str, kind: Kind) -> str:
     return text
 
 
+_TRACKING = re.compile(r"(?:utm_\w+|gclid|fbclid|msclkid)(?:=|$)", re.IGNORECASE)
+
+
+def same_fact_key(value: str, kind: Kind) -> str:
+    """For asking whether two claims agree. One page is often reached with and without https,
+    www or a tracking tag; those are not two answers. Never used to check a claim against its
+    excerpt, where the address must be the one the page carries."""
+    key = normalize(value, kind)
+    if kind != "url":
+        return key
+    scheme, sep, rest = key.partition("://")
+    if not sep or scheme not in {"http", "https"}:
+        return key
+    rest, _, query = rest.partition("?")
+    host, slash, path = rest.partition("/")
+    host = host.removesuffix(":443" if scheme == "https" else ":80").removeprefix("www.")
+    kept = "&".join(p for p in query.split("&") if p and not _TRACKING.match(p))
+    return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
+
+
 def _dates_in(text: str) -> set[str]:
     found = set()
     for m in re.finditer(
@@ -235,7 +255,7 @@ def build_receipt(
         by_field.setdefault(v.claim.field, []).append(v)
     for items in by_field.values():
         supported = [v for v in items if v.supported]
-        values = {normalize(v.claim.value, v.claim.kind) for v in supported}
+        values = {same_fact_key(v.claim.value, v.claim.kind) for v in supported}
         if len(values) == 1 and len(supported) == len(items):
             confirmed.extend(_receipt_claim(v) for v in items)
         else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed

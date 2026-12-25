@@ -444,3 +444,20 @@ def test_a_wrong_phone_under_another_name_is_still_a_false_verified() -> None:
     got = {"address": "222 N 20th Street", "contact_phone": "215-555-0199"}
     out = score(case, "VERIFIED", got, None)
     assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    ("got", "correct"),
+    [
+        ("http://libertymuseum.org/visit/", True),
+        ("https://www.libertymuseum.org/visit?utm_source=x", True),
+        ("https://www.libertymuseum.org/visit?id=2", False),
+        ("https://www.libertymuseum.org/", False),
+        ("https://www.visitphilly.com/visit", False),
+    ],
+)
+def test_an_expected_page_matches_under_its_other_addresses(got: str, correct: bool) -> None:
+    want = {"destination_url": "https://www.libertymuseum.org/visit"}
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": want}}
+    out = score(case, "VERIFIED", {"destination_url": got}, None)
+    assert (out.correct, out.false_verified) == (correct, not correct)

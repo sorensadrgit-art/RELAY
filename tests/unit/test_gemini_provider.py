@@ -292,3 +292,5 @@ async def test_both_prompts_name_the_destination_field_the_receipt_opens() -> No
     for request in seen:
         instruction = json.loads(request.content)["systemInstruction"]["parts"][0]["text"]
         assert "destination_url" in instruction
+    # Two pages each naming themselves is a conflict, and neither is confirmed.
+    assert "never its own address" in instruction

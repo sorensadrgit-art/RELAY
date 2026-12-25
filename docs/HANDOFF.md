@@ -23,7 +23,7 @@ operator's view in `docs/RUNBOOK.md`.
 live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
 run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
 Local and unpushed on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
-pacing, a worker deadlock fix, the NAVIGATE destination fix and "free" as a price.
+pacing, a worker deadlock fix, the NAVIGATE destination fixes and "free" as a price.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -119,7 +119,12 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
   members". It accepts known sentence shapes only: a true "free" in another wording stays
   uncertain. The same check covers `*admission*` fields whose name has no price word.
 - **Known risk: several destinations.** If two pages each claim to be the `destination_url`,
-  the receipt treats that as a conflict and confirms neither.
+  the receipt treats that as a conflict and confirms neither. Two things reduce it: the prompt
+  tells the model never to offer a guide's or directory's own address, and one page under two
+  addresses (http or https, with or without `www.`, a `utm_*` or click tag) is one answer, in
+  the receipt and in the scorer. A redirect to a different path still looks like two pages. No
+  tie-break by source was added: it would confirm a page on weaker evidence, and how often
+  this happens is unknown until the first real score.
 - **Claim correctness (the 95 % gate)** was never measured before; the report now has a
   `claim correctness: x/y judged claims` line, judged by the same rule. Claims that match no
   single known fact are only counted. Whether that is what spec §10 means by "material source
@@ -151,6 +156,8 @@ secrets are set; a `plan-*/**` branch with an open PR runs twice per push.
 
 - Workstation has no Docker, Postgres or psql: integration, staging, browser, e2e, benchmark
   runs and the backup drill are CI-only. Unit tests, ruff, mypy and web vitest run locally.
+  A cloud session with Postgres and Chromium can run all of them except staging (no Docker
+  daemon); on Postgres 16 only `test_postgres_17_reachable` fails.
 - Commands: `uv run pytest tests/unit -q`, `uv run ruff check .`, `uv run ruff format --check .`,
   `uv run mypy`; web: `npm --prefix apps/web test`.
 - CI triggers on pushes to `main` and `plan-*/**` branches and on pull requests, whatever the
