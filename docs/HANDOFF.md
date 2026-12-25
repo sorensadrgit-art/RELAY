@@ -124,7 +124,8 @@ in to the free Supabase project once per run.
 - **The scorer no longer calls a right answer false over its spelling.** "440 N. Broad Street"
   without city and ZIP, or "9:30 am - 5 pm" for "9:30 a.m. to 5 p.m.", used to score as a false
   VERIFIED (10 cases expect an address, hours or days). Addresses are compared by street line, hours by
-  days and times. `heldout-find-6` expects ZIP 19014, which looks like a typo for 19104: check
+  days and times. The rule was never tried on real answers and unusual wording can fool it both
+  ways: read all 10 cases by hand, the correct ones too. `heldout-find-6` expects ZIP 19014, which looks like a typo for 19104: check
   the page by hand; the score does not depend on it.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line has anything but

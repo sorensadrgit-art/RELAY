@@ -305,6 +305,9 @@ def _same_address(got: str, want: str) -> bool:
     """The same street line in a text that is an address and nothing more: a name before it, a
     city, state and ZIP after it. Anything else may point to another place."""
     text = ", ".join(" ".join(line.split()) for line in got.splitlines() if line.strip())
+    enclosed = re.fullmatch(r"([^()]*)\(([^()]*)\)\.?", text)
+    if enclosed and _street_line(enclosed[2]):  # "The School District (440 N. Broad Street)"
+        text = ", ".join(part.strip() for part in enclosed.groups() if part.strip())
     street, before, after = _split_address(text)
     due, _, due_after = _split_address(want)
     if street != due or _NEGATION.search(got.lower()):
@@ -367,7 +370,7 @@ def _opening(text: str) -> _Opening | None:
     text = _CLOSED.sub(" ", text)
     times = frozenset(f"{m[1]}-{m[2]}" for m in re.finditer(_RANGE, text))
     rest = re.sub(rf"{_RANGE}|{_DAY_SPAN}|\bdaily\b|\bevery day\b", " ", text)
-    if re.search(r"[^\W_]", _FILLER.sub(" ", rest)):
+    if re.search(r"[^\s,.:;()&-]", _FILLER.sub(" ", rest)):
         return None
     days = _days(text)
     return _Opening(days, times, closed) if days or times else None

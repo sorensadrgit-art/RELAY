@@ -1130,3 +1130,18 @@ def test_very_long_hours_do_not_stall_the_scorer(given: str) -> None:
     start = time.perf_counter()
     assert not _hours(given, SIX_DAYS).correct
     assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize("mark", ["/", "|", "+", "*", ">", "="])
+def test_hours_with_a_mark_the_rule_does_not_know_are_not_read(mark: str) -> None:
+    given = f"Tuesday through Sunday: 10 am - 5 pm; closed Monday {mark} Tuesday"
+    assert _hours(given, SIX_DAYS).false_verified
+
+
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_an_address_may_stand_in_parentheses(want: str) -> None:
+    assert _address(f"The School District ({want})", want).correct
+    assert _address(f"({want})", want).correct
+    assert _address(f"{want} (Parking)", want).false_verified
+    assert _address(f"Near the park ({want})", want).false_verified
+    assert _address(f"15 Main ({want})", want).false_verified
