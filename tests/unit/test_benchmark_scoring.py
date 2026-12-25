@@ -671,7 +671,10 @@ async def test_five_cases_in_a_row_with_provider_trouble_stop_the_run() -> None:
     assert why is not None and "5 cases in a row" in why and "503" in why
 
 
-@pytest.mark.parametrize("reason", ["finish RECITATION", "blocked SAFETY", "unparseable reply"])
+@pytest.mark.parametrize(
+    "reason",
+    ["finish RECITATION", "blocked SAFETY", "unparseable reply", "quote not on the page"],
+)
 async def test_what_the_model_would_not_answer_is_a_result_not_an_outage(reason: str) -> None:
     done, starts, _ = await _drive_with([(reason,)] * 8)
     assert done == (0, None) and len(starts) == 8

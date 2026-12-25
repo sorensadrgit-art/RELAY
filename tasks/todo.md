@@ -220,6 +220,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 
 The only gate before the first real score, in this order:
 
+- [x] Offline readiness, third pass (2026-12-25): a value cut out of a longer one ("$29" from "$29.50") was confirmed, a false VERIFIED; a quote with other spacing or punctuation lost its fact. Both fixed test-first. Pull requests 33 (`16a3b68`) and 34 (`50572c8`) merged, `main` CI 12 of 12; live benchmark runs started so far: 0
 - [ ] **HELD 1** Owner: no-billing Gemini key saved as `RELAY_GEMINI_API_KEY` (GitHub Actions secret)
 - [ ] **HELD 2** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day and how many are left today)
 - [ ] **HELD 3** Owner: explicit go for one live run

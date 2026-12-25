@@ -21,6 +21,9 @@ class Intent(BaseModel):
     clarification: str | None = None
 
 
+MAX_EXCERPT_CHARS = 500
+
+
 class ClaimDraft(BaseModel):
     """A claim the model proposes from page text; the verifier decides if it holds."""
 
@@ -28,7 +31,7 @@ class ClaimDraft(BaseModel):
 
     field: str
     value: str
-    excerpt: str = Field(max_length=500)
+    excerpt: str = Field(max_length=MAX_EXCERPT_CHARS)
 
 
 @dataclass(frozen=True)

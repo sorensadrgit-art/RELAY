@@ -13,7 +13,7 @@ bounds the requests and the waits together, because the intent call runs without
 under a 30 s job lease; spreading calls under a per-minute quota is the caller's job
 (scripts/benchmark.py --rpm, --tpm). `calls`
 and `failures` count requests and final failure reasons (status words only: which quota ran
-out, or why the model stopped), so a
+out, why the model stopped, or a claim whose quote is not on the page), so a
 rate-limited extraction can be told apart from a page without facts. `input_tokens` is what
 Gemini's tokens-per-minute limit counts: the prompt size each reply reports, or an estimate
 for a request that got no count."""
@@ -28,7 +28,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from relay_worker.providers.model import ClaimDraft, Intent, MalformedOutput
+from relay_worker.providers.model import MAX_EXCERPT_CHARS, ClaimDraft, Intent, MalformedOutput
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -101,6 +101,25 @@ CLAIMS_INSTRUCTION = (
     "in the objective, use its link to that organization's own page, never its own address. "
     "Return an empty list when a field is not supported by the page."
 )
+
+
+_ALIKE = {c: f"[{re.escape(cs)}]" for cs in ("'\u2018\u2019", '"\u201c\u201d') for c in cs} | {
+    c: "[\\-\u2010-\u2015\u2212]" for c in "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212"
+}
+MISQUOTED = "quote not on the page"
+
+
+def page_quote(excerpt: str, page: str) -> str | None:
+    """The page's own text for a quote. A model often retypes a line break as a space or a curly
+    quote as a straight one; any other difference means it is not a quote."""
+    words = excerpt.split()
+    if not words:
+        return None
+    if excerpt in page:
+        return excerpt
+    pattern = r"\s+".join("".join(_ALIKE.get(c, re.escape(c)) for c in word) for word in words)
+    found = re.search(pattern, page)
+    return found[0] if found and len(found[0]) <= MAX_EXCERPT_CHARS else None
 
 
 def _error(r: httpx.Response) -> dict[str, Any]:
@@ -281,6 +300,10 @@ class GeminiModelProvider:
                 d = ClaimDraft.model_validate(item)
             except ValidationError:
                 continue
-            if d.field in intent.success_predicate and d.excerpt in text:
-                drafts.append(d)
+            if d.field not in intent.success_predicate:
+                continue
+            if quote := page_quote(d.excerpt, text):
+                drafts.append(d.model_copy(update={"excerpt": quote}))
+            else:  # told apart from a page without the fact
+                self.failures[MISQUOTED] += 1
         return drafts

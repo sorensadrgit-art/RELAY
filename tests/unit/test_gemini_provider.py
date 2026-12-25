@@ -415,3 +415,48 @@ async def test_a_wait_that_no_longer_fits_keeps_the_429_instead_of_becoming_a_ti
     await provider.propose_intent("find", {}, {})
     assert dict(provider.failures) == {"http 429 RESOURCE_EXHAUSTED per minute": 1}
     assert provider.calls == 2
+
+
+TYPESET = "\n".join(
+    ["Hours and admission", "Adults", "$29.00", "Open 9 a.m.\u20135 p.m."]
+    + ["The museum\u2019s main\u00a0entrance"]
+)
+
+
+async def _quoted(excerpt: str, page: str = TYPESET) -> tuple[list[str], dict[str, int]]:
+    claims = {"claims": [{"field": "fact", "value": "x", "excerpt": excerpt}]}
+    _, transport = _gemini(json.dumps(claims))
+    provider = _provider(transport)
+    intent = Intent(task_type="FIND", success_predicate=["fact"])
+    drafts = await provider.extract_claims("find", intent, page)
+    return [d.excerpt for d in drafts], dict(provider.failures)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("excerpt", "on_page"),
+    [
+        ("Adults\n$29.00", "Adults\n$29.00"),
+        ("Adults $29.00", "Adults\n$29.00"),
+        (" Adults  $29.00\n", "Adults\n$29.00"),
+        ("Open 9 a.m.-5 p.m.", "Open 9 a.m.\u20135 p.m."),
+        ("The museum's main entrance", "The museum\u2019s main\u00a0entrance"),
+    ],
+)
+async def test_a_quote_retyped_with_other_spacing_or_punctuation_becomes_the_pages_own_text(
+    excerpt: str, on_page: str
+) -> None:
+    assert await _quoted(excerpt) == ([on_page], {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "excerpt", ["Adults $39.00", "Hours Adults", "adults $29.00", "Adults$29.00", "", "  "]
+)
+async def test_a_quote_with_other_words_is_dropped_and_counted(excerpt: str) -> None:
+    assert await _quoted(excerpt) == ([], {"quote not on the page": 1})
+
+
+@pytest.mark.asyncio
+async def test_a_quote_whose_page_text_is_too_long_to_store_is_dropped() -> None:
+    assert (await _quoted("a b", "a" + " " * 600 + "b"))[0] == []

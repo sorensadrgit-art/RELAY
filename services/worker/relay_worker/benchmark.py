@@ -257,7 +257,7 @@ class Ran(NamedTuple):
 # gone, Tavily's plan used up (432, 433).
 FATAL = re.compile(r"http (401|402|403|404|432|433)\b|per day$")
 # The model answered, only not usefully: that is a result to score, not an outage.
-MODEL_SIDE = ("finish ", "blocked ", "unparseable")
+MODEL_SIDE = ("finish ", "blocked ", "unparseable", "quote ")
 MAX_FAILING_CASES = 5  # in a row
 COOLDOWN_S = 60.0  # both providers count their rate limits per minute
 
