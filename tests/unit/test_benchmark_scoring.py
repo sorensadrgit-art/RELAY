@@ -882,3 +882,57 @@ def test_hours_without_the_expected_days_are_incomplete_not_false() -> None:
 @pytest.mark.parametrize("given", ["Saturday", "Open Saturdays", "Saturday Chess Club"])
 def test_a_day_inside_a_name_does_not_make_it_opening_hours(given: str) -> None:
     assert not _hours(given, "Saturday Art Class").correct
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "Tuesday through Sunday: 10:00 am \u2013 5:00 pm. Closed Tuesday.",
+        "Tuesday through Saturday: 10 am - 5 pm; Sunday: 12 pm - 4 pm",
+        "Tuesday through Saturday: 10 am - 5 pm; Sunday by appointment",
+        "Tuesday through Sunday: 10 am - 5 pm. Closed for renovation.",
+        "Not open 10 am - 5 pm",
+    ],
+)
+def test_hours_that_hold_only_partly_are_wrong(given: str) -> None:
+    out = _hours(given, SIX_DAYS)
+    assert not out.correct and out.false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "Closed Monday, Tuesday through Sunday 10 a.m. to 5 p.m.",
+        "Museum hours: Tuesday - Sunday, 10am-5pm; closed Mondays and major holidays",
+    ],
+)
+def test_closing_on_other_days_does_not_make_the_hours_wrong(given: str) -> None:
+    assert _hours(given, SIX_DAYS).correct
+
+
+@pytest.mark.parametrize("before", ["Building 1, ", "Gate 12 at ", "Pier 3 "])
+def test_a_number_before_the_house_number_is_not_the_house_number(before: str) -> None:
+    assert _address(f"{before}440 N. Broad Street").correct
+
+
+TWO_ADDRESSES = {
+    "expect": {
+        "status": ["VERIFIED", "PARTIAL"],
+        "confirmed": {"library_address": "1901 Vine Street", "museum_address": "239 Arch Street"},
+    }
+}
+
+
+def test_a_location_answers_only_for_its_own_institution() -> None:
+    right = {"library_location": "1901 Vine Street", "museum_location": "239 Arch Street"}
+    assert score(TWO_ADDRESSES, "VERIFIED", right, None).correct
+    swapped = {"library_location": "239 Arch Street", "museum_location": "1901 Vine Street"}
+    out = score(TWO_ADDRESSES, "VERIFIED", swapped, None)
+    assert not out.correct and out.false_verified
+
+
+def test_another_street_address_under_location_is_a_wrong_answer() -> None:
+    confirmed = {"location": "15 Main Street", "phone": "215-686-5322"}
+    assert score(ADDRESS_CASE, "VERIFIED", confirmed, None).false_verified
+    confirmed = {"parking_location": "15 Main Street", "phone": "215-686-5322"}
+    assert score(ADDRESS_CASE, "VERIFIED", confirmed, None).reason == "missing: address"

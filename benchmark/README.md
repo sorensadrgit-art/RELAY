@@ -70,8 +70,9 @@ unordered bag of values. Name expected fields with the identity words the object
 (`franklin_institute_adult_fee`, not `option1_fee`). Single-word free text must match exactly
 after normalization; a multi-word phrase matches inside un-negated model text. A street address
 is compared by its street line (house number to street type, "St" as "Street"), without city and
-ZIP, and may stand under `location` or `venue`. Opening hours are compared by their days and
-times, however written; right hours without the expected days are missing, not false. Every expected
+ZIP; under `location` or `venue` it answers for the same institution only. Opening hours are
+compared by their days and times when the answer holds nothing else and one time range (closing
+on other days is fine); right hours without the expected days are missing, not false. Every expected
 fact is checked before scoring, so a contradiction after a missing fact still counts. A VERIFIED receipt carrying a fact that contradicts the expected one is a
 false VERIFIED, even when the right value is confirmed too under another name (that also
 fails a PARTIAL case); a fact the model never confirmed makes the case incorrect but not false, and
