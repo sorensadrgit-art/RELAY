@@ -264,12 +264,17 @@ _CROSS_AND_SUITE = re.compile(
     r"(?:,?\s*(?:suite|ste\.?|floor|room|unit)\s*#?\w+)?",
     re.I,
 )
-# A city the expected address does not give: on its own only when written as a name, in any case
-# when a state or ZIP follows.
+_STATES = (
+    "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm "
+    "ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc"
+).replace(" ", "|")
+# A city the expected address does not give: on its own only after a comma and written as a name,
+# otherwise only with a state or ZIP.
+_STATE_OR_ZIP = rf"(?:(?:,\s*|\s+)(?:{_STATES})\b(?:\s+\d{{5}})?|\s+\d{{5}})\b"
 _ANY_CITY = re.compile(
     r"(?:,\s*[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}"
-    r"|,\s*(?i:[a-z]+(?: [a-z]+){0,2}(?:,\s*[a-z]{2}|,?\s*[a-z]{2}\s+\d{5}|\s+\d{5})\b)"
-    r"(?:-\d{4}|\s+\d{5}(?:-\d{4})?)?)?(?:,?\s*(?i:usa))?[\s.,]*"
+    rf"|[\s,]\s*(?i:[a-z]+(?: [a-z]+){{0,2}}{_STATE_OR_ZIP})"
+    r"(?:-\d{4})?)?(?:,?\s*(?i:usa))?[\s.,]*"
 )
 
 
@@ -323,11 +328,15 @@ _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 _DAY = r"\b(mon|tue|wed|thu|fri|sat|sun)(?:s|rs|r|day|sday|nesday|rsday|urday)?s?\b\.?"
 _TO = r"\s*(?:-|\bto\b|\bthrough\b|\bthru\b|\buntil\b|\btill?\b)\s*"
 _CLOCK = r"(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?"
-_RANGE = rf"(\d+:\d\d[ap]m){_TO}(\d+:\d\d[ap]m|dark|dusk|sunset)"
+_RANGE = rf"(\d{{1,2}}:\d\d[ap]m){_TO}(\d{{1,2}}:\d\d[ap]m|dark|dusk|sunset)"
 _DAY_SPAN = rf"{_DAY}(?:{_TO}{_DAY})?"
 _AND = r"(?:\s*(?:&|\band\b)\s*)"
+# The days after "closed", up to a day that opening times follow: "closed Monday, Tuesday through
+# Sunday 10 am - 5 pm" is closed on Monday only.
+_CLOSED_DAY = rf"(?>{_DAY_SPAN})(?!\s*[:,]?\s*(?:from\s+)?\d)"
 _CLOSED = re.compile(
-    rf"\bclosed(?: on)?\s+{_DAY_SPAN}(?:{_AND}(?:{_DAY_SPAN}|(?:major )?holidays))*"
+    rf"\bclosed(?: on)?\s+{_CLOSED_DAY}"
+    rf"(?:(?:\s*,\s*(?:and\s+)?|{_AND})(?:{_CLOSED_DAY}|(?:major )?holidays))*"
 )
 _FILLER = re.compile(
     r"\b(?:open|opening|hours|from|and|museum|library|gallery|zoo|garden|gardens|regular)\b"

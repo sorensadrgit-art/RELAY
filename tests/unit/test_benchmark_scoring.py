@@ -1078,6 +1078,8 @@ def test_a_held_out_address_is_right_however_it_is_typed(want: str) -> None:
     city = rest or "Philadelphia, PA 19103"
     full = f"{street}, {city}"
     texts = [want, street, full, f"{full}, USA", full.replace(", ", "\n", 1), f"Address: {full}"]
+    texts += [full.replace(", ", " ", 1), full.replace(",", ""), f"{street}, {city[:-6]}"]
+    texts += [f"{street} {city[:-6]}".replace(",", "")]
     texts += [t.replace("Street", "St.").replace("Avenue", "Ave") for t in texts]
     for text in [v for t in texts for v in (t, t.lower(), t.upper())]:
         assert _address(text, want).correct, text
@@ -1095,4 +1097,36 @@ def test_a_held_out_address_with_another_place_is_wrong_in_any_case(want: str) -
 def test_a_very_long_gap_does_not_stall_the_scorer(want: str, gap: str) -> None:
     start = time.perf_counter()
     assert not _address(f"440 N. Broad Street{gap}x9", want).correct
+    assert time.perf_counter() - start < 1
+
+
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+@pytest.mark.parametrize("joint", [", ", " and ", " & ", ", and "])
+@pytest.mark.parametrize("first", DAY_NAMES)
+@pytest.mark.parametrize("second", DAY_NAMES)
+def test_every_day_in_a_list_of_closed_days_counts(joint: str, first: str, second: str) -> None:
+    closed = f"closed {first}{joint}{second}"
+    out = _hours(f"Tuesday through Sunday: 10 am - 5 pm; {closed}", SIX_DAYS)
+    only_monday = first == second == "Monday"
+    assert (out.correct, out.false_verified) == (only_monday, not only_monday)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "Closed Monday, Tuesday through Sunday 10 am - 5 pm",
+        "Closed Mondays, Tuesday-Sunday: 10 am - 5 pm",
+        "Closed Monday and major holidays, Tuesday to Sunday from 10 am to 5 pm",
+    ],
+)
+def test_opening_days_after_a_closed_day_are_opening_days(given: str) -> None:
+    assert _hours(given, SIX_DAYS).correct
+
+
+@pytest.mark.parametrize("given", ["9" * 40_000, "closed " * 8_000, "closed " + "Mon, " * 9_000])
+def test_very_long_hours_do_not_stall_the_scorer(given: str) -> None:
+    start = time.perf_counter()
+    assert not _hours(given, SIX_DAYS).correct
     assert time.perf_counter() - start < 1
