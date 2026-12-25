@@ -102,6 +102,22 @@ _CUE = re.compile(
     r"(?:community|family|open|opening|special) days?|event|events|win|purchase|pass|passes)\b"
 )
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
+# "Open to the public" says when; "open to cardholders" says who.
+_ACCESS = re.compile(
+    r"\b(?:open(?: \w+)? (?:to|for|with|by|if|when|upon)|closed to)\b(?P<who>[^,.;!?]*)"
+)
+# Limits nobody: "visitors of all ages", "extended hours".
+_ANYONE_ANYTIME = re.compile(
+    r"\ball ages\b|\b(?:extended|longer|regular|normal|holiday|summer|winter) hours\b"
+)
+_WHEN = _words(
+    "a an am pm noon midnight day days daily week year round season through thru until from in on "
+    "public visit mon tue tues wed thu thurs fri sat sun monday tuesday wednesday thursday friday "
+    "saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays weekdays "
+    "weekends every each hour hours dawn dusk sunrise sunset morning afternoon evening except "
+    "holiday holidays thanksgiving christmas eve new january february march april may june july "
+    "august september october november december"
+)
 _DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?"
 _DAY_RANGE = re.compile(rf"\b{_DAY}\s*(?:-|\u2013|\u2014|to|thru|through)\s*{_DAY}\b")
 _DAY_ROW = re.compile(
@@ -117,6 +133,24 @@ _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
     r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*\s?(?:usd|dollars?|euros?|pounds)\b", re.IGNORECASE
+)
+_AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
+_DONATION = _words("donation donations")
+_VISITORS = "|".join(sorted(["visitors?", "guests?", r"non-?\w+", *AUDIENCE]))
+_EXTRA_NAMES = "|".join(sorted(_EXTRAS | _DONATION))
+# Whose extra it is: "visitor parking", "parking for guests".
+_ITS_AUDIENCE = re.compile(
+    rf"\b(?:{_VISITORS}) (?=(?:{_EXTRA_NAMES})\b)"
+    rf"|\b(?P<extra>{_EXTRA_NAMES}) for (?:all )?(?:{_VISITORS})\b"
+)
+# Says how an amount is counted, not what it buys.
+_COUNTED = re.compile(
+    r"\bper [\w-]+|\b(?:including|includes|plus|with) (?:sales )?(?:tax(?:es)?|vat)\b"
+)
+# Beside an extra, one of these means that the amount buys something else too.
+_NOT_JUST = _words(
+    "including includes include included with plus pay pays visitor visitors guest guests everyone "
+    "everybody else others person people"
 )
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
@@ -158,7 +192,7 @@ def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
-    """The quoted lines, the two before and the one after, without a table of opening hours."""
+    """The quoted lines, the two before and what follows, without a table of opening hours."""
     first = document.rfind("\n", 0, start) + 1
     last = document.find("\n", end)
     last = len(document) if last < 0 else last
@@ -167,8 +201,13 @@ def _surroundings(document: str, start: int, end: int) -> str:
     if len(rows) >= 4:
         before = [line for line in before if line not in rows]
     before = before[-2:]
-    after = [line for line in document[last:].split("\n")[:4] if line.strip()][:1]
-    after = [line for line in after if not re.match(r"Page (?:address|title): |https?://", line)]
+    after: list[str] = []
+    for line in (raw for raw in document[last:].split("\n") if raw.strip()):
+        # The next line, then every line that goes on with it: "for all visitors", "on Sundays".
+        ours = re.match(r"Page (?:address|title): |https?://", line)
+        if ours or (after and not _CONTINUES.match(line)):
+            break
+        after.append(line)
     return "\n".join([*before, document[first:last], *after])
 
 
@@ -179,10 +218,59 @@ def _heads_a_limit(line: str) -> bool:
     return len(tokens) <= 4 and bool(limited) and not _MONEY.search(line)
 
 
+def _limits_access(
+    sentence: str,
+    allowed: frozenset[str] | set[str],
+    apart: frozenset[str] | set[str] = frozenset(),
+) -> bool:
+    """It says who may come in, or on what terms: "open to cardholders", "open with a pass".
+    `apart` is what is sold apart from the fee: "tours are open by appointment" limits tours."""
+    text = _ANYONE_ANYTIME.sub(" ", sentence)
+    for match in _ACCESS.finditer(text):
+        subject = _tokens(text[: match.start()].split(",")[-1])
+        while subject and subject[-1] in _BE | {"only", "also", "now"}:
+            subject.pop()
+        if subject and subject[-1] in apart and not set(subject) & (_ADMISSION | {"and", "museum"}):
+            continue
+        if any(not t[0].isdigit() and t not in allowed | _WHEN for t in _tokens(match["who"])):
+            return True
+    return False
+
+
+def _only_for_extras(sentence: str) -> bool:
+    """Every amount is the price of an extra, not a price that comes with one: "parking is $15",
+    not "non-members pay $25 including parking"."""
+    sentence = _ITS_AUDIENCE.sub(lambda m: m["extra"] or "", _COUNTED.sub(" ", sentence))
+    extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
+    start = 0
+    for amount in _AMOUNT.finditer(sentence):
+        parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
+        before = _tokens(parts[-1]) if parts else []
+        after = _tokens(re.split(r"[,.;]", sentence[amount.end() :])[0])
+        start = amount.end()
+        near = next((i for i, token in enumerate(after[:3]) if token in extras), None)
+        follows = (
+            near is not None
+            and "and" not in after[:near]
+            and _just_an_extra(after[: near + 2], extras)
+        )
+        if not follows and not _just_an_extra(before, extras):
+            return False
+    return True
+
+
+def _just_an_extra(tokens: list[str], extras: frozenset[str]) -> bool:
+    named = bool(set(tokens) & extras)
+    mixed = set(tokens) & (_NOT_JUST | _ADMISSION) or _people(tokens)
+    return named and not mixed and not any(token.startswith("non") for token in tokens)
+
+
 def _is_hours(sentence: str) -> bool:
     """Opening hours, not a limit: "Closed on Mondays", "Tuesday - Sunday 10-5". One day with a
     time ("Fridays 5-9") may be when it is free."""
     if _people(_tokens(sentence)) or re.search(r"\b(?:only|free)\b", sentence):
+        return False
+    if _limits_access(sentence, _PLAIN | _BE):
         return False
     if _HOURS.match(sentence):
         return True
@@ -290,8 +378,7 @@ class _Fee:
         if not _MONEY.search(sentence):
             return False
         tokens = _tokens(sentence)
-        donation = "donation" in sentence and not set(tokens) & _NEEDED
-        if set(tokens) & _EXTRAS or donation:
+        if _only_for_extras(sentence):
             return False
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
@@ -302,7 +389,7 @@ class _Fee:
 
     def limited_by(self, sentence: str) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
-        if self.priced(sentence):
+        if self.priced(sentence) or self._closed_to_some(sentence):
             return True
         if _is_hours(sentence) or _MONEY.search(sentence):
             return False
@@ -311,6 +398,9 @@ class _Fee:
         tokens = _tokens(plain)
         foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))
         return bool(_CUE.search(plain) or _DAYS.search(plain)) or foreign
+
+    def _closed_to_some(self, sentence: str) -> bool:
+        return _limits_access(sentence, self.allowed, (_SEPARATE | _EXTRAS) - self.named)
 
     def under_a_heading(self, line: str) -> bool:
         """What stands under a heading belongs to it, and it may name an event or, on a page

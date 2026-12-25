@@ -19,15 +19,14 @@ operator's view in `docs/RUNBOOK.md`.
 
 ## State of `main`
 
-`main` is `b4d5cde` (2026-12-24) and carries Plans 1–6, the deferred-minors batches and the
-live-benchmark fixes (PRs #4, #6, #7+#8, #9+#11, #12+#13, #14+#15, #16+#18, #19 to #27); CI
-run 51690036711 is green. **Status: held for the owner**, see "Unblock checklist".
-Not merged yet, on `claude/serene-clarke-wfz62l`: these docs, the page-size cap, token
-pacing, a worker deadlock fix, the NAVIGATE destination fixes, "free" as a price, and live
-runs that only a person can start. Pull request 28 was opened from that branch at `c1ce94a`,
-which predates the last two and has two valid Codex findings on the "free" rule open. Its CI run
-51758955984 passed every job, including `staging` and integration on Postgres 17. **Do not
-merge it at `c1ce94a`**: that commit still starts a live run on every push to `main`.
+`main` carries Plans 1–6, the deferred-minors batches, the live-benchmark fixes and pull requests
+28 and 29 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
+destination fixes, "free" as a price, the scorer fixes, and live runs that only a person can
+start. **Status: held for the owner**, see "Unblock checklist". Pushes and merges no longer call
+Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29. Every review of the
+"free" rule so far has found new wordings, so check each confirmed "free" in the first live report.
+Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -38,7 +37,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all nine live runs on `gemini-3.5-flash-lite` (latest: 51758955984). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all ten live runs on `gemini-3.5-flash-lite` (latest: 51763349806). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
 | Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all ten live runs scored **0/100**: the first on a retired model, the other nine stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)

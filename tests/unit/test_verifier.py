@@ -463,6 +463,9 @@ def _free(field: str, excerpt: str, value: str = "free") -> bool:
         "| Admission | Free |",
         "The museum is free to visit",
         "Admission is free. Free parking.",
+        "Admission is free to the public",
+        "Admission is free every day",
+        "Admission is free for everyone",
     ],
 )
 def test_free_confirms_a_price_when_the_text_ties_it_to_that_fee(value: str, excerpt: str) -> None:
@@ -526,6 +529,11 @@ def test_a_negated_free_never_confirms_a_price(excerpt: str) -> None:
         "Admission is free on Sundays",
         "Free admission with a city pass",
         "Admission is free the first Friday of the month",
+        "Admission is free for all visitors on Sundays",
+        "Admission is free to visit with a paid pass",
+        "Admission is free for everyone with a paid pass",
+        "Admission is free every day except Monday",
+        "Admission is free to all on weekends",
     ],
 )
 def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt: str) -> None:
@@ -539,6 +547,9 @@ def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt
         ("children_admission_fee", "Adults $30, children free", True),
         ("children_admission_fee", "Adults $30, children under 5 free", False),
         ("child_fee", "Free admission for children", True),
+        # An older child pays, so this is not "the child fee is free".
+        ("child_fee", "Free admission for children under 5", False),
+        ("child_under_5_fee", "Free admission for children under 5", True),
         ("child_fee", "Kids\nFree", True),
         ("senior_fee", "Adults $30, children under 5 free", False),
         ("adult_fee", "Adults $30 children free", False),
@@ -597,6 +608,12 @@ def test_two_ways_to_say_free_agree() -> None:
         ("Admission is free for all visitors", "Admission is free", True),
         ("Welcome! Admission is free. Parking is $15.", "Admission is free", True),
         ("Parking is free. Admission is free.", "Parking is free", False),
+        ("Admission is free\nfor members only", "Admission is free", False),
+        ("Free admission\non Sundays", "Free admission", False),
+        ("Admission is free\nwith a city pass", "Admission is free", False),
+        ("Admission is free\n(members only)", "Admission is free", False),
+        ("Admission is free\nfor all visitors\non Sundays", "Admission is free", False),
+        ("Admission is free\nfor everyone", "Admission is free", True),
     ],
 )
 def test_a_quote_cannot_leave_out_the_words_that_limit_it(
@@ -1069,3 +1086,83 @@ def test_the_third_review_cases(
 )
 def test_a_price_is_an_amount_not_any_number(value: str, excerpt: str, expected: bool) -> None:
     assert _free("adult_fee", excerpt, value) is expected
+
+
+THIRD_REVIEW = """
+    Non-members pay $25 including parking.
+    Non-members $25, parking included.
+    Non-members pay $25, donations welcome.
+    Tourists $25 and free parking.
+    Free parking with $25 admission.
+    Parking is free, tourists $25.
+    Parking $15, admission $25.
+    Everyone else pays $25 plus shipping.
+    Open with a paid pass.
+    Open to EBT cardholders.
+    Open to school groups.
+    Open for ticketed guests.
+    Open daily to pass holders.
+    The museum is open to researchers.
+    Open by appointment.
+    Closed to walk-ins.
+    Open to ages 5 and up.
+    Open to children of all ages.
+    Open for extended hours with a pass.
+    $25 per person including parking.
+    Tickets per visitor including tax: $25.
+    Cost per visitor: $25, parking included.
+    Visitors: $25, guest parking free.
+    Admission and tours are open by appointment.
+    Open to the public every first Friday.
+    After guided tours, open to cardholders.
+    Visitors with guest parking pay $25.
+"""
+
+
+@pytest.mark.parametrize("after", THIRD_REVIEW.strip().splitlines())
+def test_the_third_review_sentences_withdraw_it(after: str) -> None:
+    page = f"Admission is free. {after.strip()}"
+    ev = evidence("Admission is free")
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "Parking is $15.",
+        "Onsite parking costs $15 per car.",
+        "Parking $10, shuttle $5.",
+        "$15 parking.",
+        "Visitors pay $15 for parking.",
+        "Suggested donation: $10.",
+        "Shipping is free on orders over $50.",
+        "Open daily 9 a.m. to 5 p.m.",
+        "Open 10 to 5.",
+        "Open to the public.",
+        "Open to all visitors.",
+        "Open to the public Tuesday through Sunday, 10 to 5.",
+        "Closed on Mondays.",
+        "Closed for Thanksgiving.",
+        "Open to visitors of all ages.",
+        "Open for extended hours.",
+        "Suggested donation per visitor: $10.",
+        "Parking including tax: $15.",
+        "Parking is $15 per person plus tax.",
+        "Open to the public every day.",
+        "Open for 24 hours.",
+        "Open to the public from dawn to dusk.",
+        "Open to the public daily except Thanksgiving and December 25.",
+        "The museum is open to all visitors every Sunday.",
+        "Visitor parking: $15.",
+        "Parking for guests: $15.",
+        "Suggested donation for visitors: $10.",
+        "Student parking is $5.",
+        "Guided tours are open by appointment.",
+    ],
+)
+def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:
+    page = f"Admission is free. {after}"
+    ev = evidence("Admission is free")
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert v.supported
