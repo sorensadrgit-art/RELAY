@@ -468,6 +468,8 @@ def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
         return _same_address(got, want)
     if kind == "text" and (due := _opening(want)) and (said := _opening(got)):
         return _same_opening(said, due, field)
+    if kind == "phone":  # the expected numbers have no extension; the right one may add it
+        return normalize(got, kind) == normalize(want, kind)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)

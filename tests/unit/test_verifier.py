@@ -14,6 +14,7 @@ from relay_worker.verification.verifier import (
     classify_source,
     kind_for,
     normalize,
+    same_fact_key,
     value_kind,
     verify_claims,
 )
@@ -1355,3 +1356,50 @@ def test_a_long_run_of_digits_is_read_in_reasonable_time() -> None:
         _amounts_in(text + "x")
         normalize(text + "x", "phone")
     assert time.perf_counter() - began < 1
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "page"),
+    [
+        # digits of the number itself, or of another line, are not the extension
+        ("phone", "717-412-5300 ext. 717", "Phone 717-412-5300 ext. 12"),
+        ("phone", "717-412-5300 ext. 5300", "Phone 717-412-5300"),
+        ("phone", "717-412-5300 ext. 1", "Phone 717-412-5300 ext. 12"),
+        ("phone", "717-412-5300 ext. 13", "717-412-5300 ext. 12, 717-412-5301 ext. 13"),
+        # the price of one age group is not that of another
+        ("adult_fee", "Ages 13-17 $29", "Ages 13-17 $19. Ages 18-64 $29."),
+        ("adult_fee", "Ages 29 and up $29", "Ages 13 and up $29"),
+        ("adult_fee", "$29 (ages 29+)", "Ages 13+ $29"),
+        ("adult_fee", "Adults 18-64: $29", "Adults 21-64: $29. Tours 18 minutes."),
+    ],
+)
+def test_a_number_from_elsewhere_in_the_quote_does_not_confirm_the_claim(
+    field: str, value: str, page: str
+) -> None:
+    assert not _stated(field, value, page)
+
+
+@pytest.mark.parametrize(
+    "suffix", ["/person", " each", "-34.50", " per adult", "*", "", " (plus tax)", "/adult."]
+)
+@pytest.mark.parametrize("amount", ["29", "29.50", "1,250", "1,250.50"])
+@pytest.mark.parametrize("mark", ["", "$", "US$", "Adults 18-64: $", "USD "])
+def test_a_price_is_read_whole(mark: str, amount: str, suffix: str) -> None:
+    want = f"{float(amount.replace(',', '')):.2f}"
+    assert normalize(mark + amount + suffix, "money") == want
+
+
+def test_part_of_a_bare_decimal_is_not_a_price_on_the_page() -> None:
+    assert not _stated("adult_fee", "$29", "Adults 29.50/person")
+    assert not _stated("adult_fee", "$1", "Adults 1,250/group")
+
+
+def test_two_sources_with_different_extensions_disagree() -> None:
+    def key(value: str) -> str:
+        return same_fact_key(value, "phone")
+
+    assert key("717-412-5300 ext. 12") != key("(717) 412-5300 ext. 13")
+    assert key("717-412-5300 ext. 12") != key("717-412-5300")
+    assert key("717-412-5300, option 2") != key("717-412-5300, option 3")
+    assert key("717-412-5300 ext. 12") == key("1 (717) 412-5300 x12")
+    assert key("717-412-5300 (Mon-Fri 9-5)") == key("717.412.5300")
