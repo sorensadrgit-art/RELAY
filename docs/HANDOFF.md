@@ -20,11 +20,11 @@ operator's view in `docs/RUNBOOK.md`.
 ## State of `main`
 
 `main` carries Plans 1–6, the deferred-minors batches, the live-benchmark fixes and pull requests
-28 and 29 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
+28, 29 and 30 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
 destination fixes, "free" as a price, the scorer fixes, and live runs that only a person can
 start. **Status: held for the owner**, see "Unblock checklist". Pushes and merges no longer call
 Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
-kept it, and approved merging 28, which fixes the two P1s Codex found in 29. Every review of the
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29, and 30. Every review of the
 "free" rule so far has found new wordings, so check each confirmed "free" in the first live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
@@ -76,9 +76,8 @@ The older "21 Tavily credits, 60 to 90 Gemini calls" was for the first 21-case t
 | Gemini | ~100 to 360 requests | one intent call per case is the floor (100). Ceiling: 80 searched cases x (1 intent + 3 pages) + 20 EXTRACT x (1 + 1) = 360, if every page is fetched (400 if EXTRACT cases are misclassified). Excludes 2 smoke calls and retries (a 429 or 5xx adds up to 2 requests to a call) |
 
 Only a person starts a live run: the `Live benchmark` workflow (`live.yml`) has no other
-trigger, and `ci.yml` no longer uses the provider keys. Until that change is on `main`, every
-push to `main` still starts one. `ci.yml` keeps `hosted-auth`, which signs in to the free
-Supabase project once per run.
+trigger, and `ci.yml` no longer uses the provider keys. `ci.yml` keeps `hosted-auth`, which signs
+in to the free Supabase project once per run.
 
 ## How a live run behaves
 
@@ -134,7 +133,7 @@ Supabase project once per run.
   uncertain. A field that names an institution (`walters_admission`) needs the page's host or
   title to name it too. The rule covers every price-like field, also those without a price word.
   Known gaps: a page about one event whose title does not say so ("Jazz in the Garden"), and a
-  limit more than two lines above the quote or one line below it. In a live report, open the
+  limit more than two lines above or below the quote. In a live report, open the
   page behind every "free" on a VERIFIED receipt.
 - **The browser path (off by default) cannot open windows.** A popup's first request could
   leave before the read-only guard attached, so a page could sometimes send a POST to its own
@@ -198,9 +197,8 @@ Supabase project once per run.
 
 ## Unblock checklist (held since 2026-12-24)
 
-Until all three are confirmed by the owner: no live run. Until `live.yml` is on `main`, that
-also rules out pushing to or merging into `main` any commit whose `ci.yml` still has a
-`providers-live` job.
+Until all three are confirmed by the owner: no live run. `live.yml` is on `main` and has never
+been started; pushes, pull requests and merges do not start it.
 
 - [ ] **Key.** `RELAY_GEMINI_API_KEY` (repository Actions secret) replaced with a key from an
       AI Studio project that has no billing account linked. The value goes only into GitHub.
@@ -222,10 +220,12 @@ it needs about as many tokens as the page cap has characters.
 | requests per day | 400 or more left | the run can die part-way with 429; wait for the reset (midnight Pacific) or accept a partial, non-gating report |
 | tokens per minute (L) | 240,000 or more, with `--tpm` set to L / 2 | set the cap to L / 4 and `--tpm` to L / 2: a minute can hold the paced half plus two cases. A cap under about 20,000 starts to cost facts, and a low `--tpm` can end the run `INCOMPLETE` |
 
-**2. Start exactly one run**, once `live.yml` is on `main`, with inputs from the table above:
+**2. Start exactly one run** on `main`, with inputs from the table above. Just before: `main`'s
+latest CI is green, `gh run list --workflow live.yml` shows no run queued or in progress, and
+Tavily has about 81 credits left this month (an estimate for a full run).
 
 ```bash
-gh workflow run live.yml -f rpm=10 -f tpm=<L/2> -f max_page_chars=60000
+gh workflow run live.yml --ref main -f rpm=10 -f tpm=<L/2> -f max_page_chars=60000
 ```
 
 Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above.

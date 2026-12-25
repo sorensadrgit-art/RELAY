@@ -152,14 +152,11 @@ _NOT_JUST = _words(
     "including includes include included with plus pay pays visitor visitors guest guests everyone "
     "everybody else others person people"
 )
-# Between two rates of the same extra: "$15 for cars or $25 for buses".
-_NEXT_RATE = _words(
-    "or to and for each a an car cars bus buses rv rvs motorcycle motorcycles vehicle vehicles"
-)
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
 _ZERO = re.compile(r"[$\u20ac\u00a3]\s?0(?:\.00?)?(?![.,]?\d)")
-_URL = re.compile(r"(?:https?://|www\.)\S+|\S+@\S+")
+# No digits before the "@": "$25@door" is a price.
+_URL = re.compile(r"(?:https?://|www\.)\S+|(?<![\w$.@+-])[A-Za-z][A-Za-z._+-]*@[\w-]+(?:\.[\w-]+)+")
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\d))+[.;!?]?")  # keeps its end mark
 _CLAUSE = re.compile(r",(?!\d)|\b(?:but|while|although|though|plus)\b")
 
@@ -207,11 +204,12 @@ def _surroundings(document: str, start: int, end: int) -> str:
     before = before[-2:]
     after: list[str] = []
     for line in (raw for raw in document[last:].split("\n") if raw.strip()):
-        # The next line, then every line that goes on with it: "for all visitors", "on Sundays".
+        # The next two lines, then every line that goes on with them: "for all visitors".
         ours = re.match(r"Page (?:address|title): |https?://", line)
-        if ours or (after and not _CONTINUES.match(line)):
+        if ours or (len(after) >= 2 and not _CONTINUES.match(line)):
             break
-        after.append(line)
+        if not _URL.fullmatch(line.strip()):
+            after.append(line)
     return "\n".join([*before, document[first:last], *after])
 
 
@@ -247,8 +245,7 @@ def _only_for_extras(sentence: str) -> bool:
     sentence = _ITS_AUDIENCE.sub(lambda m: m["extra"] or "", _COUNTED.sub(" ", sentence))
     extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
     start = 0
-    amounts = list(_AMOUNT.finditer(sentence))
-    for nth, amount in enumerate(amounts):
+    for amount in _AMOUNT.finditer(sentence):
         parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
         before = _tokens(parts[-1]) if parts else []
         after = _tokens(re.split(r"[,.;]", sentence[amount.end() :])[0])
@@ -259,10 +256,7 @@ def _only_for_extras(sentence: str) -> bool:
             and "and" not in after[:near]
             and _just_an_extra(after[: near + 2], extras)
         )
-        until = amounts[nth + 1].start() if nth + 1 < len(amounts) else len(sentence)
-        around = {*before, *_tokens(sentence[amount.end() : until])}
-        another_rate = nth > 0 and all(t[0].isdigit() or t in _NEXT_RATE | extras for t in around)
-        if not (follows or another_rate or _just_an_extra(before, extras)):
+        if not follows and not _just_an_extra(before, extras):
             return False
     return True
 

@@ -1123,6 +1123,11 @@ THIRD_REVIEW = """
     Parking $15, $25, general admission.
     Parking $15, $25 for tourists.
     Parking $15 or $25 to come inside.
+    Parking $15 per car, $25 per ticket.
+    Parking $15 per car or $25 per bus.
+    Entry $25@door.
+    Entry $25@door.example.org
+    Entry 25@door.example.org dollars, $25.
 """
 
 
@@ -1137,6 +1142,12 @@ THIRD_REVIEW = """
         "Contact us\nguests pay $25",
         "Contact us\nvalid id required",
         "Good to know\nwith a city pass",
+        "Plan your visit\nAdults $25",
+        "Plan your visit\nNon-members $25",
+        "Tickets\nGeneral admission $25",
+        "Good to know\nMembers only",
+        "Good to know\nResidents only",
+        "Contact us\nmembership@example.org\nAdults $25",
     ],
 )
 def test_a_limit_two_lines_below_withdraws_it(after: str) -> None:
@@ -1186,9 +1197,6 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Suggested donation for visitors: $10.",
         "Student parking is $5.",
         "Guided tours are open by appointment.",
-        "Parking $15 per car or $25 per bus.",
-        "Parking is $15 for cars, $25 for buses.",
-        "Parking $10 to $20.",
         "\nContact us\nmembership@example.org",
         "\nEmail:\nmembership@example.org",
     ],
