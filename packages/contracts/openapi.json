@@ -1161,6 +1161,32 @@
         ]
       }
     },
+    "/v1/ready": {
+      "get": {
+        "description": "Can this process serve a task? /health only says that it runs.",
+        "operationId": "ready_v1_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Ready V1 Ready Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ready",
+        "tags": [
+          "health"
+        ]
+      }
+    },
     "/v1/saved": {
       "get": {
         "operationId": "get_saved_v1_saved_get",
@@ -1569,6 +1595,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "After",
               "type": "integer"
@@ -1593,6 +1620,7 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 2147483647,
                   "minimum": 0,
                   "type": "integer"
                 },

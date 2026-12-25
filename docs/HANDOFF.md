@@ -10,8 +10,9 @@ operator's view in `docs/RUNBOOK.md`.
 - Single engineering owner: the Claude Code session acting for the repository owner. No
   other implementation agent (Hermes, Factory) touches the code.
 - Every change lands through a branch and pull request, test-first (RED then GREEN), with an
-  independent whole-branch review before the PR. Merges to `main` need the owner's explicit
-  approval; the `main` ruleset also requires the `tests-ok` check and every review thread
+  independent whole-branch review before the PR. Merges to `main` need the owner's go: by name,
+  or as a standing one (since 2026-12-25: offline changes, once CI is green, Codex is clean and
+  every thread is resolved; a newer hold wins). The `main` ruleset also requires the `tests-ok` check and every review thread
   resolved (the Codex bot comments on every PR).
 - Off by default and unchanged: `RELAY_BROWSER_ENABLED` (browser path), live providers
   (mock model, fixture search), paid calls (none), telemetry export (`none`).
@@ -26,8 +27,10 @@ start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: 
 owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
 kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 39 (dependency register, whole-value
 quotes, field names, how prices, phones, addresses and hours are read and scored, and "there is no
-entrance fee" as free) are merged too; the owner approved 38 and 39 by name. The fixes from five
-parallel audits on 2026-12-25 (tasks/todo.md, last entry before the gate) follow in their own pull request.
+entrance fee" as free) are merged too; the owner approved 38 and 39 by name. So is 40 (`c94e868`), the
+fixes from five parallel audits. A release-preparation pass on 2026-12-25 follows in its own pull request:
+the defects it fixed are in tasks/todo.md, what is missing before an alpha or a public release and what
+the owner has to decide in docs/PUBLIC_RELEASE.md.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.

@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.main import create_app
 from relay_api.settings import Settings
+from relay_worker import main as worker_main
 from relay_worker import orchestrator
 from relay_worker.main import run_once
 from relay_worker.orchestrator import Deps
@@ -453,3 +454,94 @@ async def test_stale_worker_after_fetch_writes_nothing(
     assert evidence == []
     task = await _task(admin_engine, tid)
     assert task.state == "RUNNING"  # still owned by the fresh worker
+
+
+class Asks(MockModelProvider):
+    """A model that thinks until released, then asks the user a question."""
+
+    def __init__(self) -> None:
+        super().__init__(FIXTURES / "model")
+        self.thinking = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def propose_intent(
+        self, objective: str, context: dict[str, Any], answers: dict[str, str]
+    ) -> Intent:
+        self.thinking.set()
+        await self.release.wait()
+        return Intent(task_type="FIND", success_predicate=["fee"], clarification="Which city?")
+
+
+async def _state(admin_engine: AsyncEngine, tid: uuid.UUID) -> tuple[str, str]:
+    sql = "SELECT t.state, j.state AS job FROM tasks t JOIN jobs j ON j.task_id = t.id"
+    [row] = await _rows(admin_engine, sql + " WHERE t.id = :t", tid)
+    return row.state, row.job
+
+
+async def test_stop_while_the_model_thinks_is_immediate_and_final(
+    client: httpx.AsyncClient,
+    admin_engine: AsyncEngine,
+    worker_engine: AsyncEngine,
+    mint_token: MintToken,
+) -> None:
+    me = uuid.uuid4()
+    tid = await _seed(admin_engine, me)
+    model = Asks()
+    d = deps(Slow(), [])
+    d.model = model
+    run = asyncio.create_task(run_once(worker_engine, d, "w-ask"))
+    await asyncio.wait_for(model.thinking.wait(), 10)
+    # The call never answers: Stop must neither wait for it nor leave it running.
+    r = await asyncio.wait_for(
+        client.post(f"/v1/tasks/{tid}/cancellations", headers=_auth(mint_token(me))), 3
+    )
+    assert r.status_code == 202, r.text
+    assert await asyncio.wait_for(run, 5)
+    assert await _state(admin_engine, tid) == ("CANCELLED", "done")
+    types = [e.type for e in await _events(admin_engine, tid)]
+    assert types[-1] == "task.cancelled" and "task.needs_input" not in types
+
+
+async def test_stop_just_before_the_job_is_marked_done_still_ends_the_task(
+    client: httpx.AsyncClient,
+    admin_engine: AsyncEngine,
+    worker_engine: AsyncEngine,
+    mint_token: MintToken,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The question is stored and the job is still leased: the API leaves the end to the
+    worker, which used to mark the job done and nothing else. The account was then locked."""
+    me = uuid.uuid4()
+    tid = await _seed(admin_engine, me)
+    model = Asks()
+    model.release.set()
+    d = deps(Slow(), [])
+    d.model = model
+    real = worker_main.run_job
+
+    async def then_stop(*args: Any) -> None:
+        await real(*args)
+        r = await client.post(f"/v1/tasks/{tid}/cancellations", headers=_auth(mint_token(me)))
+        assert r.json()["state"] == "CANCEL_REQUESTED"
+
+    monkeypatch.setattr(worker_main, "run_job", then_stop)
+    assert await run_once(worker_engine, d, "w-ask")
+    assert await _state(admin_engine, tid) == ("CANCELLED", "done")
+
+
+async def test_stop_again_ends_a_task_nobody_is_running(
+    client: httpx.AsyncClient, admin_engine: AsyncEngine, mint_token: MintToken
+) -> None:
+    me = uuid.uuid4()
+    tid = await _seed(admin_engine, me, state="CANCEL_REQUESTED", job_state="done")
+    async with admin_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO task_events (task_id, seq, type, payload) "
+                "VALUES (:t, 3, 'task.cancel_requested', '{}'::jsonb)"
+            ),
+            {"t": tid},
+        )
+    r = await client.post(f"/v1/tasks/{tid}/cancellations", headers=_auth(mint_token(me)))
+    assert r.status_code == 202 and r.json()["state"] == "CANCELLED"
+    assert (await _state(admin_engine, tid))[0] == "CANCELLED"

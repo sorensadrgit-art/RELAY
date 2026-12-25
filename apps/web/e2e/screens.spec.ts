@@ -72,7 +72,7 @@ const ROUTES: [string, string, (page: Page) => Promise<void>][] = [
   ["task-partial", `/task/${TASK.id}`, (p) => expect(p.getByRole("row", { name: /fee/i })).toContainText("Not published")],
   ["activity", "/activity", (p) => expect(p.getByRole("link", { name: RUNNING.objective })).toBeVisible()],
   ["saved", "/saved", (p) => expect(p.getByRole("link", { name: TASK.objective })).toBeVisible()],
-  ["settings", "/settings", (p) => expect(p.getByText("12 of 200")).toBeVisible()],
+  ["settings", "/settings", (p) => expect(p.getByText("200 actions, $5.00")).toBeVisible()],
 ];
 
 for (const width of WIDTHS) {
@@ -89,7 +89,7 @@ for (const width of WIDTHS) {
     if (width === 1440) {
       // Review Focus 2: Settings with large text at 200 % zoom still fits and keeps 44 px targets.
       await page.goto("/settings");
-      await page.getByText("12 of 200").waitFor();
+      await page.getByText("200 actions, $5.00").waitFor();
       await page.evaluate(() => {
         document.documentElement.dataset.text = "large";
         document.documentElement.style.zoom = "2";

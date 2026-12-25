@@ -59,6 +59,17 @@ describe("TaskPage", () => {
     expect(statuses[0]).toHaveTextContent(/Partial/);
   });
 
+  it("takes the lost-connection message away once an update arrives", async () => {
+    api.listEvents
+      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockResolvedValue([ev(1, "task.received"), ev(2, "task.running")]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument(), { timeout: 3000 });
+  });
+
   it("keeps a textual status when the task ends without a receipt", async () => {
     api.listEvents
       .mockResolvedValueOnce([ev(1, "task.received"), ev(2, "task.running"), ev(3, "task.cancelled", { status: "CANCELLED" })])

@@ -26,6 +26,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   const [task, setTask] = useState<TaskRead | null>(null);
   const [events, setEvents] = useState<TaskEventRead[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [lost, setLost] = useState<string | null>(null); // the last poll failed; the next may not
   const after = useRef(0);
   const terminal = events.find((e) => TERMINAL_TYPES.has(e.type));
   const receipt = (terminal?.payload as { receipt?: ReceiptData } | undefined)?.receipt ?? null;
@@ -50,6 +51,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
       if (stop) return;
       try {
         const batch = await listEvents(id, after.current);
+        setLost(null);
         if (batch.length) {
           after.current = batch[batch.length - 1]!.seq;
           // Dedupe by seq: strict-mode double effects and a poll in flight at unmount replay a batch.
@@ -60,7 +62,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         }
         if (batch.some((e) => TERMINAL_TYPES.has(e.type))) return;
       } catch (e) {
-        setError(e instanceof Error ? e.message : "Lost connection");
+        setLost(e instanceof Error ? e.message : "Lost connection");
       }
       setTimeout(tick, POLL_MS);
     }
@@ -95,7 +97,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
           </button>
         )}
       </div>
-      {error && <Alert>{error}</Alert>}
+      {(error ?? lost) && <Alert>{error ?? lost}</Alert>}
       {typeof question === "string" && (
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}

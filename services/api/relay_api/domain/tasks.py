@@ -180,21 +180,18 @@ async def cancel_task(conn: AsyncConnection, task_id: UUID) -> CancellationRead:
     if row is None:
         raise ApiError(404, "NOT_FOUND", "Task not found")
     current, revision = TaskState(row.state), int(row.revision)
-    if current is TaskState.CANCEL_REQUESTED:
-        at = await conn.scalar(
-            text(
-                "SELECT at FROM task_events WHERE task_id = :t AND type = 'task.cancel_requested' "
-                "ORDER BY seq DESC LIMIT 1"
-            ),
-            {"t": task_id},
-        )
-        return CancellationRead(state=current, acknowledged_at=cast(datetime, at))
-    if current not in CANCELLABLE_STATES:
-        raise ApiError(409, "NOT_CANCELLABLE", "The task has already finished")
-    await set_state(conn, task_id, current, revision, TaskState.CANCEL_REQUESTED)
-    seq = await append_event(conn, task_id, "task.cancel_requested", {})
+    if current is not TaskState.CANCEL_REQUESTED:
+        if current not in CANCELLABLE_STATES:
+            raise ApiError(409, "NOT_CANCELLABLE", "The task has already finished")
+        await set_state(conn, task_id, current, revision, TaskState.CANCEL_REQUESTED)
+        revision += 1
+        await append_event(conn, task_id, "task.cancel_requested", {})
     acknowledged_at = await conn.scalar(
-        text("SELECT at FROM task_events WHERE task_id = :t AND seq = :s"), {"t": task_id, "s": seq}
+        text(
+            "SELECT at FROM task_events WHERE task_id = :t AND type = 'task.cancel_requested' "
+            "ORDER BY seq DESC LIMIT 1"
+        ),
+        {"t": task_id},
     )
     job_states = (
         await conn.execute(
@@ -204,7 +201,7 @@ async def cancel_task(conn: AsyncConnection, task_id: UUID) -> CancellationRead:
     leased = "leased" in set(job_states)
     state = TaskState.CANCEL_REQUESTED
     if not leased:  # nobody is running it: finish here and retire the job
-        await mark_cancelled(conn, task_id, revision + 1)
+        await mark_cancelled(conn, task_id, revision)
         await conn.execute(
             text("UPDATE jobs SET state = 'done' WHERE task_id = :t AND state <> 'done'"),
             {"t": task_id},

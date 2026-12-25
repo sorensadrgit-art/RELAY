@@ -40,6 +40,9 @@ def idempotency_key(idempotency_key: Annotated[str | None, Header()] = None) -> 
     return idempotency_key
 
 
+MAX_SEQ = 2**31 - 1  # task_events.seq is an integer column
+
+
 def engine(request: Request) -> AsyncEngine:
     eng: AsyncEngine | None = request.app.state.engine
     if eng is None:
@@ -104,9 +107,9 @@ async def get_events(
     request: Request,
     principal: Annotated[Principal, Depends(current_principal)],
     eng: Annotated[AsyncEngine, Depends(engine)],
-    after: Annotated[int, Query(ge=0)] = 0,
+    after: Annotated[int, Query(ge=0, le=MAX_SEQ)] = 0,
     limit: Annotated[int, Query(ge=1, le=500)] = 100,
-    last_event_id: Annotated[int | None, Header(ge=0)] = None,
+    last_event_id: Annotated[int | None, Header(ge=0, le=MAX_SEQ)] = None,
 ) -> Response:
     """JSON page by default; with Accept: text/event-stream an SSE stream that resumes
     from Last-Event-ID (or ?after) and closes after a terminal-state event."""

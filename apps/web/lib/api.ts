@@ -30,17 +30,23 @@ export function message(error: unknown, status: number): string {
   return e?.message ?? `Request failed (${status})`;
 }
 
+let unanswered: { request: string; key: string } | null = null;
+
 export async function createTask(
   objective: string,
   contextUrl?: string,
   artifactIds: string[] = [],
 ): Promise<TaskRead> {
+  // Sent again after a lost response, the same request keeps its key, so it never makes a second
+  // task. Once a task was made, or the request changed, it is a new one.
+  const request = JSON.stringify([objective, contextUrl, artifactIds]);
+  if (unanswered?.request !== request) unanswered = { request, key: crypto.randomUUID() };
   const { data, error, response } = await client.POST("/v1/tasks", {
-    // One key per submit: a retry of the same submit never makes a second task.
-    headers: { "Idempotency-Key": crypto.randomUUID() },
+    headers: { "Idempotency-Key": unanswered.key },
     body: { objective, context_url: contextUrl || null, context_artifact_ids: artifactIds },
   });
   if (!data) throw new Error(message(error, response.status));
+  unanswered = null;
   return data;
 }
 

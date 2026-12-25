@@ -74,7 +74,7 @@ export function ContextUpload({
         className="min-h-11 text-sm text-muted file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-elevated file:px-4 file:font-medium file:text-foreground disabled:cursor-not-allowed"
       />
       <p id={`${id}-hint`} className="text-sm text-muted">
-        {busy ? "Uploading…" : full ? "Up to 5 screenshots." : "PNG, JPEG or WebP, up to 10 MB each. Kept for 24 hours."}
+        {busy ? "Uploading…" : full ? "Up to 5 screenshots." : "PNG, JPEG or WebP, up to 10 MB each. Uploaded as soon as you choose it, deleted when the task ends or after 24 hours. RELAY cannot read screenshots yet."}
       </p>
       {artifacts.length > 0 && (
         <ul className="flex flex-wrap gap-2">

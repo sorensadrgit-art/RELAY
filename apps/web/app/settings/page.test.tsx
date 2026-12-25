@@ -67,7 +67,10 @@ describe("SettingsPage", () => {
   it("shows the profile, usage and preferences, and is axe clean", async () => {
     const { container } = render(<SettingsPage />);
     expect(await screen.findByText(OWNER)).toBeInTheDocument();
-    expect(await screen.findByText("12 of 200")).toBeInTheDocument();
+    // The count is for the month, the limit for one task: never one "of" the other.
+    expect(await screen.findByText("12")).toBeInTheDocument();
+    expect(screen.queryByText("12 of 200")).not.toBeInTheDocument();
+    expect(screen.getByText("200 actions, $5.00")).toBeInTheDocument();
     expect(screen.getByText("$0.45")).toBeInTheDocument();
     // period_start is a UTC day boundary; it must not slip to the previous day in western zones
     expect(screen.getByText("12/1/2026")).toBeInTheDocument();

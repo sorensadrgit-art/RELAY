@@ -63,7 +63,11 @@ async def event_stream(
     last_sent = time.monotonic()
     while True:
         async with owner_transaction(engine, owner_id) as conn:
+            # State first: a task that ends between the two reads still has its event to send.
+            state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": task_id})
             batch = await list_events(conn, task_id, last, STREAM_BATCH)
+        if not batch and (state is None or state in TERMINAL_STATES):
+            return  # deleted, or the client has already seen the last event
         for event in batch:
             yield format_sse(event)
             last = event.seq

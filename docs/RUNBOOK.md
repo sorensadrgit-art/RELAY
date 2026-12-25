@@ -7,10 +7,10 @@ here is offline by default: mock model, fixture search, browser off, no paid cal
 
 | where | start | stop |
 |---|---|---|
-| local | `uv run uvicorn relay_api.main:create_app --factory --port 8000` and `RELAY_WORKER_DATABASE_URL=... uv run python -m relay_worker.main` | Ctrl-C; the worker finishes or abandons its current lease (30 s) |
+| local | `RELAY_DATABASE_URL=<admin url of an empty Postgres 17 database> scripts/dev.sh` migrates, sets the two app roles' passwords, starts API, worker and web app with test pages, and prints a token to paste at <http://localhost:3000/signin> | Ctrl-C stops all three |
 | staging | `docker compose -f deploy/staging/compose.yml --env-file deploy/staging/.env up -d --build` | `... down` (keeps the `relay_db` volume); `... down -v` destroys data, ask first |
 
-Health: `curl -fs http://127.0.0.1:8000/v1/health`. Smoke after a bring-up: `RELAY_SMOKE_TOKEN=<jwt> uv run python scripts/staging_smoke.py http` then `docker compose -f deploy/staging/compose.yml logs --no-color api worker > staging.log && uv run python scripts/staging_smoke.py logs staging.log`. Token verification in staging needs `RELAY_JWT_JWKS_URL` (hosted issuer) or `RELAY_JWT_DEV_PUBLIC_KEY_PEM`; the API refuses to start without one. Migrations run in the `migrate` service before
+Health: `curl -fs http://127.0.0.1:8000/v1/ready` (the API answers and reaches its database; `/v1/health` checks only the process). Smoke after a bring-up: `RELAY_SMOKE_TOKEN=<jwt> uv run python scripts/staging_smoke.py http` then `docker compose -f deploy/staging/compose.yml logs --no-color api worker > staging.log && uv run python scripts/staging_smoke.py logs staging.log`. Token verification in staging needs `RELAY_JWT_JWKS_URL` (hosted issuer) or `RELAY_JWT_DEV_PUBLIC_KEY_PEM`; the API refuses to start without one. Migrations run in the `migrate` service before
 api/worker start; locally run `uv run python -m relay_api.migrate upgrade` with the admin URL.
 
 ## Kill switches
@@ -106,6 +106,22 @@ locked runtime package is missing from it. CI attaches it to every run as the `s
 Python part has no licenses or hashes, and system packages in the images are not listed.
 Licences are in [DEPENDENCIES.md](DEPENDENCIES.md); after a dependency change, run
 `uv run python scripts/dependencies.py` and read its "for a person to look at" list.
+
+## Repository settings for the owner to decide
+
+These are GitHub settings, not files, so no pull request can change them. State read on
+2026-12-25; each can be undone the same way.
+
+- **Auto-merge: recommended off** (now on). The `main` ruleset asks for `tests-ok` and resolved
+  threads, but for no approval, and a review that has not arrived yet leaves no thread. So with
+  auto-merge on, a pull request merges as soon as CI passes: number 29 merged before its Codex
+  review, which then found two serious bugs. Settings > General > Pull Requests > clear "Allow
+  auto-merge". Merging by hand still works.
+- **Provider keys: recommended in a protected environment** (now repository secrets). Old CI runs
+  from before pull request 29 still contain the live job, and a re-run uses the old workflow
+  file, so it would probably spend quota (not tested; do not re-run them). To close that: create
+  an environment with yourself as required reviewer, store the Gemini and Tavily keys there, name
+  it in the jobs of `live.yml`, then remove the repository secrets.
 
 ## The live benchmark (one run, by hand)
 

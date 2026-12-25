@@ -186,12 +186,13 @@ jobs:
           # Later steps (logs, tear down) interpolate the same variables: ephemeral
           # random passwords and a public key, so the job env may carry them.
           for v in POSTGRES_PASSWORD RELAY_API_DB_PASSWORD RELAY_WORKER_DB_PASSWORD; do
+            echo "::add-mask::${!v}"
             echo "$v=${!v}" >> "$GITHUB_ENV"
           done
           { echo "RELAY_JWT_DEV_PUBLIC_KEY_PEM<<PEM_EOF"; echo "$RELAY_JWT_DEV_PUBLIC_KEY_PEM"; echo "PEM_EOF"; } >> "$GITHUB_ENV"
           docker compose -f deploy/staging/compose.yml up -d --build
-          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8000/v1/health && break; sleep 2; done
-          curl -fs http://127.0.0.1:8000/v1/health
+          for i in $(seq 1 90); do curl -fs http://127.0.0.1:8000/v1/ready && break; sleep 2; done
+          curl -fs http://127.0.0.1:8000/v1/ready
       - name: Smoke (health, task round trip, events, receipt, cancel, 401)
         run: RELAY_SMOKE_TOKEN="$(jq -r .token tok.json)" uv run python scripts/staging_smoke.py http
       - name: No objective or page text in container logs
@@ -204,7 +205,7 @@ jobs:
           compose="docker compose -f deploy/staging/compose.yml"
           RELAY_SMOKE_TOKEN="$(jq -r .token tok.json)"; export RELAY_SMOKE_TOKEN
           check() { uv run python scripts/staging_smoke.py "$1" recovery.json; }
-          healthy() { for i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/v1/health && return; sleep 2; done; return 1; }
+          healthy() { for i in $(seq 1 60); do curl -fs http://127.0.0.1:8000/v1/ready && return; sleep 2; done; return 1; }
           check finished
           $compose kill worker
           check queued
@@ -302,8 +303,8 @@ jobs:
           export RELAY_JWT_DEV_PUBLIC_KEY_PEM="$(jq -r .public_pem tok.json)"
           RELAY_API_DATABASE_URL=postgresql+asyncpg://relay_api:relay_api_ci@localhost:5432/relay_test             nohup uv run uvicorn relay_api.main:create_app --factory --port 8000 > api.log 2>&1 &
           RELAY_WORKER_DATABASE_URL=postgresql+asyncpg://relay_worker:relay_worker_ci@localhost:5432/relay_test           RELAY_FIXTURE_WEB=1 nohup uv run python -m relay_worker.main > worker.log 2>&1 &
-          for i in $(seq 1 30); do curl -fs localhost:8000/v1/health && break; sleep 1; done
-          curl -fs localhost:8000/v1/health
+          for i in $(seq 1 30); do curl -fs localhost:8000/v1/ready && break; sleep 1; done
+          curl -fs localhost:8000/v1/ready
       - name: Build the web app and run Playwright
         working-directory: apps/web
         run: |

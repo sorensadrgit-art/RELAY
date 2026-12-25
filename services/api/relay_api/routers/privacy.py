@@ -17,7 +17,7 @@ async def post_export(
     principal: Annotated[Principal, Depends(current_principal)],
     eng: Annotated[AsyncEngine, Depends(engine)],
 ) -> ExportRead:
-    async with owner_transaction(eng, principal.owner_id) as conn:
+    async with owner_transaction(eng, principal.owner_id, snapshot=True) as conn:
         return await privacy.export(conn, principal.owner_id)
 
 

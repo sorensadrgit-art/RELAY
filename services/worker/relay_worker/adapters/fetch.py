@@ -5,6 +5,7 @@ the body is streamed and cut at max_bytes, and only text types are accepted."""
 
 import asyncio
 import hashlib
+import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urljoin
@@ -34,6 +35,12 @@ class FetchResult:
     sha256: str
     retrieved_at: datetime
     hops: list[str]
+    charset: str | None = None  # as the server labels it
+
+
+def _charset(content_type: str) -> str | None:
+    found = re.search(r"(?i)\bcharset\s*=\s*[\"']?([\w.:-]+)", content_type)
+    return found[1].lower() if found else None
 
 
 async def safe_public_fetch(
@@ -97,6 +104,7 @@ async def safe_public_fetch(
                         sha256=hashlib.sha256(body).hexdigest(),
                         retrieved_at=datetime.now(UTC),
                         hops=hops,
+                        charset=_charset(response.headers.get("content-type", "")),
                     )
     except httpx.HTTPError as exc:  # unreachable, reset, timed out: skip the page
         raise FetchError("FETCH_TRANSPORT", type(exc).__name__) from exc

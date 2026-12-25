@@ -21,7 +21,7 @@ the isolation review in the Plan 4 report.
 ```sh
 cp deploy/staging/.env.example deploy/staging/.env   # then replace every value
 docker compose -f deploy/staging/compose.yml --env-file deploy/staging/.env up -d --build
-curl -fs http://127.0.0.1:8000/v1/health
+curl -fs http://127.0.0.1:8000/v1/ready
 ```
 
 Put a TLS-terminating reverse proxy in front of 127.0.0.1:8000 before exposing it.

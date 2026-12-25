@@ -26,6 +26,17 @@ PERMISSIVE = {
     "MIT-0",
     "PSF-2.0",
 }
+# What a package carries inside it under another licence than it declares, read from the installed
+# files. A unit test scans the Python licence files for copyleft wording this list does not name.
+BUNDLED = [
+    ("lxml", "GNU libiconv in the built wheel: LGPL-2.1", "API and worker"),
+    (
+        "next",
+        "`@vercel/og`: MPL-2.0; many smaller libraries, each with its LICENSE file",
+        "web app",
+    ),
+    ("playwright", "a Node.js binary with its own list of licences", "worker (browser off)"),
+]
 
 
 class Package(NamedTuple):
@@ -96,13 +107,21 @@ def render() -> str:
         "(`npm audit`, runtime, high and above) on every CI run |",
         "| rollback | revert the lockfile change; both installs are frozen to the lockfile |",
         "| not covered | development tools, system packages in the container images, the Chromium "
-        "build Playwright downloads, the terms of Gemini and Tavily |",
+        "and ffmpeg builds Playwright downloads, the Node.js that runs the web app, the terms of "
+        "Gemini and Tavily |",
         "",
         f"## Licences for a person to look at ({len(look)})",
         "",
-        "Everything else is under a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and alike).",
+        "Every other package declares a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and",
+        "alike). What some of them carry inside is in the next table.",
         "",
         *_table(look),
+        "",
+        f"## Other licences inside a package ({len(BUNDLED)})",
+        "",
+        "| package | carries | used by |",
+        "|---|---|---|",
+        *(f"| {name} | {carries} | {used} |" for name, carries, used in BUNDLED),
         "",
         f"## Python: API and worker ({len(python)})",
         "",

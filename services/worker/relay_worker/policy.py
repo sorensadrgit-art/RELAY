@@ -151,7 +151,11 @@ def _ip_literal(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | No
         return None
 
 
+# Global by the registry, but they lead to IPv4 or local hosts: NAT64, IPv4-compatible, site-local.
+_NOT_PUBLIC = [ipaddress.ip_network(n) for n in ("64:ff9b::/96", "::/96", "fec0::/10")]
+
+
 def _is_public(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
-    return ip.is_global and not ip.is_multicast
+    return ip.is_global and not ip.is_multicast and not any(ip in net for net in _NOT_PUBLIC)

@@ -10,7 +10,7 @@ user-facing text, codes and <=500-char excerpts."""
 
 import asyncio
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -30,7 +30,7 @@ from relay_api.telemetry import annotate, span
 from relay_worker.adapters.extract import extract_text, model_document, own_words
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
-from relay_worker.intent import interpret
+from relay_worker.intent import apply_plan, context_and_answers
 from relay_worker.policy import (
     TOOL_RESERVE_CENTS,
     PolicyController,
@@ -135,9 +135,18 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
         if started is None:
             return
         run, intent = started
-        if intent is None:
-            intent = await interpret(conn, job.task_id, deps.model)
-            if intent is None:  # NEEDS_INPUT or BLOCKED: interpret() wrote the state and event
+        context, answers = await context_and_answers(conn, job.task_id)
+    if intent is None:
+        # No transaction is open while the model thinks (up to 20 s): Stop needs the task row.
+        proposed = await _unless_cancelled(
+            deps.model.propose_intent(run.objective, context, answers), cancel
+        )
+        async with engine.begin() as conn:
+            if await _revoked(conn, job.task_id, cancel) or proposed is None:
+                return  # run_once ends a task that was asked to stop
+            await heartbeat(conn, job.id, job.leased_by, lease_s=30)
+            intent = await apply_plan(conn, job.task_id, proposed)
+            if intent is None:  # NEEDS_INPUT or BLOCKED: apply_plan() wrote the state and event
                 return
             cost = deps.model.estimate_cost_cents(run.objective)
             if cost:
@@ -606,6 +615,19 @@ async def _revoked(conn: AsyncConnection, task_id: UUID, cancel: asyncio.Event) 
         if state == TaskState.CANCEL_REQUESTED:
             cancel.set()
     return cancel.is_set()
+
+
+async def _unless_cancelled[T](work: Coroutine[Any, Any, T], cancel: asyncio.Event) -> T | None:
+    """The result of `work`, or None as soon as cancellation is requested."""
+    call = asyncio.ensure_future(work)
+    waiter = asyncio.ensure_future(cancel.wait())
+    try:
+        await asyncio.wait({call, waiter}, return_when=asyncio.FIRST_COMPLETED)
+        return call.result() if call.done() else None
+    finally:
+        for pending in (call, waiter):
+            pending.cancel()
+        await asyncio.gather(call, waiter, return_exceptions=True)
 
 
 async def _fetch_or_cancel(
