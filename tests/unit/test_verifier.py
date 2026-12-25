@@ -464,6 +464,9 @@ def _free(field: str, excerpt: str, value: str = "free") -> bool:
         "| Admission | Free |",
         "The museum is free to visit",
         "Admission is free. Free parking.",
+        "Admission is free to the public",
+        "Admission is free every day",
+        "Admission is free for everyone",
     ],
 )
 def test_free_confirms_a_price_when_the_text_ties_it_to_that_fee(value: str, excerpt: str) -> None:
@@ -527,6 +530,11 @@ def test_a_negated_free_never_confirms_a_price(excerpt: str) -> None:
         "Admission is free on Sundays",
         "Free admission with a city pass",
         "Admission is free the first Friday of the month",
+        "Admission is free for all visitors on Sundays",
+        "Admission is free to visit with a paid pass",
+        "Admission is free for everyone with a paid pass",
+        "Admission is free every day except Monday",
+        "Admission is free to all on weekends",
     ],
 )
 def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt: str) -> None:
@@ -539,6 +547,7 @@ def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt
     [
         ("children_admission_fee", "Adults $30, children under 5 free", True),
         ("child_fee", "Free admission for children", True),
+        ("child_fee", "Free admission for children under 5", True),
         ("child_fee", "Kids\nFree", True),
         ("senior_fee", "Adults $30, children under 5 free", False),
         ("adult_fee", "Adults $30 children free", False),
@@ -595,6 +604,12 @@ def test_two_ways_to_say_free_agree() -> None:
         ("Admission is free for all visitors", "Admission is free", True),
         ("Welcome! Admission is free. Parking is $15.", "Admission is free", True),
         ("Parking is free. Admission is free.", "Parking is free", False),
+        ("Admission is free\nfor members only", "Admission is free", False),
+        ("Free admission\non Sundays", "Free admission", False),
+        ("Admission is free\nwith a city pass", "Admission is free", False),
+        ("Admission is free\n(members only)", "Admission is free", False),
+        ("Admission is free\nfor all visitors\non Sundays", "Admission is free", False),
+        ("Admission is free\nfor everyone", "Admission is free", True),
     ],
 )
 def test_a_quote_cannot_leave_out_the_words_that_limit_it(

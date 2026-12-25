@@ -49,18 +49,43 @@ _CLAUSE = re.compile(rf"[;!?\n|]|\.(?!\d)|,(?!\d|{_CONDITION})|\b(?:but|while|al
 
 
 def quoted_free(field: str, excerpt: str, document: str) -> bool:
-    """The excerpt says it, and still does with the rest of its lines on the page: the model
-    picks the quote, and "Admission is free" may continue "for members"."""
+    """The excerpt says it, and still does with the rest of its statement on the page: the
+    model picks the quote, and "Admission is free" may continue "for members", even on the
+    next line."""
     if not says_free(field, excerpt):
         return False
     at = document.find(excerpt)
     while at >= 0:
-        end = document.find("\n", at + len(excerpt))
-        start = document.rfind("\n", 0, at) + 1
-        if says_free(field, document[start : end if end >= 0 else None]):
+        if says_free(field, _statement(document, at, at + len(excerpt))):
             return True
         at = document.find(excerpt, at + 1)
     return False
+
+
+# A line that continues the statement above it instead of starting a new one.
+_CONTINUES = re.compile(
+    r"\s*(?:\(|(?:for|on|with|when|if|except|until|only|during|after|before)\b)", re.IGNORECASE
+)
+
+
+def _statement(document: str, start: int, end: int) -> str:
+    """The lines the quote sits on, plus the lines that continue its condition: a qualifier
+    on the next line ("Admission is free\\nfor members only") still limits the free statement.
+    A continuation joins with a space so it stays in the same clause; any other line keeps
+    its newline and stays a clause of its own."""
+    start = document.rfind("\n", 0, start) + 1
+    stop = document.find("\n", end)
+    stop = len(document) if stop < 0 else stop
+    text = document[start:stop]
+    while stop < len(document):
+        nxt = document.find("\n", stop + 1)
+        line_end = len(document) if nxt < 0 else nxt
+        line = document[stop + 1 : line_end]
+        if not _CONTINUES.match(line):
+            break
+        text += " " + line
+        stop = line_end
+    return text
 
 
 def says_free(field: str, excerpt: str) -> bool:
@@ -128,14 +153,36 @@ def _is_subject(before: list[str], items: set[str], audience: set[str]) -> bool:
     return not between or between[0] in links or before[at] in {"under", "younger"}
 
 
+# Words that join or qualify the audience itself ("for children under 5", "for all ages").
+_AUDIENCE_LINKS = frozenset(
+    "and or the all of a an aged age ages under over up to years old only".split()
+)
+
+
 def _unconditional(after: list[str], audience: set[str]) -> bool:
+    """Every word after "free" must belong to an unrestricted statement: a suffix that goes
+    on to name a time, a payment or another eligibility ("for all visitors on Sundays",
+    "to visit with a paid pass") leaves the general price unconfirmed."""
     if not after:
         return True
     first, rest = after[0], after[1:]
     if first == "for":
-        return any(t in _EVERYONE or _AUDIENCE.get(t) in audience for t in rest)
+        allowed = _EVERYONE | _AUDIENCE.keys() | _AUDIENCE_LINKS
+        return (
+            bool(rest)
+            and all(t in allowed or t.isdigit() for t in rest)
+            and any(t in _EVERYONE or _AUDIENCE.get(t) in audience for t in rest)
+        )
     if first == "to":
-        return bool(rest) and rest[0] in _EVERYONE | {"visit", "enter", "attend", "the", "our"}
+        if rest[:1] and rest[0] in {"visit", "enter", "attend"}:
+            return _unconditional(rest[1:], audience)
+        return (
+            bool(rest)
+            and all(t in _EVERYONE or t in {"the", "our"} for t in rest)
+            and any(t in _EVERYONE for t in rest)
+        )
     if first in {"every", "all"}:
-        return rest[:1] in (["day"], ["year"])
-    return first in {"and", "daily", "always", "year-round"}
+        return rest in (["day"], ["year"], ["year", "round"], ["day", "of", "the", "year"])
+    if first in {"and", "daily", "always", "year-round"}:
+        return _unconditional(rest, audience)
+    return False
