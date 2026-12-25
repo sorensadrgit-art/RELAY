@@ -7,11 +7,13 @@ their field was asked for. Any HTTP error, bad JSON or schema miss degrades to
 MalformedOutput / no claims, never an exception. Nothing here logs prompts or replies.
 The API key travels in a header, never in the URL.
 
-A transient status (429, 5xx) is retried twice with a short growing wait. CALL_BUDGET_S
+A transient status (429, 5xx) is retried twice with a short growing wait, unless Google says
+the daily quota is gone or asks for a wait the call does not have. CALL_BUDGET_S
 bounds the requests and the waits together, because the intent call runs without a heartbeat
 under a 30 s job lease; spreading calls under a per-minute quota is the caller's job
 (scripts/benchmark.py --rpm, --tpm). `calls`
-and `failures` count requests and final failure reasons (status words only), so a
+and `failures` count requests and final failure reasons (status words only: which quota ran
+out, or why the model stopped), so a
 rate-limited extraction can be told apart from a page without facts. `input_tokens` is what
 Gemini's tokens-per-minute limit counts: the prompt size each reply reports, or an estimate
 for a request that got no count."""
@@ -19,6 +21,7 @@ for a request that got no count."""
 import asyncio
 import json
 import random
+import re
 from collections import Counter
 from typing import Any
 
@@ -35,6 +38,7 @@ RETRY_DELAYS_S = (1.0, 2.0)
 # One call, retries and waits included. Past the 30 s job lease another worker would take the
 # job, and nothing renews the lease while the intent call holds the task row.
 CALL_BUDGET_S = 20.0
+PER_DAY, PER_MINUTE = " per day", " per minute"
 CHARS_PER_TOKEN = 3  # estimate for a request without a count; low, so pacing errs on slow
 
 # responseSchema (this OpenAPI subset) is deprecated in favour of responseFormat but still
@@ -99,6 +103,71 @@ CLAIMS_INSTRUCTION = (
 )
 
 
+def _error(r: httpx.Response) -> dict[str, Any]:
+    try:
+        error = r.json()["error"]
+    except (KeyError, TypeError, ValueError):
+        return {}
+    return error if isinstance(error, dict) else {}
+
+
+def _details(r: httpx.Response) -> list[dict[str, Any]]:
+    details = _error(r).get("details")
+    return [d for d in details if isinstance(d, dict)] if isinstance(details, list) else []
+
+
+def _quota(r: httpx.Response) -> str:
+    """Which quota a 429 is about, from google.rpc.QuotaFailure. Google's error page does not
+    promise this detail for generateContent, so an absent or odd one just says nothing."""
+    violations = [v for d in _details(r) for v in _list(d.get("violations")) if isinstance(v, dict)]
+    ids = " ".join(str(v.get("quotaId")) for v in violations)
+    return PER_DAY if "PerDay" in ids else PER_MINUTE if "PerMinute" in ids else ""
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _asked_wait_s(r: httpx.Response) -> float:
+    """google.rpc.RetryInfo.retryDelay ("37.5s"), or 0."""
+    for d in _details(r):
+        if found := re.fullmatch(r"(\d+(?:\.\d+)?)s", str(d.get("retryDelay"))):
+            return float(found[1])
+    return 0.0
+
+
+def _failure(r: httpx.Response) -> str:
+    status = _error(r).get("status")
+    named = f"http {r.status_code} {status}" if status else f"http {r.status_code}"
+    return named + (_quota(r) if r.status_code == 429 else "")
+
+
+def _answer(reply: Any) -> Any:
+    """The parsed JSON answer, or a str saying why there is none. A thinking part is not the
+    answer, and the answer may arrive in several parts."""
+    try:
+        candidate = reply["candidates"][0]
+        parts = candidate["content"]["parts"]
+        answer = json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
+        return answer if isinstance(answer, dict) else "unparseable reply"
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        pass
+    try:
+        if blocked := (reply.get("promptFeedback") or {}).get("blockReason"):
+            return f"blocked {_code(blocked)}"
+        finish = _code(reply["candidates"][0]["finishReason"])
+        return "unparseable reply" if finish == "STOP" else f"finish {finish}"
+    except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+        return "unparseable reply"
+
+
+def _code(value: Any) -> str:
+    """An enum word from the reply; anything else (it could be text) is not repeated."""
+    if not re.fullmatch(r"[A-Z_]{1,40}", str(value)):
+        raise ValueError("not a code")
+    return str(value)
+
+
 class GeminiModelProvider:
     def __init__(
         self,
@@ -143,38 +212,38 @@ class GeminiModelProvider:
             "generationConfig": {
                 "responseMimeType": "application/json",
                 "responseSchema": schema,
-                "temperature": 0,
             },
         }
         estimate = (len(instruction) + len(text)) // CHARS_PER_TOKEN
+        clock = asyncio.get_running_loop().time
+        ends = clock() + self._budget_s
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=30) as client:
                 self.calls += 1
                 self.input_tokens += estimate  # before the wait: a cut-off call was sent too
                 r = await client.post(self._url, headers=self._headers, json=body)
                 for delay in self._retry_delays:
-                    if r.status_code not in RETRY_STATUSES:
+                    if r.status_code not in RETRY_STATUSES or _quota(r) == PER_DAY:
                         break
-                    await asyncio.sleep(delay * random.uniform(1, 1.25))  # noqa: S311 - jitter
+                    jittered = delay * random.uniform(1, 1.25)  # noqa: S311 - jitter
+                    wait = max(jittered, _asked_wait_s(r))
+                    if clock() + wait >= ends:
+                        break  # no time to retry: report this status, not a timeout
+                    await asyncio.sleep(wait)
                     self.calls += 1
                     self.input_tokens += estimate
                     r = await client.post(self._url, headers=self._headers, json=body)
         except httpx.HTTPError as exc:
             return f"transport {type(exc).__name__}"
         if r.status_code != 200:
-            try:
-                status = r.json()["error"]["status"]
-            except (KeyError, TypeError, ValueError):
-                return f"http {r.status_code}"
-            return f"http {r.status_code} {status}"
+            return _failure(r)
         try:
             self.input_tokens += int(r.json()["usageMetadata"]["promptTokenCount"]) - estimate
         except (KeyError, TypeError, ValueError):
             pass  # keep the estimate
         try:
-            reply = r.json()["candidates"][0]["content"]["parts"][0]["text"]
-            return json.loads(reply)
-        except (KeyError, IndexError, TypeError, ValueError):
+            return _answer(r.json())
+        except ValueError:
             return "unparseable reply"
 
     async def propose_intent(

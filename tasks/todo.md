@@ -215,10 +215,17 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Pull request 30 (follow-up to 28): an email address below "free" no longer withdraws it, and two lines below the quote are read instead of one, which closes "Admission is free / Plan your visit / Adults $25" (open on `main` until then)
 - [x] Decided 2026-12-25, reversible: several parking rates in one sentence and newsletter text below "free" still withdraw it. Codex broke both exceptions three times ("Parking $15 per car, $25 per ticket"); a missed "free" costs one answer, a wrong one is a false VERIFIED
 - [x] Pull request 30 merged as `949f91d` (2026-12-25); `main` CI 12 of 12 (run 51772414979); live benchmark runs started so far: 0
-- [ ] **HELD, approval 3** Owner: the next three items together
-- [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
-- [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
-- [ ] **HELD** Owner: go for one live run (start `Live benchmark` with `rpm`, `tpm` and the page cap from the limits)
+- [x] Offline readiness, second pass (2026-12-25): the run stops itself when a key, credit or daily quota is gone (it used to score the outage as wrong answers); search failures are visible; why the model gave no answer is named; `temperature` removed as Google asks; inputs and keys checked before anything is sent; time budget 60 minutes instead of 35, so a worst-case run fits; `--plan` turns the owner's limits into the start command; rehearsed end to end with fake Gemini and Tavily servers
+- [x] Procedure for the one run, abort criteria and readout: docs/HANDOFF.md, "First real score"
+
+The only gate before the first real score, in this order:
+
+- [ ] **HELD 1** Owner: no-billing Gemini key saved as `RELAY_GEMINI_API_KEY` (GitHub Actions secret)
+- [ ] **HELD 2** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day and how many are left today)
+- [ ] **HELD 3** Owner: explicit go for one live run
+
+After it:
+
 - [ ] First real held-out score read out per the plan (eleven live runs so far, none measured quality)
 - [ ] Fix what it shows, test-first
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure

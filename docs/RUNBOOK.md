@@ -105,6 +105,20 @@ in `postgres:17` and the Python base image included: renew them at least monthly
 locked runtime package is missing from it. CI attaches it to every run as the `sbom` artifact. The
 Python part has no licenses or hashes, and system packages in the images are not listed.
 
+## The live benchmark (one run, by hand)
+
+Not before the owner has confirmed the three items under "Unblock checklist" in
+[HANDOFF.md](HANDOFF.md). The procedure, the abort criteria and how to read the result are there
+under "First real score". In short: `scripts/benchmark.py --plan <requests/min> <tokens/min>
+<requests left today>` prints the start command; start one run on `main`; it stops itself when a
+key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means there is no score.
+
+| exit | meaning |
+|---|---|
+| 0 | all cases ran, no false VERIFIED. Not yet a met gate: read the report |
+| 1 | a false VERIFIED, or the harness failed |
+| 3 | cases were not run (time, or a provider stopped it): no score |
+
 ## Observability
 
 - Exporter: `RELAY_OTEL_EXPORTER=none|console|otlp`, `RELAY_OTEL_ENDPOINT=http://collector:4318/v1/traces`.

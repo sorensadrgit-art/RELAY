@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from relay_worker.verification.free import AUDIENCE as _AUDIENCE
 from relay_worker.verification.free import means_free
@@ -245,33 +245,111 @@ def pace_delay(
     return max(0.0, need_s - elapsed_s)
 
 
+class Ran(NamedTuple):
+    """What one case spent, and the provider failures it met."""
+
+    calls: int
+    tokens: int
+    failed: Sequence[str] = ()
+
+
+# No later case can get past these: a rejected key, no credits, no such model, the day's quota
+# gone, Tavily's plan used up (432, 433).
+FATAL = re.compile(r"http (401|402|403|404|432|433)\b|per day$")
+# The model answered, only not usefully: that is a result to score, not an outage.
+MODEL_SIDE = ("finish ", "blocked ", "unparseable")
+MAX_FAILING_CASES = 5  # in a row
+COOLDOWN_S = 60.0  # both providers count their rate limits per minute
+
+
+def stop_reason(failed: Sequence[str], failing_cases: int) -> str | None:
+    """Why the run should start no more cases, or None. Going on would spend the quota that is
+    left and score the outage as wrong answers."""
+    if fatal := next((f for f in failed if FATAL.search(f)), None):
+        return f"{fatal}: no later case can succeed"
+    if failing_cases >= MAX_FAILING_CASES:
+        return f"provider trouble in {failing_cases} cases in a row, last {failed[0]}"
+    return None
+
+
 async def drive(
     cases: list[dict[str, Any]],
-    run_case: Callable[[dict[str, Any]], Awaitable[tuple[int, int]]],
-    on_case_done: Callable[[int], None],
+    run_case: Callable[[dict[str, Any]], Awaitable[Ran]],
+    on_case_done: Callable[[int, str | None], None],
     *,
     rpm: float | None = None,
     tpm: float | None = None,
     budget_s: float | None = None,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
-) -> int:
-    """Run the cases in order and return how many were not run. `run_case` returns the model
-    calls it made and their input tokens; the pacing wait falls between cases, so it never
-    counts as task latency or eats a task's deadline. `on_case_done` gets the number of cases
-    still to run after every case, so a report exists however the run ends. No
-    case starts once budget_s is spent."""
+) -> tuple[int, str | None]:
+    """Run the cases in order; return how many were not run and, if a provider stopped the run,
+    why. The pacing wait falls between cases, so it never counts as task latency or eats a
+    task's deadline; a case that met a per-minute limit is followed by a full minute.
+    `on_case_done` gets the number of cases still to run and the stop reason after every case,
+    so a report exists however the run ends. No case starts once budget_s is spent."""
     start = clock()
+    failing_cases = 0
     for i, case in enumerate(cases):
         if budget_s is not None and clock() - start >= budget_s:
-            return len(cases) - i
+            return len(cases) - i, None
         t0 = clock()
-        calls, tokens = await run_case(case)
+        ran = await run_case(case)
         left = len(cases) - i - 1
-        on_case_done(left)
-        if left and (delay := pace_delay(calls, rpm, clock() - t0, tokens, tpm)):
+        outages = [f for f in ran.failed if not f.startswith(MODEL_SIDE)]
+        failing_cases = failing_cases + 1 if outages else 0
+        why = stop_reason(outages, failing_cases)
+        on_case_done(left, why)
+        if why:
+            return left, why
+        delay = pace_delay(ran.calls, rpm, clock() - t0, ran.tokens, tpm)
+        if any("http 429" in f for f in outages):
+            delay = max(delay, COOLDOWN_S)
+        if left and delay:
             await sleep(delay)
-    return 0
+    return 0, None
+
+
+@dataclass(frozen=True)
+class LivePlan:
+    command: str | None  # None: these limits cannot finish a run
+    warnings: list[str]
+
+
+# Model requests of one full run, smoke included (docs/HANDOFF.md, "What one live run costs").
+MIN_REQUESTS, MAX_REQUESTS = 102, 402
+LIVE_MINUTES = 60  # --max-minutes in live.yml
+MAX_PAGE_CHARS, FEW_PAGE_CHARS, MIN_PAGE_CHARS = 60_000, 20_000, 1_000
+
+
+def live_plan(rpm_limit: int, tpm_limit: int, rpd_left: int) -> LivePlan:
+    """The inputs of the one live run, from the project's limits. Pacing averages over a case,
+    so it aims at two thirds of the requests and half the tokens; a page may take a quarter."""
+    rpm, tpm, cap = min(30, rpm_limit * 2 // 3), tpm_limit // 2, min(MAX_PAGE_CHARS, tpm_limit // 4)
+    no = []
+    if rpd_left < MIN_REQUESTS:
+        no.append(f"{rpd_left} requests left today, a run needs at least {MIN_REQUESTS}: wait for")
+        no[-1] += " the reset at midnight Pacific"
+    if rpm < 2:
+        no.append(f"{rpm_limit} requests a minute are too few for a run")
+    if cap < MIN_PAGE_CHARS:
+        no.append(f"{tpm_limit} tokens a minute do not fit one page")
+    if no:
+        return LivePlan(None, no)
+    warnings = []
+    if rpd_left < MAX_REQUESTS:
+        warnings.append(
+            f"the quota may run out today: {rpd_left} requests left, a run can need {MAX_REQUESTS}"
+        )
+    if MAX_REQUESTS / rpm > LIVE_MINUTES:
+        warnings.append(
+            f"at {rpm} requests a minute a worst-case run passes {LIVE_MINUTES} minutes and ends "
+            "INCOMPLETE"
+        )
+    if cap < FEW_PAGE_CHARS:
+        warnings.append(f"pages are cut to {cap} characters, which can cost facts")
+    inputs = f"-f rpm={rpm} -f tpm={tpm} -f max_page_chars={cap}"
+    return LivePlan(f"gh workflow run live.yml --ref main {inputs}", warnings)
 
 
 def _claim_correctness(total: list[Outcome]) -> str:
@@ -298,6 +376,7 @@ def summarize(
     touched: int = 0,
     input_tokens: Sequence[int] = (),
     cut_pages: Sequence[int] = (),
+    stopped: str | None = None,
 ) -> str:
     lines = []
     ran = sum(len(outs) for outs in by_type.values())
@@ -305,6 +384,7 @@ def summarize(
         lines += [
             f"INCOMPLETE: {not_run} of {ran + not_run} cases not run; no gate can be read from "
             "this report",
+            *([f"stopped early: {stopped}"] if stopped else []),
             "",
         ]
     lines += ["| type | n | correct | incorrect | false VERIFIED |", "|---|---|---|---|---|"]
