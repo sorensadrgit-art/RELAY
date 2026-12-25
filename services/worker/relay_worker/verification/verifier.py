@@ -185,7 +185,9 @@ _GAP = r"(?:\s?[.\-\u2010-\u2013]\s?|\s)?"
 _EXTENSION = re.compile(
     r"(?:\b(?:ext|extension|option|opt|press)\b|\bx(?=\s?\d)|#)[.:]?\s*#?(\d+)", re.IGNORECASE
 )
-_PHONE_RE = re.compile(rf"(?<!\d)(?:\+?1{_GAP})?\(?\d{{3}}\)?{_GAP}\d{{3}}{_GAP}\d{{4}}(?!\d)")
+# Another country's calling code is part of the number: +91 717-412-5300 is not a US phone.
+_CODE = rf"(?:\+?1{_GAP}|(?:\+|011{_GAP})\d{{1,3}}{_GAP})"
+_PHONE_RE = re.compile(rf"(?<!\d){_CODE}?\(?\d{{3}}\)?{_GAP}\d{{3}}{_GAP}\d{{4}}(?!\d)")
 
 
 _PRICED_NAME = re.compile(
@@ -210,8 +212,8 @@ _DASHES = re.compile(r"[\u2010-\u2015\u2212]")
 _YEARS = r"(?:years?|yrs?)\b"
 _AGE = re.compile(
     rf"(?:\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
-    r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)\d{1,3}"
-    rf"(?:(?:\s*(?:-|to)\s*\d{{1,3}}|{PLUS})(?=[\s):,]+(?:(?:from|under|over|up to|only) )?"
+    r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)(?<!usd)(?<!usd\s)\d{1,3}"
+    rf"(?:(?:\s*(?:-|to)\s*\d{{1,3}}|{PLUS})(?=[\s):]+(?:(?:from|under|over|up to|only) )?"
     r"(?:usd?\s?)?[$\u20ac\u00a3]?\s?\d)"
     rf"|(?:\s*(?:-|to)\s*\d{{1,3}}|\+)?\s*{_YEARS}"
     r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger)))"
@@ -224,7 +226,7 @@ _RANGE = re.compile(rf"{_NUMBER}(?:\s*(?:-|to)\s*{_NUMBER})?")
 def without_ages(text: str) -> str:
     """The 18-64 taken out of "Adults 18-64: $29"; the text itself when nothing else is left.
     A bare "18-64" or "18+" is an age only right before a price: "29+ plus $3" is a price."""
-    text = _DASHES.sub("-", text)
+    text = re.sub(r"\s+", " ", _DASHES.sub("-", text))
     rest = _AGE.sub(" ", text)
     return rest if re.search(r"\d", rest) else text
 

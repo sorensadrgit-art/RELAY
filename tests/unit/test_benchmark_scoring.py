@@ -1374,3 +1374,24 @@ def test_a_booking_fee_is_never_taken_for_the_price(lead: str, price: str, unit:
     if not (price.startswith(("under", "over")) and unit in ("", " per person")):  # an age then
         assert _one("adult_fee", "$3", given).false_verified
         assert normalize(given, "money") == "29.00"
+
+
+@pytest.mark.parametrize(
+    "join", [", $3 booking fee", " plus $3 fee", "; $3 booking fee", " ($3 fee)"]
+)
+@pytest.mark.parametrize(
+    "price",
+    ["USD 29-34", "USD  29-34", "USD 29+", "US$29-34", "29-34", "29+", "$29 to 34", "USD 29"],
+)
+@pytest.mark.parametrize("lead", ["", "Adults ", "Adults 18-64: "])
+def test_a_fee_after_a_marked_price_is_not_the_price(lead: str, price: str, join: str) -> None:
+    given = lead + price + join
+    assert _one("adult_fee", "$3", given).false_verified
+    assert normalize(given, "money") == "29.00"
+
+
+@pytest.mark.parametrize(
+    "given", ["+91 717-412-5300", "+917174125300", "+44 (717) 412-5300", "011 91 717 412 5300"]
+)
+def test_the_number_of_another_country_is_another_number(given: str) -> None:
+    assert _one("phone", "717-412-5300", given).false_verified

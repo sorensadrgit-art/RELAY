@@ -1475,3 +1475,20 @@ def test_a_price_range_is_not_an_age(money: str) -> None:
         assert normalize(f"Adults 29-34{more}", "money") == "29.00"
         assert normalize(f"Adults 18-64: 29-34{more}", "money") == "29.00"
     assert normalize(f"{money} plus $3 booking fee", "money") == "29.00"
+
+
+@pytest.mark.parametrize("code", ["+91 ", "+91-", "+91", "+7 ", "+353 ", "011 91 ", "011-91-"])
+def test_a_calling_code_is_part_of_the_number(code: str) -> None:
+    foreign = f"{code}717-412-5300"
+    assert same_fact_key(foreign, "phone") != same_fact_key("+1 717-412-5300", "phone")
+    assert not _stated("phone", "717-412-5300", f"Call {foreign} today")
+    assert not _stated("phone", foreign, "Call 717-412-5300 today")
+    assert _stated("phone", foreign, f"Call {foreign} today")
+
+
+@pytest.mark.parametrize(
+    "us", ["+1 717-412-5300", "+17174125300", "1-717-412-5300", "+1 (717) 412-5300"]
+)
+def test_the_us_calling_code_changes_nothing(us: str) -> None:
+    assert same_fact_key(us, "phone") == same_fact_key("717-412-5300", "phone")
+    assert _stated("phone", us, "Call 717-412-5300") and _stated("phone", "717-412-5300", us)
