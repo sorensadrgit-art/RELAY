@@ -1219,3 +1219,103 @@ def test_every_mix_with_another_day_or_time_is_wrong() -> None:
     texts += _hours_mix(RIGHT_DAYS, RIGHT_TIMES, ["; closed Sundays", " by appointment"])
     passed = [t for t in texts if not _hours(t, SIX_DAYS).false_verified]
     assert not passed, (len(passed), len(texts), passed[:8])
+
+
+def _one(field: str, want: str, given: str) -> Outcome:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {field: want}}}
+    return score(case, "VERIFIED", {field: given}, None)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "No charge",
+        "no cost",
+        "There is no entrance fee",
+        "No admission fee.",
+        "No fee",
+        "There is no charge for admission",
+        "Free (no tickets required)",
+        "Free, tickets not required",
+        "Free; reservations are required",
+        "Free (timed tickets recommended)",
+    ],
+)
+def test_no_fee_is_free(given: str) -> None:
+    assert _one("admission", "free", given).correct
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "No charge for members",
+        "There is no entrance fee on Sundays",
+        "No parking fee",
+        "No additional fee",
+        "No booking fee",
+        "Free for members, no tickets required",
+        "No refunds",
+        "There is an entrance fee",
+        "No charge for children",
+    ],
+)
+def test_no_fee_for_some_or_for_something_else_is_not_free(given: str) -> None:
+    assert _one("admission", "free", given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "$29-34",
+        "$29 - $34",
+        "$29\u201334",
+        "$29 to $34",
+        "from $29",
+        "Starting at $29",
+        "up to $29",
+        "$29 off",
+        "$29 discount",
+        "not $29",
+        "at least $29",
+        "more than $29",
+        "$29+",
+        "29-34",
+    ],
+)
+def test_a_range_or_limit_is_not_the_price(given: str) -> None:
+    assert _one("adult_fee", "$29.00", given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "$29",
+        "29.00",
+        "US$29",
+        "$29/person",
+        "$29 per adult",
+        "Adults 18-64: $29",
+        "$29 (ages 13+)",
+        "Ages 13 and up $29",
+        "$29 plus tax",
+        "$29 ($26 for members)",
+        "$29 for ages 13 to 64",
+        "Adults over 18: $29",
+        "13 to 64: $29",
+        "From 13 to 64 years: $29",
+    ],
+)
+def test_the_usual_ways_to_write_a_price_are_right(given: str) -> None:
+    assert _one("adult_fee", "$29.00", given).correct
+
+
+def test_a_link_is_the_same_page_in_any_case() -> None:
+    want = "https://www.arlingtoncemetery.mil/Visit"
+    assert _one("destination_url", want, want.lower()).correct
+    assert _one("destination_url", want, want.lower() + "/other").false_verified
+
+
+def test_a_phone_number_may_come_with_an_extension_or_hours() -> None:
+    for more in (" (Mon-Fri 9-5)", " ext. 5", ", option 2"):
+        assert _one("phone", "717-412-5300", "(717) 412-5300" + more).correct
+        assert _one("phone", "717-412-5300", "(717) 412-5301" + more).false_verified

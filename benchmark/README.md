@@ -72,7 +72,9 @@ after normalization; a multi-word phrase matches inside un-negated model text. A
 is compared by its street line (house number to street type, "St" as "Street"), without city and
 ZIP, when the answer is an address and nothing more: a name before it, a suite, cross street, city,
 state, ZIP and country after it. Under `location` or `venue` it answers for the same institution only, and a
-second street address contradicts the right one. Opening hours are compared by their days and times,
+second street address contradicts the right one. A range, a limit or a discount
+("$29-34", "from $29") is not the price it mentions, "no entrance fee" is free, a phone number may
+come with an extension, and a link is the same in any letter case. Opening hours are compared by their days and times,
 with the day a field name gives (`wednesday_hours`), when the answer holds nothing else; more than
 one time range is wrong, and closing on other days is fine. Right hours without the expected days are
 missing, not false. Every expected

@@ -9,10 +9,12 @@ from relay_worker.verification.verifier import (
     Claim,
     EvidenceRecord,
     VerifiedClaim,
+    _amounts_in,
     build_receipt,
     classify_source,
     kind_for,
     normalize,
+    value_kind,
     verify_claims,
 )
 
@@ -1279,3 +1281,77 @@ def test_a_hostile_page_is_checked_quickly(page: str) -> None:
         docs={DOC_SHA: page},
     )
     assert time.perf_counter() - t0 < 5
+
+
+def _stated(field: str, value: str, excerpt: str) -> bool:
+    ev = evidence(excerpt)
+    [v] = verify(
+        [claim(field, value, ev).model_copy(update={"kind": value_kind(field, value)})],
+        ev,
+        docs={DOC_SHA: excerpt},
+    )
+    return v.supported
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "Adults 18-64: $29",
+        "Ages 13 and up $29",
+        "Ages 13+: $29",
+        "65 & older $29.00",
+        "Adults (18 and over): 29 dollars",
+    ],
+)
+def test_an_age_in_a_price_claim_is_not_the_price(value: str) -> None:
+    assert normalize(value, "money") == "29.00"
+    assert _stated("adult_fee", value, f"General admission. {value}.")
+    other_age = value.replace("18", "21").replace("13", "16").replace("65", "62")
+    assert not _stated("adult_fee", other_age, f"General admission. {value}.")
+    other_price = value.replace("29", "31")
+    assert not _stated("adult_fee", other_price, f"General admission. {value}.")
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("$29-34", "29.00"),
+        ("$29/person", "29.00"),
+        ("29 (plus $3 fee)", "29.00"),
+        ("USD 29", "29.00"),
+        ("$1,250.50", "1250.50"),
+        ("US$29", "29.00"),
+        ("2 for $50", "2.00"),
+    ],
+)
+def test_the_first_price_in_a_claim_is_still_its_price(value: str, expected: str) -> None:
+    assert normalize(value, "money") == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "page"),
+    [
+        ("717-412-5300 (Mon-Fri 9-5)", "Call 717-412-5300 (Mon-Fri 9-5)."),
+        ("(717) 412-5300 ext. 12", "Phone (717) 412-5300 ext. 12"),
+        ("717-412-5300, option 2", "717-412-5300, option 2"),
+        ("1-800-275-8777 (1-800-ASK-USPS)", "Call 1-800-275-8777 (1-800-ASK-USPS)"),
+        ("717-412-5300", "Call 717\u2011412\u20115300 today"),
+        ("717-412-5300", "Call (717) 412 - 5300 today"),
+    ],
+)
+def test_a_phone_number_with_words_around_it_is_still_that_number(value: str, page: str) -> None:
+    assert _stated("phone", value, page)
+    assert not _stated("phone", value.replace("5300", "5301").replace("8777", "8778"), page)
+
+
+def test_an_extension_or_second_number_must_be_on_the_page_too() -> None:
+    assert not _stated("phone", "717-412-5300 ext. 13", "Phone 717-412-5300 ext. 12")
+    assert not _stated("phone", "717-412-5300 or 212-555-0100", "Phone 717-412-5300")
+
+
+def test_a_long_run_of_digits_is_read_in_reasonable_time() -> None:
+    began = time.perf_counter()
+    for text in ("9" * 20000, "1," * 10000, "9 " * 10000):
+        _amounts_in(text + "x")
+        normalize(text + "x", "phone")
+    assert time.perf_counter() - began < 1

@@ -138,6 +138,26 @@ _ENTRY_TERMS = re.compile(
     r"\bwith (?:an? )?(?:free )?(?:advance |timed[ -]?|entry )*(?:reservations?|tickets?)\b", re.I
 )
 
+# "Free, timed tickets required": how to get in, not what it costs.
+_TICKET_NOTE = re.compile(
+    r"(?<![\s,;(])[\s,;(]+(?:no )?(?:advance |timed[ -]?|entry )*(?:tickets?|reservations?)"
+    r"(?: are| is)?(?: not)? (?:required|needed|necessary|recommended)[).]*$",
+    re.I,
+)
+_NO_FEE = re.compile(
+    r"(?:there (?:is|are) )?no (?:(?:admission|entrance|entry) )?(?:fees?|charges?|cost)"
+    r"(?: (?:for (?:admission|entry)|to (?:enter|visit)))?\.?",
+    re.I,
+)
+# A range, a limit or a discount is not the price it mentions.
+_NOT_THE_PRICE = re.compile(
+    r"\b(?:from|starting (?:at|from)|up to|at (?:least|most)|(?:more|less) than|over|not|save)\s+"
+    r"(?:us)?[$\u20ac\u00a3]\s?\d"
+    r"|(?:[$\u20ac\u00a3]\s?|^(?!.*[$\u20ac\u00a3])\s*)\d[\d,]*(?:\.\d+)?\s*"
+    r"(?:\+|(?:-|\u2013|\u2014|to)\s*[$\u20ac\u00a3]?\d|(?:off|discount)\b)",
+    re.I,
+)
+
 
 def _identity(field: str) -> set[str]:
     words = field.lower().split("_")
@@ -442,7 +462,8 @@ def _lacks_days(got: str, want: str, kind: Kind) -> bool:
 
 def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
     if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
-        return means_free("admission", _ENTRY_TERMS.sub("", got).strip())
+        got = _TICKET_NOTE.sub("", _ENTRY_TERMS.sub("", got)).strip()
+        return means_free("admission", got) or _NO_FEE.fullmatch(got) is not None
     if kind == "text" and want[:1].isdigit() and _street_line(want):
         return _same_address(got, want)
     if kind == "text" and (due := _opening(want)) and (said := _opening(got)):
@@ -452,6 +473,10 @@ def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)
     if kind == "money" and len({normalize(a, kind) for a in _AMOUNTS.findall(got)}) > 1:
         return False  # "$29 for members, $35 for others" is not the answer "$29"
+    if kind == "money" and _NOT_THE_PRICE.search(got):
+        return False
+    if kind == "url":  # a site that tells /Visit from /visit does not use both for one page
+        return g.lower() == w.lower()
     if not g or kind != "text" or g == w:
         return bool(g) and g == w
     # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to
