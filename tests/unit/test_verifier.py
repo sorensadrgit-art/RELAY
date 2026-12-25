@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -1492,3 +1493,132 @@ def test_a_calling_code_is_part_of_the_number(code: str) -> None:
 def test_the_us_calling_code_changes_nothing(us: str) -> None:
     assert same_fact_key(us, "phone") == same_fact_key("717-412-5300", "phone")
     assert _stated("phone", us, "Call 717-412-5300") and _stated("phone", "717-412-5300", us)
+
+
+NO_FEE = (  # each says that admission is free
+    "There is no entrance fee",
+    "There's no admission fee",
+    "There are no entrance fees",
+    "No entry fee",
+    "No entrance fee is charged",
+    "There is no general admission charge",
+    "There is no charge for admission",
+)
+
+
+@pytest.mark.parametrize("field", ["admission_fee", "entrance_fee", "adult_fee", "admission"])
+@pytest.mark.parametrize("value", ["free", "$0", "There is no entrance fee", "No admission fee"])
+@pytest.mark.parametrize("words", NO_FEE)
+def test_no_entrance_fee_means_admission_is_free(words: str, value: str, field: str) -> None:
+    assert _free(field, f"{words}.", value)
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        " to the museum.",
+        " for all visitors.",
+        " every day.",
+        ", donations welcome.",
+        ". Parking is $15.",
+        ".\nFree parking",
+        "\nFree parking",
+        ".\nOpen daily 9 to 5",
+    ],
+)
+def test_no_entrance_fee_may_stand_beside_what_free_may(rest: str) -> None:
+    assert _free("admission_fee", f"There is no entrance fee{rest}")
+    assert _free("admission_fee", f"Admission is free{rest}")
+
+
+# Every phrasing that must not confirm "free", said the other way.
+LIMITED = [
+    line.strip().replace(" / ", "\n")
+    for line in [
+        *REVIEWED["admission_fee"].strip().splitlines(),
+        *SECOND_REVIEW.strip().splitlines(),
+        *(f"Admission is free. {line.strip()}" for line in THIRD_REVIEW.strip().splitlines()),
+        *(
+            f"Admission is free {limit}"
+            for limit in (
+                "for members",
+                "for children under 5",
+                "on Sundays",
+                "with a city pass",
+                "the first Friday of the month",
+                "every day except Monday",
+                "after 5 pm",
+                "in winter",
+                "\nfor members only",
+                "\non Sundays",
+            )
+        ),
+    ]
+]
+SAID_AS_NO_FEE = [
+    re.sub(r"admission is free|free admission(?! offer)", words, line, flags=re.IGNORECASE)
+    for line in LIMITED
+    for words in ("there is no entrance fee", "no admission fee")
+    if re.search(r"admission is free|free admission(?! offer)", line, re.IGNORECASE)
+]
+
+
+@pytest.mark.parametrize("excerpt", SAID_AS_NO_FEE)
+def test_no_entrance_fee_has_the_limits_of_free(excerpt: str) -> None:
+    for value in ("free", "There is no entrance fee", "No admission fee"):
+        assert not _free("admission_fee", excerpt, value)
+        assert not _free("admission", excerpt, value)
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "There is no fee",
+        "There is no parking fee",
+        "There is no booking fee",
+        "There is no additional entrance fee",
+        "There is no separate admission fee for the exhibition",
+        "There is no entrance fee for the garden",
+        "There is no entrance fee increase this year",
+        "There are no entrance fee refunds",
+        "No entrance fee waivers",
+        "No entrance fee-free days",
+        "It is not true that there is no entrance fee",
+        "If there is no entrance fee, enjoy",
+        "Is there no entrance fee?",
+        "There is no entrance fee, but a vehicle pass is required",
+        "There is no entrance fee, but a $30 vehicle permit is required",
+        "There is no entrance fee. Vehicles pay $30.",
+        "There is no entrance fee for walkers and cyclists",
+        "Is there an entrance fee? No, but entry is $5 for cars",
+        "There is no entrance fee discount",
+    ],
+)
+def test_other_ways_to_have_no_fee_do_not_make_admission_free(excerpt: str) -> None:
+    assert not _free("admission_fee", excerpt)
+    assert not _free("adult_fee", excerpt)
+
+
+@pytest.mark.parametrize("field", ["parking_fee", "certificate_fee", "ferry_adult_fee"])
+def test_no_entrance_fee_says_nothing_about_another_fee(field: str) -> None:
+    assert not _free(field, "There is no entrance fee")
+
+
+def test_a_quote_cannot_cut_the_limit_off_no_entrance_fee() -> None:
+    quote, page = "There is no entrance fee", "There is no entrance fee on Sundays"
+    ev = evidence(quote)
+    for field, value in (("admission", quote), ("admission_fee", "free")):
+        [v] = verify([claim(field, value, ev)], ev, docs={DOC_SHA: page})
+        assert not v.supported
+
+
+def test_free_and_no_entrance_fee_agree() -> None:
+    intent = INTENT.model_copy(update={"success_predicate": ["admission_fee"]})
+    a, b = evidence("Admission is free"), evidence("There is no entrance fee")
+    claims = [
+        claim("admission_fee", "free", a),
+        claim("admission_fee", "There is no entrance fee", b),
+    ]
+    docs = {DOC_SHA: "Admission is free\nThere is no entrance fee"}
+    receipt = build_receipt(intent, verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW), None)
+    assert receipt.status == "VERIFIED"
