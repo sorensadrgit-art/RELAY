@@ -29,6 +29,11 @@ this was written. That commit patches the older "free" rule and has two valid P1
 open; both are fixed in this version, which merges it and keeps its tests. **Do not merge the
 pull request at `48408be`**: its `ci.yml` still starts a live run on every push to `main`. CI
 run 51758955984 (on `c1ce94a`) passed every job, including `staging` and Postgres 17.
+Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
+Pull request 29 was opened from the backup branch `backup/relay-646df6f-pr28-hold` at
+`646df6f`: this version without the merge of `48408be`. It fixes both open findings and its CI
+has no provider job, but it lacks the two-line limit fix. Auto-merge was turned off on both on
+2026-12-25 because the owner has not approved a merge. Merge one version, not both.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
