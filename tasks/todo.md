@@ -207,14 +207,14 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
 - [x] Combined version: local merge of `48408be` (merge commit `c033e0c`), both open Codex P1s on pull request 28 fixed
 - [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
-- [x] Both Codex P1s on pull request 29 (extras hiding a price, "open to cardholders") fixed test-first, in pull request 28; `main` still has them until it merges
+- [x] Both Codex P1s on pull request 29 (extras hiding a price, "open to cardholders") fixed test-first, in pull request 28
 - [x] Approval 1: owner go to push the combined version to pull request 28 (2026-12-25)
-- [ ] **HELD, approval 2** Owner: go to merge pull request 28 once updated, or close it
+- [x] Approval 2: owner go to merge pull request 28 (2026-12-25)
 - [ ] **HELD, approval 3** Owner: the next three items together
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)
 - [ ] **HELD** Owner: go for one live run (start `Live benchmark` with `rpm`, `tpm` and the page cap from the limits)
-- [ ] First real held-out score read out per the plan (ten live runs so far, none measured quality)
+- [ ] First real held-out score read out per the plan (eleven live runs so far, none measured quality)
 - [ ] Fix what it shows, test-first
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 

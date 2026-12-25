@@ -19,20 +19,14 @@ operator's view in `docs/RUNBOOK.md`.
 
 ## State of `main`
 
-`main` is `7db91fc` (2026-12-25) and carries Plans 1–6, the deferred-minors batches, the
-live-benchmark fixes and pull request 29 (the page-size cap, token pacing, a worker deadlock
-fix, the NAVIGATE destination fixes, "free" as a price, the scorer fixes, and live runs that
-only a person can start). Its code is identical to `646df6f`. **Status: held for the owner**,
-see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily.
-Pull request 29 merged by auto-merge at 10:05 UTC, from the owner's account, after auto-merge
-had been turned off at 10:03 UTC. The merge deleted the backup branch. The owner kept the merge.
-Codex then reported two valid P1s that are **on `main` now**: "Admission is free" stays confirmed
-next to "Non-members pay $25 including parking" or "Open to EBT cardholders".
-Not merged yet, on `claude/serene-clarke-wfz62l`: the fix for those two, a fix for a limit
-spread over two lines after a "free" quote, the extra tests from `48408be`, and these docs. They are pull request 28,
-which also merges `48408be`, the older version Codex left two P1 findings on; this version fixes
-both. Merging it needs its own owner go. Live run 51763349806 (on `48408be`) scored 0/100: Gemini
-returned 402 in all 100 cases.
+`main` carries Plans 1–6, the deferred-minors batches, the live-benchmark fixes and pull requests
+28 and 29 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
+destination fixes, "free" as a price, the scorer fixes, and live runs that only a person can
+start. **Status: held for the owner**, see "Unblock checklist". Pushes and merges no longer call
+Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29. Every review of the
+"free" rule so far has found new wordings, so check each confirmed "free" in the first live report.
+Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
