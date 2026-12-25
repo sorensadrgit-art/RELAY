@@ -505,3 +505,10 @@ async def test_the_model_is_told_how_long_a_quote_may_be() -> None:
     await _provider(transport).extract_claims("find", intent, PAGE)
     said = json.loads(seen[0].content)["systemInstruction"]["parts"][0]["text"]
     assert "at most 300 characters" in said
+
+
+def test_a_null_character_in_an_answer_is_dropped() -> None:
+    """Postgres stores none, so one would crash the job."""
+    text = '{"a": "x\\u0000y", "b": "\\\\u0000"}'
+    reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
+    assert gemini._answer(reply) == {"a": "xy", "b": "\\u0000"}

@@ -160,16 +160,27 @@ async def run(
     failures: Counter[str] = Counter()
     input_tokens: list[int] = []
     cut_pages: list[int] = []
-    cost = touched = 0
+    unread: Counter[str] = Counter()
+    case_lines: list[str] = []
+    cost = touched = unread_in = 0
 
     async def run_case(case: dict[str, Any]) -> Ran:
-        nonlocal cost, touched
+        nonlocal cost, touched, unread_in
         async with admin.begin() as conn:
             tid = await seed(conn, case)
         t0 = time.perf_counter()
         deps = deps_for_live(worker) if live else deps_for(case, worker)
         assert await run_once(worker, deps, f"bench:{case['id']}")  # noqa: S101
         latencies.append(time.perf_counter() - t0)
+        async with admin.begin() as conn:
+            # A crashed job is queued again. Left there, the next case would run it instead of its
+            # own, and every case from here on would be scored while still QUEUED.
+            crash = await conn.scalar(
+                text(
+                    "DELETE FROM jobs WHERE task_id = :t AND state <> 'done' RETURNING last_error"
+                ),
+                {"t": tid},
+            )
         async with admin.connect() as conn:
             receipt = (
                 await conn.execute(
@@ -197,23 +208,39 @@ async def run(
                 ),
                 {"t": tid},
             )
+            not_read = Counter(
+                f"http {r['http_status']}" if "http_status" in r else str(r.get("code"))
+                for r in await conn.scalars(
+                    text(
+                        "SELECT result FROM tool_actions WHERE task_id = :t "
+                        "AND state IN ('FAILED', 'DENIED') AND result IS NOT NULL"
+                    ),
+                    {"t": tid},
+                )
+            )
             if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
                 state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": tid})
-        status = receipt.status if receipt else str(state)
+        status = receipt.status if receipt else "CRASHED" if crash else str(state)
         confirmed = {c["field"]: c["value"] for c in (receipt.confirmed if receipt else [])}
         outcome = score(case, status, confirmed, last.get("stop_code") or last.get("code"))
         by_type.setdefault(case["task_type"], []).append(outcome)
         failed: Counter[str] = Counter()
         for provider in (deps.model, deps.search):
             failed.update(getattr(provider, "failures", {}))
+        if crash:  # the type only: the message can hold page text
+            failed[f"worker {str(crash).split(':')[0]}"] += 1
         failures.update(failed)
+        unread.update(not_read)
+        unread_in += bool(not_read)
         touched += bool(failed)
         input_tokens.append(int(getattr(deps.model, "input_tokens", 0)))
         cut_pages.append(int(cut or 0))
         why = outcome.reason + (f"; provider {', '.join(failed)}" if failed else "")
         why += f"; {cut} page(s) cut to fit the model" if cut else ""
+        why += f"; not read: {', '.join(not_read)}" if not_read else ""
+        case_lines.append(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})")
         # flushed per case: a killed run must not take its log lines with it
-        print(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})", flush=True)
+        print(case_lines[-1], flush=True)
         return Ran(int(getattr(deps.model, "calls", 0)), input_tokens[-1], tuple(failed))
 
     def report(not_run: int, stopped: str | None) -> str:
@@ -233,6 +260,9 @@ async def run(
             input_tokens=input_tokens,
             cut_pages=cut_pages,
             stopped=stopped,
+            unread=unread,
+            unread_in=unread_in,
+            case_lines=case_lines,
         )
 
     def write(not_run: int, stopped: str | None) -> None:
@@ -305,8 +335,11 @@ def main() -> int:
     false_verified = any(o.false_verified for o in outs)
     if args.live:
         ok = sum(o.correct for o in outs)
+        if md.startswith("INCOMPLETE"):
+            print(f"correct {ok} of the {len(outs)} cases that ran: not a score")
+            return 1 if false_verified else 3
         print(f"correct {ok}/{len(cases)} ({100 * ok / len(cases):.0f} %, target 90 %)")
-        return 1 if false_verified else 3 if len(outs) < len(cases) else 0
+        return int(false_verified)
     return 1 if false_verified or any(not o.correct for o in outs) else 0
 
 

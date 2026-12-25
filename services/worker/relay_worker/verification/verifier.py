@@ -6,7 +6,7 @@ document (provenance, not entailment). The receipt reports supported claims as
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
@@ -16,12 +16,20 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from relay_worker.providers.model import Intent
-from relay_worker.verification.free import FREE_EXTRA, FREE_VALUE, means_free, quoted_free
+from relay_worker.verification.free import (
+    FREE_EXTRA,
+    FREE_VALUE,
+    means_free,
+    names_in,
+    page_title,
+    quoted_free,
+)
 
 SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
 Kind = Literal["text", "date", "money", "url", "phone"]
 MAX_EVIDENCE_AGE = timedelta(hours=24)
 NOT_PUBLISHED = "Not published"
+OTHER_INSTITUTION = "page is about another institution"
 _REGISTRY = json.loads((Path(__file__).parent / "official_hosts.json").read_text(encoding="utf-8"))
 _MONTHS = {
     m: i
@@ -172,13 +180,11 @@ def same_fact_key(value: str, kind: Kind) -> str:
     return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
 
 
+_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|[A-Za-z]+\.? \d{1,2},? \d{4}")
+
+
 def _dates_in(text: str) -> set[str]:
-    found = set()
-    for m in re.finditer(
-        r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|[A-Za-z]+\.? \d{1,2},? \d{4}", text
-    ):
-        found.add(normalize(m[0], "date"))
-    return found
+    return {normalize(m[0], "date") for m in _DATE.finditer(text)}
 
 
 _GAP = r"(?:\s?[.\-\u2010-\u2013]\s?|\s)?"
@@ -288,11 +294,32 @@ def _whole_quotes(excerpt: str, document: str) -> list[str]:
     return found
 
 
+def _places_of(value: str, text: str) -> Iterator[re.Match[str]]:
+    """Where the value stands in the text, not as part of a longer number (9 is not in 9:30) or
+    word ("open" is not in "reopen")."""
+    if not value:
+        return iter(())
+    before = r"(?<!\w)(?<!\bnon-)" if value[:1].isalnum() else ""
+    before += r"(?<!\d[.,:/])" if value[:1].isdigit() else ""
+    after = r"(?!\w)" if value[-1:].isalnum() else ""
+    after += r"(?![.,:/]\d)" if value[-1:].isdigit() else ""
+    return re.finditer(before + re.escape(value) + after, text)
+
+
 def _has_text(value: str, text: str) -> bool:
-    """The value is in the text, and not as part of a longer number: 9 is not in 9:30."""
-    before = r"(?<!\d)(?<!\d[.,:/])" if value[:1].isdigit() else ""
-    after = r"(?!\d|[.,:/]\d)" if value[-1:].isdigit() else ""
-    return re.search(before + re.escape(value) + after, text) is not None
+    return any(True for _ in _places_of(value, text))
+
+
+# Turns the words after it around: "closed Tuesday" does not say "Tuesday" to days_open.
+_TURNS = re.compile(r"(?:\b(?:not|no|never|cannot|without|closed(?: on)?)|n['\u2019]t)\s$")
+
+
+def _says_text(claim: Claim, text: str) -> bool:
+    """The text has the value somewhere without a "not" or "closed" right before it, unless
+    "closed" is what the field asks for (closed_days)."""
+    places = _places_of(normalize(claim.value, "text"), text)
+    asked = "clos" in claim.field.lower()
+    return any(asked or not _TURNS.search(text[max(m.start() - 20, 0) : m.start()]) for m in places)
 
 
 def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> bool:
@@ -307,16 +334,51 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str, host: str) -> b
         return False
     if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
         return quoted_free(claim.field, excerpt, document, host)
+    if claim.kind == "text" and not _said_on_its_line(claim, excerpt, document):
+        return False
     return _states(claim, excerpt) and any(
         _states(claim, quote) for quote in _whole_quotes(excerpt, document)
     )
 
 
+def _said_on_its_line(claim: Claim, excerpt: str, document: str) -> bool:
+    """With the words before the quote on its line: the model picks where a quote starts."""
+    at = document.find(excerpt)
+    while excerpt and at >= 0:
+        start = max(document.rfind("\n", 0, at) + 1, at - 40)
+        if _says_text(claim, normalize(document[start : at + len(excerpt) + 1], "text")):
+            return True
+        at = document.find(excerpt, at + len(excerpt))
+    return False
+
+
+def _names_another(claim: Claim, site: str, document: str, compared: Collection[str]) -> bool:
+    """In a comparison, the page's address or title names the other institution and nothing on
+    the page names the one this field is about: the model put a fact under the wrong name."""
+    page = re.sub(r"[^a-z0-9]", "", site.lower())
+    mine = names_in(claim.field)
+    for other in compared:
+        theirs = names_in(other)
+        ours_only = [w for w in mine if w not in theirs]
+        theirs_only = [w for w in theirs if w not in mine]
+        if not ours_only or not theirs_only or not all(w in page for w in theirs_only):
+            continue
+        if all(w in page for w in ours_only):
+            continue
+        phrase = r"\b" + r"\W+".join(map(re.escape, ours_only)) + r"\b"
+        if not re.search(phrase, document, re.IGNORECASE):
+            return True
+    return False
+
+
 def _states(claim: Claim, excerpt: str) -> bool:
     quoted = _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
-        wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
-        return wanted <= _dates_in(excerpt)
+        dates = _dates_in(claim.value)
+        wanted = dates or {normalize(claim.value, "date")}
+        # "March 1 - June 30, 2027": the start has no year, so only the page's own words prove it.
+        more = dates and re.search(r"\d", _DATE.sub(" ", claim.value))
+        return wanted <= _dates_in(excerpt) and (not more or quoted)
     if claim.kind == "money":
         value = normalize(claim.value, "money")
         if value == "0.00":  # a bare 0 in the text can be anything
@@ -345,9 +407,11 @@ def verify_claims(
     *,
     now: datetime,
     denied_urls: frozenset[str] = frozenset(),
+    compared: Collection[str] = (),
 ) -> list[VerifiedClaim]:
     """denied_urls: normalized destinations the URL policy refused (private, local,
-    non-http). A page may link to them; RELAY never hands one to the user."""
+    non-http). A page may link to them; RELAY never hands one to the user.
+    compared: in a comparison, the names of the facts asked for."""
     out: list[VerifiedClaim] = []
     for claim in claims:
         ev = evidence_by_id.get(claim.evidence_id)
@@ -363,6 +427,8 @@ def verify_claims(
             reason = "excerpt not found in document"
         elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
             reason = "value not in excerpt"
+        elif _names_another(claim, f"{ev.url} {page_title(doc)}", doc, compared):
+            reason = OTHER_INSTITUTION
         else:
             reason = "supported by source text"
         out.append(
@@ -381,9 +447,16 @@ def build_receipt(
     by_field: dict[str, list[VerifiedClaim]] = {}
     for v in verified:
         by_field.setdefault(v.claim.field, []).append(v)
-    for items in by_field.values():
+    for made in by_field.values():
+        # A page about another institution says nothing about this field, for or against.
+        items = [v for v in made if v.reason != OTHER_INSTITUTION] or made
         supported = [v for v in items if v.supported]
-        values = {same_fact_key(v.claim.value, v.claim.kind) for v in supported}
+        values = {
+            "0.00"  # "free", "$0" and "Admission is free" are one answer
+            if means_free(v.claim.field, v.claim.value)
+            else same_fact_key(v.claim.value, v.claim.kind)
+            for v in supported
+        }
         if len(values) == 1 and len(supported) == len(items):
             confirmed.extend(_receipt_claim(v) for v in items)
         else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed

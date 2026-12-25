@@ -174,7 +174,9 @@ def _answer(reply: Any) -> Any:
     try:
         candidate = reply["candidates"][0]
         parts = candidate["content"]["parts"]
-        answer = json.loads("".join(p.get("text", "") for p in parts if not p.get("thought")))
+        said = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        # An escaped null character, which Postgres cannot store.
+        answer = json.loads(re.sub(r"(?<!\\)((?:\\\\)*)\\u0000", r"\1", said))
         return answer if isinstance(answer, dict) else "unparseable reply"
     except (AttributeError, KeyError, IndexError, TypeError, ValueError):
         pass

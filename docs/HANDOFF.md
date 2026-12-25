@@ -9,7 +9,7 @@ operator's view in `docs/RUNBOOK.md`.
 
 - Single engineering owner: the Claude Code session acting for the repository owner. No
   other implementation agent (Hermes, Factory) touches the code.
-- Every change lands through a `plan-*/...` branch, test-first (RED then GREEN), with an
+- Every change lands through a branch and pull request, test-first (RED then GREEN), with an
   independent whole-branch review before the PR. Merges to `main` need the owner's explicit
   approval; the `main` ruleset also requires the `tests-ok` check and every review thread
   resolved (the Codex bot comments on every PR).
@@ -24,9 +24,10 @@ operator's view in `docs/RUNBOOK.md`.
 destination fixes, "free" as a price, the scorer fixes, live runs that only a person can
 start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: held for the
 owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
-kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 38 (dependency register, whole-value
-quotes, field names, and how prices, phones, addresses and hours are read and scored) are merged
-too; the owner approved 38 by name.
+kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 39 (dependency register, whole-value
+quotes, field names, how prices, phones, addresses and hours are read and scored, and "there is no
+entrance fee" as free) are merged too; the owner approved 38 and 39 by name. The fixes from five
+parallel audits on 2026-12-25 (tasks/todo.md, last entry before the gate) follow in their own pull request.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
@@ -41,7 +42,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
 | Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all ten live runs on `gemini-3.5-flash-lite` (latest: 51763349806). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all ten live runs scored **0/100**: the first on a retired model, the other nine stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all eleven live runs scored **0/100**: the first on a retired model, the other ten stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -80,14 +81,15 @@ The older "21 Tavily credits, 60 to 90 Gemini calls" was for the first 21-case t
 
 Only a person starts a live run: the `Live benchmark` workflow (`live.yml`) has no other
 trigger, and `ci.yml` no longer uses the provider keys. `ci.yml` keeps `hosted-auth`, which signs
-in to the free Supabase project once per run.
+in to the free Supabase project once per run; since 2026-12-25 a failed check there fails CI, and
+only an unreachable Supabase is excused.
 
 ## How a live run behaves
 
 - **Rate limits.** `--rpm` waits between cases so model calls average at most that rate; the
-  wait is outside the task, so it does not count as latency. Inside a task a 429 or 5xx is
-  retried twice (about 1 s, then 2 s), and that wait does count. One call, retries included,
-  is cut off after 20 s so it stays inside the 30 s job lease. 402 and other 4xx are not
+  wait is outside the task, so it does not count as latency. Inside a task a 408, 429, 500, 502, 503 or
+  504 is retried twice (about 1 s, then 2 s), and that wait does count. One call, retries included,
+  is cut off after 20 s so it stays inside the 30 s job lease. 402 and the remaining 4xx are not
   retried, nor is a used-up daily quota, nor a 429 that asks for a longer wait than the call
   has. After a case that met a per-minute limit the harness waits a full minute.
 - **The run stops itself** when going on cannot help: at once on 401, 402, 403, 404, a used-up
@@ -137,9 +139,22 @@ in to the free Supabase project once per run.
   members" withdraws it. So do "no admission fee", "no entry charge" and "no charge for
   admission". Not covered, so still unconfirmed: "does not charge an entrance fee", "no fee to
   enter". Read every "free" fact in the first score by hand.
+- **A text value must stand on its own.** "open" is not confirmed by "reopen", nor "Tuesday" for
+  `days_open` by "closed Tuesday"; a "not", "no" or "closed" further away is not seen. A date
+  range whose start has no year must be quoted word for word.
+- **In a comparison a page answers only for its own institution**, when its address or title
+  names the other one and nothing on it names the claimed one. A page that mentions both is not
+  caught.
+- **Known to cost right answers, not false ones:** hours or a street written two ways by two
+  sources ("10 am - 5 pm", "10:00 am – 5:00 pm") count as a conflict; "15 March 2027" and dates
+  without a year are never confirmed; days and hours given in two fields miss `heldout-find-6`.
+- **A crash stays in its case.** A crashed job used to go back in the queue, and the next case ran
+  it instead of its own: one malformed link in a page left 8 of 12 rehearsed cases scored while
+  still `QUEUED`. The harness now drops the leftover job, the case reads `CRASHED`, and such links
+  are skipped. The report also lists every case and the pages that could not be read.
 - **A failed provider call is named.** The per-case line and the `provider failures:` line of
   the report give the status and how many cases it touched. If that line has anything but
-  `finish`, `blocked` or `unparseable`, the score includes provider trouble and is not a clean
+  `finish`, `blocked`, `unparseable`, `quote not on the page` or `claim ...`, the score includes provider trouble and is not a clean
   quality measurement.
 - **Time.** The report used to be written only at the end, so hitting the 40-minute job limit
   lost everything. It is now rewritten after every case; no case starts after 60 minutes, the
@@ -192,7 +207,8 @@ in to the free Supabase project once per run.
   this happens is unknown until the first real score.
 - **Known risk: one stray claim blocks a field.** If the model makes a claim no page supports
   (say, one park's fee read off another park's page), the receipt confirms nothing for that
-  field, even when another page proves it. That is deliberate and safe, and it costs score.
+  field, even when another page proves it. That is deliberate and safe, and it costs score. The
+  exception: in a comparison, a claim read off the other institution's page is ignored.
 - **Known risk: a third party naming itself.** A page can say it is the destination, and only
   the prompt argues against it. It cannot imitate the worker's own `Page address:` and
   `Page title:` lines, and `source_quality` on the receipt shows it is not official.
@@ -276,12 +292,29 @@ it needs about as many tokens as the page cap has characters.
 **2. Start exactly one run** on `main`, with the command from step 1. Just before: `main`'s
 latest CI is green, `gh run list --workflow live.yml` shows no run queued or in progress, and
 Tavily has about 101 credits left this month (81 expected, 101 at most; both estimates). The
-expected facts were read on 2026-12-24, and prices often change on 1 January: after that date,
-check every "wrong" price against the page before calling it an error.
+expected facts were read on 2026-12-24; for a run after 1 January, first do "Facts that age" below.
 
 Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above. The
 first step checks the inputs and that both keys are set, without sending anything; the second
 makes two model calls and one search, and a failure there ends the run.
+
+**Facts that age.** 63 of the 100 cases (48 pages) hold a price, fee, "free" or hours; the other 37
+hold only addresses, phone numbers and links. For a run after 1 January, re-read the pages by hand
+shortly before it, most likely to have changed first:
+
+1. Philadelphia Zoo hours (`find-4`, its question says "right now"); national park passes
+   (`find-15`); PA birth and death certificates (`find-8`, `extract-5`, `extract-7`, `compare-9`,
+   `compare-25`); CA birth record (`find-27`, `compare-25`); Liberty ferry (`find-10`, `compare-6`).
+2. The other price and hours pages, those used by several cases first.
+3. The pages that hold only "free".
+
+A changed page: correct the expectation **before** the run, from the page alone, in its own pull
+request with the quote and a new `as_of`. Never change an expectation for a run that has
+happened. For a mismatch found afterwards, open the page: it still shows the expected value, so
+the error is ours; it shows the model's value, so record "stale fact" with quote and date; it
+shows neither, so it counts as wrong. Check the "correct" answers on changed pages too: matching
+an outdated price is an error. Report the raw score first and the stale cases beside it. A false
+VERIFIED caused by a stale fact still fails the gate until the owner accepts it.
 
 **Abort criteria.** The run stops itself on the conditions under "The run stops itself". A
 person cancels it (`gh run cancel <run id>`) only when:
@@ -289,7 +322,8 @@ person cancels it (`gh run cancel <run id>`) only when:
 - a second `Live benchmark` run is queued or in progress, or it runs on another commit than
   intended;
 - the AI Studio or Tavily page shows any charge, or a project other than the free one in use;
-- a log line shows a key, page text or an objective (there should be none).
+- a log line shows a key, an objective, or page text beyond the short values a `FAIL` line compares
+  (`'$25' != '$29'`); those are expected.
 
 A false VERIFIED is not a reason to cancel: the gate is lost, but the full list of failures is
 what the fixes need.
@@ -303,9 +337,11 @@ green run means only that there was no false VERIFIED, not that a gate is met.
 
 | look at | good | if not |
 |---|---|---|
-| smoke, intent and claims | both `ok` | 402: the key is still billed. 400: move to `responseFormat`. 403: key restrictions. 404: model name. 429: quota. Report that, not a score |
+| smoke, intent and claims | both `ok` | 402: the key is still billed. 400: an invalid key can give it too, so check the key first, then move to `responseFormat`. 403: key restrictions. 404: model name. 429: quota. Report that, not a score |
 | first lines of the report | no `INCOMPLETE` | no gate can be read; report how many cases ran and the `stopped early:` reason |
 | `provider failures:` | absent, or only `finish`, `blocked`, `unparseable`, `quote not on the page`, `claim ...` | the score includes provider trouble: name the cases, do not claim a gate |
+| `pages not read:` | absent or few | sites refused the runner or were down: a fact missing in such a case is not the model's miss. Name the cases |
+| `statuses:` | no `CRASHED` | a bug of ours, named as `worker ...` under `provider failures:`; the other cases are not affected |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
 | correct | 90 or more of 100 | bucket the failures by reason and by task type; first look for `missing: destination_url` (conflicting pages), which is ours, not the model's |
 | `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |

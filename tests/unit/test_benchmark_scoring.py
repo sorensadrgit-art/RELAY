@@ -346,6 +346,7 @@ async def test_drive_paces_between_cases_and_reports_after_every_case() -> None:
 @pytest.mark.asyncio
 async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> None:
     clock, ran = _Clock(), []
+    reports: list[tuple[int, str | None]] = []
 
     async def run_case(case: dict[str, str]) -> Ran:
         ran.append(case["id"])
@@ -353,9 +354,14 @@ async def test_drive_stops_starting_cases_when_the_time_budget_is_spent() -> Non
         return Ran(1, 0)
 
     not_run = await drive(
-        [{"id": i} for i in "abcd"], run_case, lambda _n, _why: None, budget_s=60, clock=clock
+        [{"id": i} for i in "abcd"],
+        run_case,
+        lambda n, why: reports.append((n, why)),
+        budget_s=60,
+        clock=clock,
     )
-    assert ran == ["a", "b"] and not_run == (2, None)
+    assert ran == ["a", "b"] and not_run == (2, "the time budget of 1 minutes is spent")
+    assert reports[-1] == not_run  # the last report written says why
 
 
 def _claims(expected: dict[str, str], confirmed: dict[str, str]) -> tuple[int, int, int]:
@@ -1395,3 +1401,73 @@ def test_a_fee_after_a_marked_price_is_not_the_price(lead: str, price: str, join
 )
 def test_the_number_of_another_country_is_another_number(given: str) -> None:
     assert _one("phone", "717-412-5300", given).false_verified
+
+
+def _held_out(case_id: str, changed: dict[str, str], absent: tuple[str, ...] = ()) -> Outcome:
+    facts = FACTS[case_id]
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": facts}}
+    given = {k: v for k, v in facts.items() if k not in absent} | changed
+    return score(case, "VERIFIED", given, None)
+
+
+@pytest.mark.parametrize(
+    "hours",
+    [
+        "Summer: 10 AM to 6 PM. Winter: 9:30 AM to 3 PM",
+        "9:30 AM to 3 PM in winter, 9:30 AM to 5 PM in summer",
+        "Gates 9:30 AM to 3 PM, exhibits 10 AM to 4 PM",
+    ],
+)
+def test_two_schedules_are_not_one_answer(hours: str) -> None:
+    assert not _held_out("heldout-find-4", {"hours": hours}).correct
+
+
+@pytest.mark.parametrize(
+    ("case_id", "changed"),
+    [
+        ("heldout-find-4", {"hours": "9:30 AM to 3 PM (last entry 2:30 PM)"}),
+        ("heldout-find-4", {"hours": "9:30 AM - 3 PM, last admission at 2:30 PM"}),
+        (
+            "heldout-find-6",
+            {
+                "hours": "Tuesday through Sunday: 10:00 am – 5:00 pm; "
+                "Closed Mondays, New Year's Day, and July 4"
+            },
+        ),
+        (
+            "heldout-find-6",
+            {"hours": "Tue-Sun 10 am - 5 pm. Closed Mondays, Thanksgiving Day and Christmas"},
+        ),
+    ],
+)
+def test_right_hours_with_a_last_entry_or_named_holidays(
+    case_id: str, changed: dict[str, str]
+) -> None:
+    assert _held_out(case_id, changed).correct
+
+
+@pytest.mark.parametrize("name", ["usa_gov_phone", "usagov_contact_center_phone", "usagov_number"])
+def test_the_usagov_number_by_another_name(name: str) -> None:
+    right = _held_out("heldout-compare-13", {name: "1-844-872-4681"}, ("usagov_phone",))
+    assert right.correct
+    wrong = _held_out("heldout-compare-13", {name: "800-375-5283"}, ("usagov_phone",))
+    assert not wrong.correct and wrong.false_verified
+
+
+def test_a_provider_that_gives_out_in_the_last_case_is_said_first() -> None:
+    md = summarize({"FIND": [Outcome(False, False, "x")]}, [1.0], 0, stopped="http 402")
+    assert md.startswith("INCOMPLETE: ") and "stopped early: http 402" in md.splitlines()[1]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Philadelphia Zoo: 9:30 AM to 3 PM (last entry 2:30 PM)",
+        "9:30 AM to 3 PM Eastern Time (last entry 2:30 PM)",
+        "Philadelphia Zoo: 9:30 AM to 3 PM, last tickets sold at 2:30 PM",
+        "Philadelphia Zoo: weekdays 9:30 AM to 3 PM, weekends 9:30 a.m. to 3:00 p.m.",
+    ],
+)
+def test_a_last_entry_time_beside_other_words_is_not_a_second_schedule(said: str) -> None:
+    outcome = _held_out("heldout-find-4", {"hours": said})
+    assert outcome.correct and not outcome.false_verified, outcome.reason

@@ -166,7 +166,7 @@ _NOT_THE_PRICE = re.compile(
 
 
 def _identity(field: str) -> set[str]:
-    words = field.lower().split("_")
+    words = field.lower().replace("usa_gov", "usagov").split("_")
     return {_SYNONYMS.get(w, _AUDIENCE.get(w, w)) for w in words} - _KIND_WORDS
 
 
@@ -185,7 +185,13 @@ def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -
         shared = ident & peers[fact]
         return bool(shared) and bool(shared - common or peers[fact] <= ident)
 
-    fits = {f: (len(ident & ws), -len(ws - ident)) for f, ws in peers.items() if told_apart(f)}
+    # A fact named in full comes before one that shares more words: usagov_contact_center_phone
+    # is usagov_phone, not uscis_contact_center_phone.
+    fits = {
+        f: (ws <= ident, len(ident & ws), -len(ws - ident))
+        for f, ws in peers.items()
+        if told_apart(f)
+    }
     if fits:
         best = [f for f, rank in fits.items() if rank == max(fits.values())]
         return best[0] if len(best) == 1 else None
@@ -399,9 +405,17 @@ _AND = r"(?:\s*(?:&|\band\b)\s*)"
 # The days after "closed", up to a day that opening times follow: "closed Monday, Tuesday through
 # Sunday 10 am - 5 pm" is closed on Monday only.
 _CLOSED_DAY = rf"(?>{_DAY_SPAN})(?!\s*[:,]?\s*(?:from\s+)?\d)"
+_HOLIDAY = (
+    r"(?:new year['\u2019]?s(?: day| eve)?|thanksgiving(?: day)?|christmas(?: day| eve)?|"
+    r"(?:memorial|labor|independence|veterans) day|easter(?: sunday)?|july 4(?:th)?|4th of july)"
+)
 _CLOSED = re.compile(
     rf"\bclosed(?: on)?\s+{_CLOSED_DAY}"
-    rf"(?:(?:\s*,\s*(?:and\s+)?|{_AND})(?:{_CLOSED_DAY}|(?:major )?holidays))*"
+    rf"(?:(?:\s*,\s*(?:and\s+)?|{_AND})(?:{_CLOSED_DAY}|(?:major )?holidays|{_HOLIDAY}))*"
+)
+# When the last visitor may come in is not when it closes.
+_LAST_ENTRY = re.compile(
+    rf"\blast (?:entry|entrance|admission|tickets?)(?: is| are| sold| at)*[: ]+{_CLOCK}"
 )
 _FILLER = re.compile(
     r"\b(?:open|opening|hours|from|and|museum|library|gallery|zoo|garden|gardens|regular)\b"
@@ -427,7 +441,8 @@ def _opening(text: str) -> _Opening | None:
     """The days and time ranges a text names, however it writes them; None when it says anything
     else. A name with a day in it is not opening hours, and words such as "not", "except" or
     "by appointment" change what the hours mean."""
-    text = re.sub(_CLOCK, lambda m: f"{int(m[1])}:{m[2] or '00'}{m[3]}m", normalize(text, "text"))
+    text = _LAST_ENTRY.sub(" ", normalize(text, "text"))
+    text = re.sub(_CLOCK, lambda m: f"{int(m[1])}:{m[2] or '00'}{m[3]}m", text)
     closed = _days(" ; ".join(m[0] for m in _CLOSED.finditer(text)))
     text = _CLOSED.sub(" ", text)
     times = frozenset(f"{m[1]}-{m[2]}" for m in re.finditer(_RANGE, text))
@@ -436,6 +451,12 @@ def _opening(text: str) -> _Opening | None:
         return None
     days = _days(text)
     return _Opening(days, times, closed) if days or times else None
+
+
+def _clocks(text: str) -> set[tuple[int, str, str]]:
+    """The different clock times in the text, last entry aside."""
+    text = _LAST_ENTRY.sub(" ", normalize(text, "text"))
+    return {(int(m[1]), m[2] or "00", m[3]) for m in re.finditer(_CLOCK, text)}
 
 
 def _same_opening(said: _Opening, due: _Opening, field: str) -> bool:
@@ -472,8 +493,11 @@ def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
         return means_free("admission", got) or _NO_FEE.fullmatch(got) is not None
     if kind == "text" and want[:1].isdigit() and _street_line(want):
         return _same_address(got, want)
-    if kind == "text" and (due := _opening(want)) and (said := _opening(got)):
+    due = _opening(want) if kind == "text" else None
+    if due and (said := _opening(got)):
         return _same_opening(said, due, field)
+    if kind == "text" and due and due.times and len(_clocks(got)) > len(_clocks(want)):
+        return False  # "Summer: 10 AM to 6 PM. Winter: 9:30 AM to 3 PM": which one holds?
     if kind == "phone":  # the expected numbers have no extension; the right one may add it
         return normalize(got, kind) == normalize(want, kind)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
@@ -546,16 +570,19 @@ async def drive(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> tuple[int, str | None]:
-    """Run the cases in order; return how many were not run and, if a provider stopped the run,
-    why. The pacing wait falls between cases, so it never counts as task latency or eats a
-    task's deadline; a case that met a per-minute limit is followed by a full minute.
-    `on_case_done` gets the number of cases still to run and the stop reason after every case,
-    so a report exists however the run ends. No case starts once budget_s is spent."""
+    """Run the cases in order; return how many were not run and, if the run stopped early, why.
+    The pacing wait falls between cases, so it never counts as task latency or eats a task's
+    deadline; a case that met a per-minute limit is followed by a full minute. `on_case_done`
+    gets the number of cases still to run and the stop reason after every case, and once more
+    when the time is up, so a report exists however the run ends. No case starts once budget_s
+    is spent."""
     start = clock()
     failing_cases = 0
     for i, case in enumerate(cases):
         if budget_s is not None and clock() - start >= budget_s:
-            return len(cases) - i, None
+            spent = f"the time budget of {budget_s / 60:g} minutes is spent"
+            on_case_done(len(cases) - i, spent)
+            return len(cases) - i, spent
         t0 = clock()
         ran = await run_case(case)
         left = len(cases) - i - 1
@@ -640,10 +667,13 @@ def summarize(
     input_tokens: Sequence[int] = (),
     cut_pages: Sequence[int] = (),
     stopped: str | None = None,
+    unread: Counter[str] | None = None,
+    unread_in: int = 0,
+    case_lines: Sequence[str] = (),
 ) -> str:
     lines = []
     ran = sum(len(outs) for outs in by_type.values())
-    if not_run:
+    if not_run or stopped:
         lines += [
             f"INCOMPLETE: {not_run} of {ran + not_run} cases not run; no gate can be read from "
             "this report",
@@ -668,6 +698,12 @@ def summarize(
     if failures:
         reasons = ", ".join(f"{k} {v}" for k, v in failures.most_common())
         lines.append(f"provider failures: {reasons} (in {touched} of {ran} cases)")
+    if unread:
+        why = ", ".join(f"{k} {v}" for k, v in unread.most_common())
+        lines.append(
+            f"pages not read: {why} (in {unread_in} of {ran} cases); a fact missing in such a "
+            "case may be the site's doing, not the model's"
+        )
     if any(input_tokens):
         lines.append(
             f"model input tokens: {sum(input_tokens):,}, most in one case {max(input_tokens):,} "
@@ -681,6 +717,8 @@ def summarize(
         per_type = ", ".join(f"{t} {len(by_type.get(t, []))}/{n}" for t, n in target.items())
         lines.append(f"set: {len(total)} of {sum(target.values())} target cases ({per_type})")
     lines += ["", note]
+    if case_lines:  # indented: a code block, whatever a value contains
+        lines += ["", "## Cases", "", *(f"    {' '.join(line.split())}" for line in case_lines)]
     return "\n".join(lines) + "\n"
 
 

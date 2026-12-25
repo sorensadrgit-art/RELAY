@@ -106,3 +106,20 @@ async def test_a_search_that_breaks_or_answers_nonsense_is_counted() -> None:
         search = TavilySearchProvider("k", transport=httpx.MockTransport(handler))
         assert await search.candidates("x", INTENT) == []
         assert dict(search.failures) == {said: 1}
+
+
+async def test_a_malformed_origin_does_not_break_the_search() -> None:
+    seen: list[dict[str, Any]] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        return httpx.Response(200, json={"results": [{"url": "https://a.example/"}]})
+
+    provider = TavilySearchProvider("k", transport=httpx.MockTransport(reply))
+    intent = Intent(
+        task_type="FIND",
+        success_predicate=["fee"],
+        allowed_origins=["http://[your-site]/", "https://a.example"],
+    )
+    assert await provider.candidates("q", intent) == ["https://a.example/"]
+    assert seen[0]["include_domains"] == ["a.example"]

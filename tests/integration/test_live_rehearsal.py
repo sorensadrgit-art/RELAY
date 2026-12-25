@@ -48,6 +48,7 @@ async def _rehearse(
     out: Path,
     gemini: Callable[[dict[str, Any]], Handler],
     tavily: Handler | None = None,
+    site: Callable[[dict[str, Any]], httpx.MockTransport] = _site,
 ) -> str:
     """Run SAMPLE as `--live` does; deps are built once per case, in order."""
     cases = iter(SAMPLE)
@@ -61,7 +62,7 @@ async def _rehearse(
             model=GeminiModelProvider("k", "m", transport=httpx.MockTransport(gemini(case))),
             search=TavilySearchProvider("k", transport=httpx.MockTransport(search)),
             url_policy=UrlPolicy(resolver=_public),
-            transport=_site(case),
+            transport=site(case),
         )
 
     monkeypatch.setattr(benchmark, "deps_for_live", deps)
@@ -130,3 +131,63 @@ async def test_the_report_carries_no_page_or_reply_text(
     report = await _rehearse(monkeypatch, admin_url, tmp_path / "heldout.md", gemini)
     assert "unparseable reply" in report
     assert "SECRET PAGE TEXT" not in report + capsys.readouterr().out
+
+
+def _third_case_only(change: Handler) -> Callable[[dict[str, Any]], httpx.MockTransport]:
+    def site(case: dict[str, Any]) -> httpx.MockTransport:
+        return httpx.MockTransport(change) if case is SAMPLE[2] else _site(case)
+
+    return site
+
+
+async def test_a_malformed_link_costs_nothing(
+    monkeypatch: pytest.MonkeyPatch, admin_url: str, tmp_path: Path
+) -> None:
+    def site(case: dict[str, Any]) -> httpx.MockTransport:
+        normal = _site(case).handler
+
+        def serve(request: httpx.Request) -> httpx.Response:
+            page = normal(request).text  # type: ignore[union-attr]
+            page = page.replace("</main>", '<a href="http://[your-site]/">x</a></main>')
+            return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+        return httpx.MockTransport(serve)
+
+    report = await _rehearse(monkeypatch, admin_url, tmp_path / "heldout.md", _perfect, None, site)
+    assert "| total | 8 | 8 | 0 | 0 |" in report
+
+
+async def test_a_crash_in_one_case_leaves_the_others_alone_and_is_named(
+    monkeypatch: pytest.MonkeyPatch, admin_url: str, tmp_path: Path
+) -> None:
+    def broken(_request: httpx.Request) -> httpx.Response:
+        raise RuntimeError("secret detail")
+
+    report = await _rehearse(
+        monkeypatch,
+        admin_url,
+        tmp_path / "heldout.md",
+        _perfect,
+        None,
+        _third_case_only(broken),
+    )
+    assert "| total | 8 | 7 | 1 | 0 |" in report
+    assert "statuses: CRASHED 1, VERIFIED 7" in report
+    assert "worker RuntimeError 1" in report and "secret detail" not in report
+
+
+async def test_pages_that_could_not_be_read_are_reported_and_each_case_is_listed(
+    monkeypatch: pytest.MonkeyPatch, admin_url: str, tmp_path: Path
+) -> None:
+    report = await _rehearse(
+        monkeypatch,
+        admin_url,
+        tmp_path / "heldout.md",
+        _perfect,
+        None,
+        _third_case_only(lambda _r: httpx.Response(403)),
+    )
+    assert "pages not read: http 403 " in report and "(in 1 of 8 cases)" in report
+    listed = [line.strip() for line in report.split("## Cases")[1].splitlines() if line.strip()]
+    assert [line.split(":")[0] for line in listed] == [c["id"] for c in SAMPLE]
+    assert "http 403" in listed[2] and listed[2].split(": ")[1].startswith("FAIL")
