@@ -910,7 +910,7 @@ def test_closing_on_other_days_does_not_make_the_hours_wrong(given: str) -> None
     assert _hours(given, SIX_DAYS).correct
 
 
-@pytest.mark.parametrize("before", ["Building 1, ", "Gate 12 at ", "Pier 3 "])
+@pytest.mark.parametrize("before", ["Building 1, ", "Gate 12 at ", "Pier 3, "])
 def test_a_number_before_the_house_number_is_not_the_house_number(before: str) -> None:
     assert _address(f"{before}440 N. Broad Street").correct
 
@@ -980,3 +980,84 @@ def test_a_place_described_by_the_address_is_not_the_address(before: str) -> Non
     assert _address(f"{before} 440 N. Broad Street").false_verified
     given = {"location": f"{before} 1901 Vine Street", "phone": "215-686-5322"}
     assert score(ADDRESS_CASE, "VERIFIED", given, None).reason == "missing: address"
+
+
+def _wednesday(given: str) -> Outcome:
+    facts = {"wednesday_hours": "9 a.m. to 4:30 p.m."}
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": facts}}
+    return score(case, "VERIFIED", {"wednesday_hours": given}, None)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "9 am - 4:30 pm; closed Wednesday",
+        "9 a.m. to 4:30 p.m.; closed Wednesday",
+        "Monday and Tuesday 9 am - 4:30 pm",
+        "Monday 9 am - 4:30 pm; closed Wednesday",
+    ],
+)
+def test_a_day_in_the_field_name_counts(given: str) -> None:
+    assert _wednesday(given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "9 am - 4:30 pm",
+        "Wednesday 9 am - 4:30 pm",
+        "Monday through Friday, 9 am - 4:30 pm",
+        "9 am - 4:30 pm; closed Sunday",
+    ],
+)
+def test_hours_that_cover_the_day_in_the_field_name_are_right(given: str) -> None:
+    assert _wednesday(given).correct
+
+
+def test_more_hours_after_the_right_ones_are_another_answer() -> None:
+    assert _hours("9:30 AM to 3 PM and 5 PM to 9 PM", "9:30 AM to 3 PM").false_verified
+
+
+def test_opening_days_may_come_with_their_hours() -> None:
+    assert _hours("Thursday - Monday, 9:30 am - 3 pm", "Thursday through Monday").correct
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "440 N. Broad Street or 15 Main Street",
+        "440 N. Broad Street and 15 Main Street",
+        "440 N. Broad Street, 15 Main Street",
+        "440 N. Broad Street (moving to 15 Main Street)",
+        "440 N. Broad Street, Camden, NJ",
+        "440 N. Broad Street until June",
+        "440 N. Broad Street parking garage",
+        "15 Main or 440 N. Broad Street",
+        "The lot facing 440 N. Broad Street",
+    ],
+)
+def test_an_address_with_anything_else_in_it_is_not_that_address(given: str) -> None:
+    assert _address(given).false_verified
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "440 N. Broad Street, Suite 102, Philadelphia, PA 19130-1234",
+        "440 N. Broad St. Philadelphia PA 19130 USA",
+        "440 North Broad Street\nPhiladelphia, Pennsylvania",
+        "Mailing address: 440 N. Broad Street",
+        "The School District is located at 440 N. Broad Street",
+    ],
+)
+def test_the_usual_ways_to_write_an_address_are_right(given: str) -> None:
+    assert _address(given).correct
+
+
+@pytest.mark.parametrize(
+    "rest", ["", ", New York, NY 10029", " at 103rd St., New York, NY", ", New York"]
+)
+def test_a_city_the_expected_address_leaves_out_is_fine(rest: str) -> None:
+    facts = {"address": "1220 Fifth Avenue"}
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": facts}}
+    assert score(case, "VERIFIED", {"address": f"1220 Fifth Ave.{rest}"}, None).correct

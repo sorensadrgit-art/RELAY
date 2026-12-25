@@ -63,11 +63,11 @@ def score(
         # A street address is often called the location. A vaguer one ("Center City") is no
         # answer and no contradiction.
         places = _places(field, confirmed, facts)
-        elsewhere = [v for v in places if _street_line(v) and not _matches(v, want, kind)]
+        elsewhere = [v for v in places if _street_line(v) and not _matches(v, want, kind, field)]
         if elsewhere:  # even next to the right one: the reader cannot tell which to believe
             wrong.append(f"{field}: {elsewhere[0]!r} != {want!r}")
             continue
-        if any(_matches(v, want, kind) for v in [*near.values(), *places]):
+        if any(_matches(v, want, kind, field) for v in [*near.values(), *places]):
             continue
         # Only a value of the same kind can be the wrong answer: an address does not
         # contradict a phone number. The value decides when the name does not say. Whatever
@@ -90,7 +90,7 @@ def score(
     bad = [
         n
         for n, f in against.items()
-        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]))
+        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]), f)
     ]
     claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
     # A second value for a known fact fails the case even when the right one is there too: the
@@ -259,22 +259,50 @@ _RELATIVE = frozenset(
 )
 
 
-def _street_line(text: str) -> tuple[str, ...]:
-    """House number to street type ("440 north broad street"), or () without one. City and ZIP
-    are left out: an address is as right without them."""
-    words = [
-        _STREET_TYPES.get(w, _COMPASS.get(w, w)) for w in re.findall(r"[a-z0-9]+", text.lower())
-    ]
+_AFTER_STREET = re.compile(
+    r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?i:street|st|avenue|ave)\b\.?)?)?"
+    r"(?:,?\s*(?i:suite|ste\.?|floor|room|unit)\s*#?\w+)?"
+    r"(?P<comma>,?)\s*(?P<city>[A-Z][a-z]+(?: [A-Z][a-z]+){0,2})?"
+    r"(?:,?\s*(?:[A-Z]{2}|[A-Z][a-z]+(?: [A-Z][a-z]+)?))?"
+    r"(?:,?\s*\d{5}(?:-\d{4})?)?(?:,?\s*USA)?[\s.,]*"
+)
+
+
+def _split_address(text: str) -> tuple[tuple[str, ...], str, str]:
+    """The street line, and what stands before and after it."""
+    found = list(re.finditer(r"[a-z0-9]+", text.lower()))
+    words = [_STREET_TYPES.get(w[0], _COMPASS.get(w[0], w[0])) for w in found]
     start = None
     for i, word in enumerate(words):
         if word.isdigit():
             start = i  # the last number before the street: "Building 1, 440 N. Broad Street"
         elif start is not None and i - start >= 2 and word in _STREET_TYPES.values():
-            line = words[start : i + 1]
-            if len(line) > 7 or _RELATIVE & set(words[:i]):
-                return ()
-            return tuple(line + [q for q in words[i + 1 : i + 2] if q in _QUADRANTS])
-    return ()
+            if i - start > 6 or _RELATIVE & set(words[:i]):
+                break
+            end = i + 1 if words[i + 1 : i + 2] and words[i + 1] in _QUADRANTS else i
+            before, after = text[: found[start].start()], text[found[end].end() :]
+            return tuple(words[start : end + 1]), before, after.removeprefix(".")
+    return (), "", ""
+
+
+def _street_line(text: str) -> tuple[str, ...]:
+    """House number to street type ("440 north broad street"), or () without one. City and ZIP
+    are left out: an address is as right without them."""
+    return _split_address(text)[0]
+
+
+def _same_address(got: str, want: str) -> bool:
+    """The same street line in a text that is an address and nothing more: a name before it, a
+    city, state and ZIP after it. Anything else may point to another place."""
+    street, before, after = _split_address(got.strip().replace("\n", ", "))
+    due, _, due_after = _split_address(want)
+    rest = _AFTER_STREET.fullmatch(after)
+    if street != due or rest is None or _NEGATION.search(got.lower()):
+        return False
+    if before.strip() and not re.search(r"^\D.*(?:[,:]|\bat)$", before.strip()):
+        return False
+    city = rest["city"]
+    return not city or (city in due_after if due_after else bool(rest["comma"]))
 
 
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -322,16 +350,20 @@ def _opening(text: str) -> _Opening | None:
     return _Opening(days, times, closed) if days or times else None
 
 
-def _same_opening(got: str, due: _Opening) -> bool:
-    """One time range for every day named, on exactly the expected days. A schedule with several
-    ranges is not taken apart: which range holds on which day would be a guess."""
-    said = _opening(got)
+def _same_opening(said: _Opening, due: _Opening, field: str) -> bool:
+    """One time range for every day named, on exactly the expected days, which the field name
+    may give (wednesday_hours). A schedule with several ranges is not taken apart: which range
+    holds on which day would be a guess."""
+    named = _days(field.lower().replace("_", " "))
+    if due.days:
+        same_days = said.days == due.days
+    else:
+        same_days = not said.days or named <= said.days
     return (
-        said is not None
-        and said.times == due.times
+        same_days
         and len(said.times) <= 1
-        and (said.days == due.days or not due.days)
-        and not said.closed & (due.days or said.days)
+        and (said.times == due.times or not due.times)
+        and not said.closed & (due.days or named or said.days)
     )
 
 
@@ -346,13 +378,13 @@ def _lacks_days(got: str, want: str, kind: Kind) -> bool:
     )
 
 
-def _matches(got: str, want: str, kind: Kind) -> bool:
+def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
     if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
         return means_free("admission", _ENTRY_TERMS.sub("", got).strip())
-    if kind == "text" and want[:1].isdigit() and (street := _street_line(want)):
-        return _street_line(got) == street and not _NEGATION.search(got.lower())
-    if kind == "text" and (due := _opening(want)) and _same_opening(got, due):
-        return True
+    if kind == "text" and want[:1].isdigit() and _street_line(want):
+        return _same_address(got, want)
+    if kind == "text" and (due := _opening(want)) and (said := _opening(got)):
+        return _same_opening(said, due, field)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)
