@@ -29,9 +29,9 @@ had been turned off at 10:03 UTC. The merge deleted the backup branch. The owner
 Codex then reported two valid P1s that are **on `main` now**: "Admission is free" stays confirmed
 next to "Non-members pay $25 including parking" or "Open to EBT cardholders".
 Not merged yet, on `claude/serene-clarke-wfz62l`: the fix for those two, a fix for a limit
-spread over two lines after a "free" quote, the extra tests from `48408be`, and these docs. Pull request 28 is still open at
-`48408be`, an older version that conflicts with `main` and has two valid P1 Codex findings
-open; `main` already fixes both. Live run 51763349806 (on `48408be`) scored 0/100: Gemini
+spread over two lines after a "free" quote, the extra tests from `48408be`, and these docs. They are pull request 28,
+which also merges `48408be`, the older version Codex left two P1 findings on; this version fixes
+both. Merging it needs its own owner go. Live run 51763349806 (on `48408be`) scored 0/100: Gemini
 returned 402 in all 100 cases.
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
@@ -43,7 +43,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all nine live runs on `gemini-3.5-flash-lite` (latest: 51758955984). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all ten live runs on `gemini-3.5-flash-lite` (latest: 51763349806). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
 | Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all ten live runs scored **0/100**: the first on a retired model, the other nine stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
