@@ -209,11 +209,13 @@ _BARE_AMOUNT = re.compile(
 _DASHES = re.compile(r"[\u2010-\u2015\u2212]")
 _YEARS = r"(?:years?|yrs?)\b"
 _AGE = re.compile(
-    rf"\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
+    rf"(?:\b(?:ages?|aged|under|over)\s*\d+(?:\s*(?:-|to)\s*\d+)?\+?(?:\s*{_YEARS})?"
     r"|(?<![\d.,$\u20ac\u00a3])(?<![$\u20ac\u00a3]\s)\d{1,3}"
-    rf"(?:\s*(?:-|to)\s*\d{{1,3}}(?![\d.,]*\d)(?:\s*{_YEARS}|(?=[\s):,]+(?:usd?\s?)?[$\u20ac\u00a3]?\s?\d))"
-    rf"|{PLUS}|\s*{_YEARS}"
-    r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger))",
+    rf"(?:(?:\s*(?:-|to)\s*\d{{1,3}}|{PLUS})(?=[\s):,]+(?:(?:from|under|over|up to|only) )?"
+    r"(?:usd?\s?)?[$\u20ac\u00a3]?\s?\d)"
+    rf"|(?:\s*(?:-|to)\s*\d{{1,3}}|\+)?\s*{_YEARS}"
+    r"|\s*(?:and|&|or) (?:under|up|over|older|above|younger)))"
+    rf"(?!\d|[.,]\d|\+|\s*(?:(?:-|to)\s*\d|{_CURRENCY}(?!\s*\d)))",  # "under 29 dollars" is a price
     re.IGNORECASE,
 )
 _RANGE = re.compile(rf"{_NUMBER}(?:\s*(?:-|to)\s*{_NUMBER})?")
@@ -221,7 +223,7 @@ _RANGE = re.compile(rf"{_NUMBER}(?:\s*(?:-|to)\s*{_NUMBER})?")
 
 def without_ages(text: str) -> str:
     """The 18-64 taken out of "Adults 18-64: $29"; the text itself when nothing else is left.
-    A bare range counts as an age only right before a price: "29-34 plus $3" is a price."""
+    A bare "18-64" or "18+" is an age only right before a price: "29+ plus $3" is a price."""
     text = _DASHES.sub("-", text)
     rest = _AGE.sub(" ", text)
     return rest if re.search(r"\d", rest) else text

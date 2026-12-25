@@ -1470,6 +1470,7 @@ def test_a_bare_price_with_tax_added_is_on_the_page(tax: str) -> None:
 
 @pytest.mark.parametrize("money", ["29-34 dollars", "29 to 34 dollars", "$29-34", "29+tax"])
 def test_a_price_range_is_not_an_age(money: str) -> None:
+    assert normalize("Ages 13+ USD 29", "money") == normalize("18-64: USD 29", "money") == "29.00"
     for more in ("", " ($26 for members)", " at 10 am", " for 2 days", " with 20% off"):
         assert normalize(f"Adults 29-34{more}", "money") == "29.00"
         assert normalize(f"Adults 18-64: 29-34{more}", "money") == "29.00"

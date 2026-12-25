@@ -19,6 +19,7 @@ from relay_worker.benchmark import (
     score,
     summarize,
 )
+from relay_worker.verification.verifier import normalize
 
 REPO = Path(__file__).resolve().parents[2]
 CASE = {
@@ -1363,3 +1364,13 @@ def test_a_range_is_never_one_price(age: str, price: str, tail: str) -> None:
 @pytest.mark.parametrize("price", ["29.50/person", "29 dollars", "$29", "29", "29-34 dollars"])
 def test_a_second_charge_is_not_the_price(price: str) -> None:
     assert _one("adult_fee", "$3", f"{price} plus $3 booking fee").false_verified
+
+
+@pytest.mark.parametrize("unit", [" dollars", " USD", "", " per person"])
+@pytest.mark.parametrize("price", ["29+", "29-34", "29 to 34", "under 29", "over 29", "29", "$29+"])
+@pytest.mark.parametrize("lead", ["", "Adults ", "Adults 18-64: ", "Ages 13+: "])
+def test_a_booking_fee_is_never_taken_for_the_price(lead: str, price: str, unit: str) -> None:
+    given = f"{lead}{price}{unit} plus $3 booking fee"
+    if not (price.startswith(("under", "over")) and unit in ("", " per person")):  # an age then
+        assert _one("adult_fee", "$3", given).false_verified
+        assert normalize(given, "money") == "29.00"
