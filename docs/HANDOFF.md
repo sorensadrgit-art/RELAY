@@ -173,7 +173,7 @@ in to the free Supabase project once per run.
 | latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.13 s p50 in the last report is the 402 coming back) |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |
-| backup/restore drill | green every push |
+| backup/restore drill | green every push, into the same server; recovery into a new server is rehearsed in `staging` (`deploy/staging/recover.sh`) |
 | runbook, kill switches | present; kill switches tested |
 | hosted auth against a real issuer | verified live, run 51639883330 |
 | independent review of high-risk changes | per plan, recorded in each evidence report |

@@ -35,7 +35,7 @@ jobs:
     timeout-minutes: 40
     services:
       postgres:
-        image: postgres:17
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_USER: relay_admin
           POSTGRES_PASSWORD: relay_admin_ci
@@ -50,9 +50,10 @@ jobs:
       RELAY_DATABASE_URL: postgresql+asyncpg://relay_admin:relay_admin_ci@localhost:5432/relay_bench
       RELAY_ENVIRONMENT: test
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"
           enable-cache: true
       - run: uv sync --all-groups
       - name: One intent, one extraction, one search (a failure stops the run here)
@@ -74,7 +75,7 @@ jobs:
       - name: Report in the run summary
         if: always()
         run: if [ -f heldout.md ]; then cat heldout.md >> "$GITHUB_STEP_SUMMARY"; fi
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: heldout

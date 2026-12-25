@@ -77,7 +77,7 @@ All tasks unchecked and unassigned. Initial release is a proposed read-only publ
 - [ ] U05 Prove browser worker isolation, network deny, mutation deny, prompt injection, no credentials, stop/cleanup with isolated fixtures; keep feature flag OFF unless all pass. Never use MCP as consumer runtime boundary.
 - [ ] U06 Evaluate optional self-hosted Tesseract.js/pypdf with labeled fixtures, resource limits and consent preview; reject if leaks/misses unacceptable; no unsupported document ingestion.
 - [ ] U07 Run held-out benchmark (30 FIND,25 NAVIGATE,25 COMPARE,20 EXTRACT), >=20 dedicated adversarial cases, compare baseline to optional adapters, measure costs and document failures. Promptfoo only supplemental C — harness part done in Plan 5 (fixture benchmark, 13 cases, 33-entry adversarial inventory, false-VERIFIED gate in CI); the held-out public run needs a live model and public pages, not authorizedI tooling, no raw data, no paid run without approval. — Plan 6: held-out seed tranche 21/100 (`benchmark/heldout.json`), live harness mode; run pending provider keys.
-- [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval. — orb (Plan 3) and OTel attribute allowlist + backup/restore drill + migration downgrade (Plan 5) done; SHA/SBOM pinning and a staging recovery rehearsal remain
+- [ ] U08 Verify original accessible CSS orb, OTel redaction, signed/locked dependencies, recovery/rollback. Clear release only with measured evidence/user approval. — orb (Plan 3) and OTel attribute allowlist + backup/restore drill + migration downgrade (Plan 5) done; pins, SBOM and the staging recovery rehearsal are in the supply-chain pull request (2026-12-25); what remains is its merge and the owner's release approval
 - [ ] U09 P1+ separately: WXT activeTab, context preview, native policy/device verification, one QA tool. No unrestricted phone control or active full-screen recording.
 See docs/OPEN_SOURCE_RESEARCH.md and docs/UPSTREAM_ADOPTION.md. Nothing checked, implemented or installed.
 
@@ -203,7 +203,9 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] "Free" rule rewritten as an allowlist after Codex and independent review broke the first version; scorer judges a claim by its value when the name does not say
 - [x] Scorer: one institution's answer no longer stands in for another's (13 of 25 COMPARE cases could pass with a fact missing); a price must be an amount, not any number
 - [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST
-- [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
+- [ ] U08 supply chain and recovery, draft pull request, merge is the owner's: actions pinned to the commits CI already ran, images to digests, `uv` and `pip-audit` to versions, guarded by a unit test; SBOM of what ships as a CI artifact, checked against the lockfiles; recovery rehearsal in the `staging` job
+- [x] Found by the rehearsal: restoring a backup into a new database server lost all 19 access policies (a dump holds no roles) and staging could not start. `deploy/staging/recover.sh` fixes it
+- [x] Decided 2026-12-25, reversible: no Dependabot. Something turns on auto-merge for pull requests in this repository, so automatic upgrades could reach `main` unread. Pins are renewed by hand (docs/RUNBOOK.md)
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
 - [x] Combined version: local merge of `48408be` (merge commit `c033e0c`), both open Codex P1s on pull request 28 fixed
 - [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
@@ -212,6 +214,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Approval 2: owner go to merge pull request 28 (2026-12-25); merged as `8f15162`
 - [x] Pull request 30 (follow-up to 28): an email address below "free" no longer withdraws it, and two lines below the quote are read instead of one, which closes "Admission is free / Plan your visit / Adults $25" (open on `main` until then)
 - [x] Decided 2026-12-25, reversible: several parking rates in one sentence and newsletter text below "free" still withdraw it. Codex broke both exceptions three times ("Parking $15 per car, $25 per ticket"); a missed "free" costs one answer, a wrong one is a false VERIFIED
+- [x] Pull request 30 merged as `949f91d` (2026-12-25); `main` CI 12 of 12 (run 51772414979); live benchmark runs started so far: 0
 - [ ] **HELD, approval 3** Owner: the next three items together
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)

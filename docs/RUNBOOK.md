@@ -66,6 +66,18 @@ docker compose -f deploy/staging/compose.yml exec -T db pg_restore -U relay_admi
 uv run python scripts/backup_drill.py compare --source <admin url>/relay --restore <admin url>/relay_restore
 ```
 
+If the database server or its volume is gone, there is nothing to restore next to. Use:
+
+```sh
+deploy/staging/recover.sh relay-YYYY-MM-DD.dump
+```
+
+It starts an empty server, creates the `relay_api` and `relay_worker` roles, restores in one
+transaction and starts the rest. It stops if the database already has tables. Do not run
+`pg_restore` alone on a new server: a dump holds no roles, so it restored the tables without any of
+the 19 access policies and the API could not start (found 2026-12-25). CI rehearses this, and a hard
+kill with a task waiting, in the `staging` job.
+
 `compare` prints per-table counts and the receipt digest from both sides and exits 1 on any
 difference. CI runs the same drill (seed → pg_dump → pg_restore → compare) on every push to the
 integration database; the result is the `backup-drill` artifact.
@@ -76,6 +88,22 @@ Every migration has a `downgrade`, but the only wired command is `uv run python 
 downgrade`, which goes to base and destroys the schema (the alembic CLI is deliberately blocked by
 `migrations/env.py`). There is no single-step rollback: roll back by restoring the pre-deploy backup
 (section above) and redeploying the previous image. Take that backup before every migration.
+
+## Pinned downloads and the SBOM
+
+CI actions are pinned to commits, container images to digests, `uv` and `pip-audit` to versions;
+`tests/unit/test_supply_chain.py` fails on anything loose. Python and npm packages were already
+locked with hashes (`uv.lock`, `package-lock.json`). Pins do not update themselves, security fixes
+in `postgres:17` and the Python base image included: renew them at least monthly and before a deploy.
+
+- Action: take the commit of the new release tag from the action's repository, change it everywhere
+  together with the version in the comment.
+- Image: `docker buildx imagetools inspect postgres:17` prints the current digest.
+- Then open a pull request; `staging`, `integration` and `e2e` run on the new versions.
+
+`scripts/sbom.sh` writes the CycloneDX SBOM of what ships (API and worker, web) and fails if a
+locked runtime package is missing from it. CI attaches it to every run as the `sbom` artifact. The
+Python part has no licenses or hashes, and system packages in the images are not listed.
 
 ## Observability
 
