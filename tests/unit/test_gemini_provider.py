@@ -460,3 +460,48 @@ async def test_a_quote_with_other_words_is_dropped_and_counted(excerpt: str) -> 
 @pytest.mark.asyncio
 async def test_a_quote_whose_page_text_is_too_long_to_store_is_dropped() -> None:
     assert (await _quoted("a b", "a" + " " * 600 + "b"))[0] == []
+
+
+async def _claimed(
+    item: object, wanted: tuple[str, ...] = ("adult_fee",)
+) -> tuple[list[str], dict[str, int]]:
+    _, transport = _gemini(json.dumps({"claims": [item]}))
+    provider = _provider(transport)
+    intent = Intent(task_type="FIND", success_predicate=list(wanted))
+    drafts = await provider.extract_claims("find", intent, TYPESET)
+    return [d.field for d in drafts], dict(provider.failures)
+
+
+CLAIM = {"field": "adult_fee", "value": "$29.00", "excerpt": "Adults $29.00"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("written", ["Adult_Fee", "adult fee", "adult-fee", " adult_fee "])
+async def test_a_field_name_written_differently_is_still_the_field_asked_for(written: str) -> None:
+    assert await _claimed({**CLAIM, "field": written}) == (["adult_fee"], {})
+    # and it comes back under the name the plan used
+    assert await _claimed({**CLAIM, "field": written}, ("Adult fee",)) == (["Adult fee"], {})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("item", "reason"),
+    [
+        ({**CLAIM, "excerpt": "Adults $29.00 " * 40}, "claim too long or incomplete"),
+        ({"field": "adult_fee", "value": "$29.00"}, "claim too long or incomplete"),
+        ("adult_fee", "claim too long or incomplete"),
+        ({**CLAIM, "field": "parking"}, "claim for another field"),
+        ({**CLAIM, "field": "fee"}, "claim for another field"),
+    ],
+)
+async def test_a_claim_that_cannot_be_used_is_counted(item: object, reason: str) -> None:
+    assert await _claimed(item) == ([], {reason: 1})
+
+
+@pytest.mark.asyncio
+async def test_the_model_is_told_how_long_a_quote_may_be() -> None:
+    seen, transport = _gemini(json.dumps({"claims": []}))
+    intent = Intent(task_type="FIND", success_predicate=["adult_fee"])
+    await _provider(transport).extract_claims("find", intent, PAGE)
+    said = json.loads(seen[0].content)["systemInstruction"]["parts"][0]["text"]
+    assert "at most 300 characters" in said
