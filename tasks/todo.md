@@ -209,7 +209,8 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
 - [x] Both Codex P1s on pull request 29 (extras hiding a price, "open to cardholders") fixed test-first, in pull request 28
 - [x] Approval 1: owner go to push the combined version to pull request 28 (2026-12-25)
-- [x] Approval 2: owner go to merge pull request 28 (2026-12-25)
+- [x] Approval 2: owner go to merge pull request 28 (2026-12-25); merged as `8f15162`
+- [x] Follow-up from its last Codex review (two P2s, too strict, never a false confirmation): contact or newsletter lines after "free", and several parking rates in one sentence
 - [ ] **HELD, approval 3** Owner: the next three items together
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)

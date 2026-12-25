@@ -1116,6 +1116,9 @@ THIRD_REVIEW = """
     Open to the public every first Friday.
     After guided tours, open to cardholders.
     Visitors with guest parking pay $25.
+    Parking $15 or $25 admission.
+    Parking $15, $25 for adults.
+    Parking $15 and $25 for non-members.
 """
 
 
@@ -1159,6 +1162,11 @@ def test_the_third_review_sentences_withdraw_it(after: str) -> None:
         "Suggested donation for visitors: $10.",
         "Student parking is $5.",
         "Guided tours are open by appointment.",
+        "Parking $15 per car or $25 per bus.",
+        "Parking is $15 for cars, $25 for buses.",
+        "Parking $10 to $20.",
+        "\nContact us\nmembership@example.org",
+        "\nNewsletter\nspecial events and more",
     ],
 )
 def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:

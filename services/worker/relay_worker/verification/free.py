@@ -152,6 +152,10 @@ _NOT_JUST = _words(
     "including includes include included with plus pay pays visitor visitors guest guests everyone "
     "everybody else others person people"
 )
+# Between two rates of the same extra: "$15 for cars or $25 for buses".
+_NEXT_RATE = _words(
+    "or to and for each a an car cars bus buses rv rvs motorcycle motorcycles vehicle vehicles"
+)
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
 _ZERO = re.compile(r"[$\u20ac\u00a3]\s?0(?:\.00?)?(?![.,]?\d)")
@@ -205,7 +209,8 @@ def _surroundings(document: str, start: int, end: int) -> str:
     for line in (raw for raw in document[last:].split("\n") if raw.strip()):
         # The next line, then every line that goes on with it: "for all visitors", "on Sundays".
         ours = re.match(r"Page (?:address|title): |https?://", line)
-        if ours or (after and not _CONTINUES.match(line)):
+        goes_on = after and _CONTINUES.match(after[-1]) and _CONTINUES.match(line)
+        if ours or (after and not goes_on):
             break
         after.append(line)
     return "\n".join([*before, document[first:last], *after])
@@ -243,7 +248,7 @@ def _only_for_extras(sentence: str) -> bool:
     sentence = _ITS_AUDIENCE.sub(lambda m: m["extra"] or "", _COUNTED.sub(" ", sentence))
     extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
     start = 0
-    for amount in _AMOUNT.finditer(sentence):
+    for nth, amount in enumerate(_AMOUNT.finditer(sentence)):
         parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
         before = _tokens(parts[-1]) if parts else []
         after = _tokens(re.split(r"[,.;]", sentence[amount.end() :])[0])
@@ -254,15 +259,20 @@ def _only_for_extras(sentence: str) -> bool:
             and "and" not in after[:near]
             and _just_an_extra(after[: near + 2], extras)
         )
-        if not follows and not _just_an_extra(before, extras):
+        another_rate = nth > 0 and set(before) <= _NEXT_RATE and not _mixed(after[:4])
+        if not (follows or another_rate or _just_an_extra(before, extras)):
             return False
     return True
 
 
 def _just_an_extra(tokens: list[str], extras: frozenset[str]) -> bool:
-    named = bool(set(tokens) & extras)
-    mixed = set(tokens) & (_NOT_JUST | _ADMISSION) or _people(tokens)
-    return named and not mixed and not any(token.startswith("non") for token in tokens)
+    return bool(set(tokens) & extras) and not _mixed(tokens)
+
+
+def _mixed(tokens: list[str]) -> bool:
+    """These words tie an amount to people or to admission."""
+    known = set(tokens) & (_NOT_JUST | _ADMISSION) or _people(tokens)
+    return bool(known) or any(token.startswith("non") for token in tokens)
 
 
 def _is_hours(sentence: str) -> bool:
