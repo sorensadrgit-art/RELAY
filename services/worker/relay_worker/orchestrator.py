@@ -27,7 +27,7 @@ from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 from relay_api.settings import Settings
 from relay_api.telemetry import annotate, span
-from relay_worker.adapters.extract import extract_text, model_document
+from relay_worker.adapters.extract import extract_text, model_document, own_words
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import interpret
@@ -347,6 +347,7 @@ async def _step(
     # Provenance document: body text, the address that was read, and the page's links, so a
     # destination claim must point at this page or at a link it really carries. The answer to
     # "where do I ..." is often the page itself, which need not link to itself.
+    body = own_words(body)
     links = [f"Page address: {page.url_final}", *links]
     document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)

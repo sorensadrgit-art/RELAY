@@ -461,3 +461,43 @@ def test_an_expected_page_matches_under_its_other_addresses(got: str, correct: b
     case = {"expect": {"status": ["VERIFIED"], "confirmed": want}}
     out = score(case, "VERIFIED", {"destination_url": got}, None)
     assert (out.correct, out.false_verified) == (correct, not correct)
+
+
+@pytest.mark.parametrize(
+    ("fact", "want", "name", "got"),
+    [
+        ("general_admission_fee", "$24.00", "general_admission", "$30"),
+        ("adult_fee", "$29.00", "adult_admission", "$35"),
+        ("contact_phone", "717-412-5300", "contact_number", "215-555-0199"),
+        ("destination_url", "https://a.org/x", "destination", "https://evil.org/"),
+        ("application_deadline", "2026-01-10", "application_due", "2026-02-10"),
+    ],
+)
+def test_a_wrong_value_counts_whatever_kind_its_name_suggests(
+    fact: str, want: str, name: str, got: str
+) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {fact: want}}}
+    out = score(case, "VERIFIED", {name: got}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+    out = score(case, "VERIFIED", {fact: want, name: got}, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+@pytest.mark.parametrize(
+    "confirmed",
+    [
+        {"admission": "Ages 0 to 3 free, adults $25"},
+        {"admission": "0-2 free; $25 for everyone else"},
+        {"admission_fee": "$0 for members, $25 for others"},
+        {"admission": "free", "admission_fee": "$25"},
+    ],
+)
+def test_a_paid_answer_is_never_right_for_free(confirmed: dict[str, str]) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    out = score(case, "VERIFIED", confirmed, None)
+    assert (out.correct, out.false_verified) == (False, True)
+
+
+def test_a_sentence_that_says_free_is_the_expected_free() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {"admission": "Admission is free"}, None).correct

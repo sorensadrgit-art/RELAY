@@ -35,6 +35,12 @@ def extract_text(result: FetchResult) -> Extracted:
     return Extracted(text=text, title=title, links=_links(html, result.url_final))
 
 
+def own_words(body: str) -> str:
+    """The page's text without lines that imitate ours: "Page address:" is how the worker tells
+    the model where it is, so a page must not be able to say it."""
+    return re.sub(r"(?im)^\s*page\s+address\s*:", "Address on the page -", body)
+
+
 def model_document(body: str, links: list[str], limit: int) -> str:
     """Body plus links in at most `limit` characters, the form sent to the model. A page that
     does not fit keeps the start of its body and up to a quarter of the space for links. Only

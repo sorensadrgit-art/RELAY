@@ -457,7 +457,6 @@ def _free(field: str, excerpt: str, value: str = "free") -> bool:
         "Tickets are free",
         "Free admission for all visitors",
         "General admission is always free, parking is $15",
-        "Admission to the Getty Center is free",
         "Reservations are not required. Free entry daily.",
         "Tickets are not needed, admission is free",
         "General Admission\nFree\nHours 9 to 5",
@@ -537,7 +536,8 @@ def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt
 @pytest.mark.parametrize(
     ("field", "excerpt", "expected"),
     [
-        ("children_admission_fee", "Adults $30, children under 5 free", True),
+        ("children_admission_fee", "Adults $30, children free", True),
+        ("children_admission_fee", "Adults $30, children under 5 free", False),
         ("child_fee", "Free admission for children", True),
         ("child_fee", "Kids\nFree", True),
         ("senior_fee", "Adults $30, children under 5 free", False),
@@ -545,7 +545,8 @@ def test_free_for_some_or_sometimes_does_not_make_the_general_price_free(excerpt
         ("certificate_fee", "Admission is free", False),
         ("certificate_fee", "Certificate is free", True),
         ("ferry_adult_fee", "Admission is free", False),
-        ("getty_center_admission_fee", "Admission is free", True),
+        ("getty_center_admission_fee", "Admission is free", False),
+        ("getty_center_admission_fee", "Admission to the Getty Center is free", True),
         # Never, even for a field about it: the owner's rule names these outright.
         ("parking_fee", "Free parking", False),
         ("shipping_cost", "Free shipping", False),
@@ -659,3 +660,200 @@ def test_a_claimed_address_must_still_be_written_as_the_page_has_it() -> None:
         docs={DOC_SHA: ev.excerpt},
     )
     assert not v.supported
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        # Codex review of PR 28: a known audience or verb hid the rest of the sentence.
+        "Admission is free for all visitors on Sundays",
+        "Admission is free to visit with a paid pass",
+        "Admission is free\nfor members only",
+        "Free admission\non Sundays",
+        # The restriction comes first, or in its own clause or sentence.
+        "On Sundays, admission is free",
+        "With a city pass, admission is free",
+        "If you have a library card, admission is free",
+        "First Fridays: free admission",
+        "Members\nFree admission",
+        "On Sundays\nAdmission is free",
+        "Admission is free. Members only.",
+        "Admission is free, weekends excluded",
+        "Admission is free*",
+        # Not a statement that it is free.
+        "Is admission free?",
+        "There is no free admission",
+        "Win free admission",
+        "Buy a pass and get free admission",
+        "Admission was free until 2020",
+        "Admission is almost free",
+        "It is a myth that admission is free",
+        "Free Admission Day",
+        # Something else, or a price next to it.
+        "Admission to the gift shop is free",
+        "Admission is free but tickets cost $5",
+        "| Admission | Free | $10 |",
+        "Admission is free and special exhibitions are extra",
+        "Admission is free every first Friday",
+    ],
+)
+def test_every_word_of_the_statement_must_be_unconditional(excerpt: str) -> None:
+    assert not _free("admission_fee", excerpt)
+
+
+@pytest.mark.parametrize("quote", ["Admission is free", "Free admission"])
+@pytest.mark.parametrize(
+    "rest", ["\nfor members only", "\nOn Sundays", "\n(with a city pass)", "\nMembers only", "*"]
+)
+def test_a_quote_cannot_leave_out_a_limit_on_the_next_line(quote: str, rest: str) -> None:
+    ev = evidence(quote)
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: f"Visit\n{quote}{rest}"})
+    assert not v.supported
+
+
+@pytest.mark.parametrize(
+    ("field", "excerpt", "expected"),
+    [
+        ("special_exhibition_admission_fee", "Admission is free", False),
+        ("tour_ticket_price", "Tickets are free", False),
+        ("tour_ticket_price", "Tour tickets are free", True),
+        ("child_fee", "Children 5-12 $15, children under 5 free", False),
+        ("children_under_5_fee", "Children 5-12 $15, children under 5 free", True),
+        ("child_fee", "Admission: Adults $20, Children free", True),
+        ("child_fee", "Admission is free for children on Sundays", False),
+        ("admission_fee", "Enjoy free admission every day", True),
+        ("admission_fee", "Admission is free and open to the public", True),
+        ("admission_fee", "Admission to the museum is always free", True),
+        ("admission_fee", "Admission is free for everyone, donations welcome", True),
+    ],
+)
+def test_the_fee_and_the_people_must_be_the_ones_the_field_names(
+    field: str, excerpt: str, expected: bool
+) -> None:
+    assert _free(field, excerpt) is expected
+
+
+def test_a_stray_zero_does_not_confirm_free() -> None:
+    assert not _free("admission_fee", "Admission $10. Parking lot 0 miles away")
+    assert not _free("admission_fee", "Admission $10. Parking lot 0 miles away", "$0")
+    assert _free("admission_fee", "Admission: $0", "$0")
+
+
+REVIEWED = {  # independent review, 2026-12-25: each of these was confirmed as free
+    "admission_fee": """
+        Closed 12:00 to 1:00. Admission $25
+        Admission is $20 plus $0 booking fee
+        No free admission
+        Is admission free? No, it costs $25.
+        None of our tickets are free
+        Not all of our tickets are free
+        We do not currently offer any form of free admission
+        If you are a member, admission is free
+        Free admission to the museum on Sundays
+        Free admission to the museum with a library pass
+        Admission is free to the public on Sundays
+        Admission is free for everyone on Sundays
+        Admission is free daily after 5 pm
+        Admission is free every day after 4pm
+        Admission is free for guests of the hotel
+        Free admission for all EBT recipients
+        Admission is free and $20 for non-residents
+        Admission is free, members only
+        Admission is free, Sundays only
+        Admission is free; members only
+        Admission is free, provided you are a resident
+        Admission is free, unless there is an exhibition
+        Admission is free, though a donation of $20 is required
+        Companion ticket is free
+        Garden admission is free
+        Admission for SNAP recipients is free
+        Step free entrance
+        Barrier free entrance.
+        Smoke free entrance
+        Enter to win free tickets
+        Enter for free tickets
+        Membership includes free admission
+        $25 general admission / Free daily tours
+        Tickets / Free and discounted programs
+        https://x.org/tickets/free
+        https://x.org/search?q=free+admission
+        Page address: https://x.org/events?type=ticket&price=free
+        Admission is free. Non-residents pay $25.
+        Free admission offer
+        $0 for members, $25 for others
+    """,
+    "adult_fee": """
+        Adults $30. Open 10:00 am
+        Admission is free for adults over 65
+    """,
+    "parking_fee": "Free parking 8:00 to 5:00",
+    "special_exhibition_ticket_price": """
+        General admission is free, special exhibition tickets are $18
+    """,
+    "imax_ticket_price": "Museum admission is free",
+    "birth_certificate_fee": "Death certificate is free",
+    "class_fee": "Your first class is free",
+    "child_fee": "Children 3-12 $23, under 3 free",
+}
+
+
+@pytest.mark.parametrize(
+    ("field", "excerpt"),
+    [
+        (field, line.strip().replace(" / ", "\n"))
+        for field, lines in REVIEWED.items()
+        for line in lines.strip().splitlines()
+    ],
+)
+def test_the_reviewed_phrasings_never_confirm_free(field: str, excerpt: str) -> None:
+    assert not _free(field, excerpt)
+    assert not _free(field, excerpt, "$0")
+
+
+@pytest.mark.parametrize(
+    ("quote", "page"),
+    [
+        ("| Admission | Free |", "| | Members | Non-members |\n| Admission | Free | $25 |"),
+        ("| Admission | Free |", "| | Members |\n| Admission | Free |"),
+        ("Admission is free", "Admission is free\nfor members only. Everyone else pays $25."),
+        ("Admission: Free", "Members\nAdmission: Free\nNon-members\nAdmission: $25"),
+        ("Free admission", "Win\nFree admission* with entry"),
+    ],
+)
+def test_the_page_around_the_quote_can_withdraw_it(quote: str, page: str) -> None:
+    ev = evidence(quote)
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
+
+
+@pytest.mark.parametrize(
+    ("value", "page", "expected"),
+    [
+        ("Admission is free", "Admission is free for members", False),
+        ("Free parking", "Free parking. Admission $25", False),
+        ("Free.", "Admission is $25. Parking is Free.", False),
+        ("Admission is free", "Admission is free for all visitors", True),
+        ("free for members", "Admission is free for members", True),  # says its own limit
+        ("Timed tickets required", "Timed tickets required", True),
+    ],
+)
+def test_an_admission_text_claim_follows_the_same_rule(
+    value: str, page: str, expected: bool
+) -> None:
+    assert _free("admission", page, value) is expected
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "expected"),
+    [
+        ("General admission is free. Tickets for special exhibitions are $18.", True),
+        ("Admission is free. Guided tours are $10.", True),
+        ("Admission is free. Tickets are $18.", False),
+        ("Admission is free. Non-residents $18, tours included.", False),
+        ("Special exhibitions are $18. Tours are free.", False),
+    ],
+)
+def test_a_price_for_a_separate_product_does_not_contradict_free(
+    excerpt: str, expected: bool
+) -> None:
+    assert _free("admission_fee", excerpt) is expected

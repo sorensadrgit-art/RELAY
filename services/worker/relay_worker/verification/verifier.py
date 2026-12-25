@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from relay_worker.providers.model import Intent
-from relay_worker.verification.free import FREE_VALUE, quoted_free
+from relay_worker.verification.free import FREE_EXTRA, FREE_VALUE, means_free, quoted_free
 
 SourceQuality = Literal["OFFICIAL", "ORGANIZATION", "THIRD_PARTY"]
 Kind = Literal["text", "date", "money", "url", "phone"]
@@ -180,6 +180,20 @@ def _dates_in(text: str) -> set[str]:
 _PHONE_RE = re.compile(r"(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
 
 
+def value_kind(field: str, value: str) -> Kind:
+    """What a claim is really about: its name, or its value when the name does not say."""
+    kind = kind_for(field)
+    if kind != "text":
+        return kind
+    if re.match(r"\s*https?://", value):
+        return "url"
+    if re.search(r"[$\u20ac\u00a3]\s?\d", value):
+        return "money"
+    if _PHONE_RE.search(value):
+        return "phone"
+    return "date" if _dates_in(value) else "text"
+
+
 def _trim_url(token: str) -> str:
     """Drop prose punctuation after a link; a closing bracket stays when the link opened it."""
     opener = {")": "(", "]": "["}
@@ -193,14 +207,17 @@ def _value_in_excerpt(claim: Claim, excerpt: str, document: str) -> bool:
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         wanted = _dates_in(claim.value) or {normalize(claim.value, "date")}
         return wanted <= _dates_in(excerpt)
-    # An admission field is a price even without "fee" in its name.
-    if claim.kind == "text" and "admission" in claim.field.lower():
-        if FREE_VALUE.fullmatch(normalize(claim.value, "text")):
-            return quoted_free(claim.field, excerpt, document)
+    # An admission field is a price even without "fee" in its name. A text value that states
+    # its own limit ("free for members") is checked as text.
+    admission = claim.kind == "text" and "admission" in claim.field.lower()
+    if admission and re.search(r"\bfree\b", claim.value.lower()) and FREE_EXTRA.search(claim.value):
+        return False
+    if (admission or claim.kind == "money") and means_free(claim.field, claim.value):
+        return quoted_free(claim.field, excerpt, document)
     if claim.kind == "money":
         amounts = {normalize(m[0], "money") for m in re.finditer(r"\d[\d,]*(?:\.\d+)?", excerpt)}
         value = normalize(claim.value, "money")
-        return value in amounts or (value == "0.00" and quoted_free(claim.field, excerpt, document))
+        return value != "0.00" and value in amounts  # a bare 0 in the text can be anything
     if claim.kind == "url":
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links

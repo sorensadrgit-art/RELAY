@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from relay_worker.verification.verifier import Kind, kind_for, normalize, same_fact_key
+from relay_worker.verification.free import means_free
+from relay_worker.verification.verifier import Kind, normalize, same_fact_key, value_kind
 
 DISCLAIMER = (
     "Fixture benchmark; the held-out public set (30/25/25/20) needs a live model and "
@@ -52,7 +53,7 @@ def score(
     wrong: list[str] = []
     missing: list[str] = []
     for field, want in expect.get("confirmed", {}).items():
-        kind = kind_for(field)
+        kind = _fact_kind(field, want)
         got = confirmed.get(field)
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
@@ -60,16 +61,22 @@ def score(
         if any(_matches(v, want, kind) for v in near.values()):
             continue
         # Only a value of the same kind can be the wrong answer: an address does not
-        # contradict a phone number. A price does contradict "free".
-        kinds = {kind, "money"} if normalize(want, "text") == "free" else {kind}
-        rivals = [v for k, v in near.items() if kind_for(k) in kinds]
+        # contradict a phone number. The value decides when the name does not say. Whatever
+        # stands under the fact's own name is always the answer given for it.
+        rivals = [v for k, v in near.items() if k == field or value_kind(k, v) == kind]
         if rivals:
             wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
         else:
             missing.append(field)
     facts = expect.get("confirmed", {})
-    against = {name: fact for name in confirmed if (fact := _fact_for(name, facts))}
-    bad = [n for n, f in against.items() if not _matches(confirmed[n], facts[f], kind_for(f))]
+    against = {
+        name: fact for name in confirmed if (fact := _fact_for(name, confirmed[name], facts))
+    }
+    bad = [
+        n
+        for n, f in against.items()
+        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]))
+    ]
     claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
     # A second value for a known fact fails the case even when the right one is there too: the
     # reader of the receipt cannot tell which to believe.
@@ -106,7 +113,12 @@ def _same_identity(field: str, confirmed: dict[str, str]) -> dict[str, str]:
     return {k: v for k, v in confirmed.items() if not ident or ident & _identity(k)}
 
 
-def _fact_for(name: str, facts: dict[str, str]) -> str | None:
+def _fact_kind(field: str, want: str) -> Kind:
+    """An expected "free" is a price: $25 contradicts it, a sentence about tickets does not."""
+    return "money" if normalize(want, "text") == "free" else value_kind(field, want)
+
+
+def _fact_for(name: str, value: str, facts: dict[str, str]) -> str | None:
     """The one expected fact a confirmed claim is about, else None. Stricter than
     _same_identity, so another fact is not called wrong: same kind, and one name's identity
     words contain the other's (adult_ticket_price ~ adult_fee, not program_location ~
@@ -116,10 +128,11 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
         return name
     ident = _identity(name)
     near: dict[tuple[bool, int], list[str]] = {}
-    for fact in facts:
+    kind = "money" if means_free(name, value) else value_kind(name, value)
+    for fact, want in facts.items():
         other = _identity(fact)
         shared = ident & other
-        if kind_for(fact) != (kind := kind_for(name)) or not shared:
+        if _fact_kind(fact, want) != kind or not shared:
             continue
         if ident == other or (kind != "text" and shared in (ident, other)):
             near.setdefault((ident == other, len(shared)), []).append(fact)
@@ -128,9 +141,9 @@ def _fact_for(name: str, facts: dict[str, str]) -> str | None:
 
 
 def _matches(got: str, want: str, kind: Kind) -> bool:
+    if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
+        return means_free("admission", got)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
-    if w == "free":  # "Free admission" and "$0" are the same fact, "not free" and "$10" are not
-        return normalize(got, "money") == normalize(w, "money")
     if not g or kind != "text" or g == w:
         return bool(g) and g == w
     # shortcut: a multi-word expected phrase inside un-negated model text counts; upgrade to
