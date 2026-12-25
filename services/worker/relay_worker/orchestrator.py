@@ -357,6 +357,9 @@ async def _step(
         }
     )
     async with engine.begin() as conn:
+        # Task row before job row, like every other writer: the background heartbeat takes them
+        # in that order, and the reverse deadlocks with it.
+        await conn.execute(text("SELECT 1 FROM tasks WHERE id = :t FOR UPDATE"), {"t": run.task_id})
         await heartbeat(conn, job.id, job.leased_by, lease_s=30)  # fence: lease lost during fetch?
         claims: list[Claim] = []
         evidence: dict[UUID, EvidenceRecord] = {}

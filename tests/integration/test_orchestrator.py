@@ -367,3 +367,27 @@ async def test_empty_search_candidates_yields_blocked_not_partial(
     last = (await _events(admin_engine, tid))[-1]
     assert last.type == "task.blocked"
     assert last.payload["code"] == "NO_CANDIDATES"
+
+
+async def test_the_task_row_is_always_locked_before_the_job_row(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The background heartbeat locks task then job. A step that takes them the other way
+    round deadlocks with it, and the killed job counts as a failed run."""
+    tid = await _seed(admin_engine, "https://fixture.example/")
+    real, unlocked, calls = orchestrator.heartbeat, [], 0
+
+    async def spy(*args: Any, **kw: Any) -> datetime:
+        nonlocal calls
+        calls += 1
+        async with admin_engine.connect() as other:
+            free = await other.scalar(
+                text("SELECT id FROM tasks WHERE id = :t FOR UPDATE SKIP LOCKED"), {"t": tid}
+            )
+            if free is not None:
+                unlocked.append(calls)
+        return await real(*args, **kw)
+
+    monkeypatch.setattr(orchestrator, "heartbeat", spy)
+    assert await run_once(worker_engine, deps(), "w1")
+    assert calls >= 3 and unlocked == []
