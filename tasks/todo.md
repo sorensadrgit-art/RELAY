@@ -206,7 +206,8 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [ ] Not started: U08 SHA-pinned actions (needs lookups in other repositories) and SBOM; staging recovery rehearsal (needs a Docker daemon)
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
 - [x] Combined version: local merge of `48408be` (merge commit `c033e0c`), both open Codex P1s on pull request 28 fixed, not pushed
-- [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a recorded owner go
+- [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
+- [x] Both Codex P1s on pull request 29 (extras hiding a price, "open to cardholders") fixed test-first, local only; `main` still has them
 - [ ] **HELD, approval 1** Owner: go to push the combined version to pull request 28 (now a small follow-up to `main`; starts normal CI, no live provider run). Owner said no on 2026-12-25
 - [ ] **HELD, approval 2** Owner: go to merge pull request 28 once updated, or close it
 - [ ] **HELD, approval 3** Owner: the next three items together

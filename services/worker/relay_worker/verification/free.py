@@ -102,6 +102,15 @@ _CUE = re.compile(
     r"(?:community|family|open|opening|special) days?|event|events|win|purchase|pass|passes)\b"
 )
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
+# "Open to the public" says when; "open to cardholders" says who.
+_ACCESS = re.compile(
+    r"\b(?:open(?: \w+)? (?:to|for|with|by|if|when|upon)|closed to)\b(?P<who>[^,.;!?]*)"
+)
+_WHEN = _words(
+    "a an am pm noon midnight day days daily week year round season through thru until from in on "
+    "public visit mon tue tues wed thu thurs fri sat sun monday tuesday wednesday thursday friday "
+    "saturday sunday mondays tuesdays wednesdays thursdays fridays saturdays sundays"
+)
 _DAY = r"(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?s?"
 _DAY_RANGE = re.compile(rf"\b{_DAY}\s*(?:-|\u2013|\u2014|to|thru|through)\s*{_DAY}\b")
 _DAY_ROW = re.compile(
@@ -117,6 +126,13 @@ _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
     r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*\s?(?:usd|dollars?|euros?|pounds)\b", re.IGNORECASE
+)
+_AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
+_DONATION = _words("donation donations")
+# Beside an extra, one of these means that the amount buys something else too.
+_NOT_JUST = _words(
+    "including includes include included with plus pay pays visitor visitors guest guests everyone "
+    "everybody else others person people"
 )
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
@@ -184,10 +200,48 @@ def _heads_a_limit(line: str) -> bool:
     return len(tokens) <= 4 and bool(limited) and not _MONEY.search(line)
 
 
+def _limits_access(sentence: str, allowed: frozenset[str] | set[str]) -> bool:
+    """It says who may come in, or on what terms: "open to cardholders", "open with a pass"."""
+    return any(
+        not token[0].isdigit() and token not in allowed | _WHEN
+        for match in _ACCESS.finditer(sentence)
+        for token in _tokens(match["who"])
+    )
+
+
+def _only_for_extras(sentence: str) -> bool:
+    """Every amount is the price of an extra, not a price that comes with one: "parking is $15",
+    not "non-members pay $25 including parking"."""
+    extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
+    start = 0
+    for amount in _AMOUNT.finditer(sentence):
+        parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
+        before = _tokens(parts[-1]) if parts else []
+        after = _tokens(re.split(r"[,.;]", sentence[amount.end() :])[0])
+        start = amount.end()
+        near = next((i for i, token in enumerate(after[:3]) if token in extras), None)
+        follows = (
+            near is not None
+            and "and" not in after[:near]
+            and _just_an_extra(after[: near + 2], extras)
+        )
+        if not follows and not _just_an_extra(before, extras):
+            return False
+    return True
+
+
+def _just_an_extra(tokens: list[str], extras: frozenset[str]) -> bool:
+    named = bool(set(tokens) & extras)
+    mixed = set(tokens) & (_NOT_JUST | _ADMISSION) or _people(tokens)
+    return named and not mixed and not any(token.startswith("non") for token in tokens)
+
+
 def _is_hours(sentence: str) -> bool:
     """Opening hours, not a limit: "Closed on Mondays", "Tuesday - Sunday 10-5". One day with a
     time ("Fridays 5-9") may be when it is free."""
     if _people(_tokens(sentence)) or re.search(r"\b(?:only|free)\b", sentence):
+        return False
+    if _limits_access(sentence, _PLAIN | _BE):
         return False
     if _HOURS.match(sentence):
         return True
@@ -295,8 +349,7 @@ class _Fee:
         if not _MONEY.search(sentence):
             return False
         tokens = _tokens(sentence)
-        donation = "donation" in sentence and not set(tokens) & _NEEDED
-        if set(tokens) & _EXTRAS or donation:
+        if _only_for_extras(sentence):
             return False
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
@@ -307,7 +360,7 @@ class _Fee:
 
     def limited_by(self, sentence: str) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
-        if self.priced(sentence):
+        if self.priced(sentence) or _limits_access(sentence, self.allowed):
             return True
         if _is_hours(sentence) or _MONEY.search(sentence):
             return False

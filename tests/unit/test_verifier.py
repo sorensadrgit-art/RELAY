@@ -1086,3 +1086,57 @@ def test_the_third_review_cases(
 )
 def test_a_price_is_an_amount_not_any_number(value: str, excerpt: str, expected: bool) -> None:
     assert _free("adult_fee", excerpt, value) is expected
+
+
+THIRD_REVIEW = """
+    Non-members pay $25 including parking.
+    Non-members $25, parking included.
+    Non-members pay $25, donations welcome.
+    Tourists $25 and free parking.
+    Free parking with $25 admission.
+    Parking is free, tourists $25.
+    Parking $15, admission $25.
+    Everyone else pays $25 plus shipping.
+    Open with a paid pass.
+    Open to EBT cardholders.
+    Open to school groups.
+    Open for ticketed guests.
+    Open daily to pass holders.
+    The museum is open to researchers.
+    Open by appointment.
+    Closed to walk-ins.
+"""
+
+
+@pytest.mark.parametrize("after", THIRD_REVIEW.strip().splitlines())
+def test_the_third_review_sentences_withdraw_it(after: str) -> None:
+    page = f"Admission is free. {after.strip()}"
+    ev = evidence("Admission is free")
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert not v.supported
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "Parking is $15.",
+        "Onsite parking costs $15 per car.",
+        "Parking $10, shuttle $5.",
+        "$15 parking.",
+        "Visitors pay $15 for parking.",
+        "Suggested donation: $10.",
+        "Shipping is free on orders over $50.",
+        "Open daily 9 a.m. to 5 p.m.",
+        "Open 10 to 5.",
+        "Open to the public.",
+        "Open to all visitors.",
+        "Open to the public Tuesday through Sunday, 10 to 5.",
+        "Closed on Mondays.",
+        "Closed for Thanksgiving.",
+    ],
+)
+def test_parking_prices_and_opening_hours_do_not_withdraw_it(after: str) -> None:
+    page = f"Admission is free. {after}"
+    ev = evidence("Admission is free")
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: page})
+    assert v.supported
