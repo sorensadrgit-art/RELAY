@@ -274,7 +274,15 @@ _STATE_OR_ZIP = rf"(?:(?:,\s*|\s+)(?:{_STATES})\b(?:\s+\d{{5}})?|\s+\d{{5}})\b"
 _ANY_CITY = re.compile(
     r"(?:,\s*[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}"
     rf"|[\s,]\s*(?i:[a-z]+(?: [a-z]+){{0,2}}{_STATE_OR_ZIP})"
-    r"(?:-\d{4})?)?(?:,?\s*(?i:usa))?[\s.,]*"
+    r"(?:-\d{4})?)?[\s.,]*"
+)
+
+
+_COUNTRY = re.compile(r"(?:,\s*|\s+)(?:united states(?: of america)?|u\.?s\.?(?:a\.?)?)$", re.I)
+# What may stand before an address: anything that ends in a comma, a colon or "at", or a name
+# written as one ("School District of Philadelphia 440 N. Broad Street").
+_NAME_BEFORE = re.compile(
+    r"\D.*(?:[,:]|\b(?i:at))|[A-Z][A-Za-z'.]*(?: (?:[A-Z][A-Za-z'.]*|of|the|for|and|&))*"
 )
 
 
@@ -308,18 +316,18 @@ def _same_address(got: str, want: str) -> bool:
     enclosed = re.fullmatch(r"([^()]*)\(([^()]*)\)\.?", text)
     if enclosed and _street_line(enclosed[2]):  # "The School District (440 N. Broad Street)"
         text = ", ".join(part.strip() for part in enclosed.groups() if part.strip())
-    street, before, after = _split_address(text)
+    street, before, after = _split_address(_COUNTRY.sub("", text))
     due, _, due_after = _split_address(want)
     if street != due or _NEGATION.search(got.lower()):
         return False
-    if before.strip() and not re.search(r"^\D.*(?:[,:]|\bat)$", before.strip(), re.I):
+    if before.strip() and not _NAME_BEFORE.fullmatch(before.strip()):
         return False
     if extra := _CROSS_AND_SUITE.match(after):
         after = after[extra.end() :]
     if not due_after:
         return _ANY_CITY.fullmatch(after) is not None
     # The expected city and state in any case and punctuation. The ZIP is not compared.
-    known = {*re.findall(r"[a-z]+", due_after.lower()), "usa"}
+    known = set(re.findall(r"[a-z]+", due_after.lower()))
     known |= {"pennsylvania"} if "pa" in known else set()
     rest = re.sub(r"\b\d{5}(?:-\d{4})?\b", " ", after.lower())
     if not any(len(word) == 2 for word in known):  # the expected address names no state

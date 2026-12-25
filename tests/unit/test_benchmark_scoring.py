@@ -1145,3 +1145,21 @@ def test_an_address_may_stand_in_parentheses(want: str) -> None:
     assert _address(f"{want} (Parking)", want).false_verified
     assert _address(f"Near the park ({want})", want).false_verified
     assert _address(f"15 Main ({want})", want).false_verified
+
+
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_a_name_may_run_into_the_address(want: str) -> None:
+    for name in ("School District of Philadelphia", "The Museum & Library", "Penn Museum"):
+        assert _address(f"{name} {want}", want).correct
+    for text in ("The lot facing", "Near Penn Museum", "Old site was", "Pier 3", "15 Main or"):
+        assert _address(f"{text} {want}", want).false_verified
+
+
+@pytest.mark.parametrize(
+    "country", ["USA", "U.S.A.", "US", "U.S.", "United States", "united states of america"]
+)
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_a_country_after_the_address_changes_nothing(want: str, country: str) -> None:
+    for joint in (" ", ", "):
+        assert _address(f"{want}{joint}{country}", want).correct
+        assert _address(f"The Museum ({want}{joint}{country})", want).correct

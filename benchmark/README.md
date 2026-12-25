@@ -71,7 +71,7 @@ unordered bag of values. Name expected fields with the identity words the object
 after normalization; a multi-word phrase matches inside un-negated model text. A street address
 is compared by its street line (house number to street type, "St" as "Street"), without city and
 ZIP, when the answer is an address and nothing more: a name before it, a suite, cross street, city,
-state and ZIP after it. Under `location` or `venue` it answers for the same institution only, and a
+state, ZIP and country after it. Under `location` or `venue` it answers for the same institution only, and a
 second street address contradicts the right one. Opening hours are compared by their days and times,
 with the day a field name gives (`wednesday_hours`), when the answer holds nothing else; more than
 one time range is wrong, and closing on other days is fine. Right hours without the expected days are
