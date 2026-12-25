@@ -60,21 +60,37 @@ def score(
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
         near = {field: got} if got is not None else _same_identity(field, confirmed, facts)
-        if any(_matches(v, want, kind) for v in near.values()):
+        # A street address is often called the location. A vaguer one ("Center City") is no
+        # answer and no contradiction.
+        places = _places(field, confirmed, facts)
+        elsewhere = [v for v in places if _street_line(v) and not _matches(v, want, kind, field)]
+        if elsewhere:  # even next to the right one: the reader cannot tell which to believe
+            wrong.append(f"{field}: {elsewhere[0]!r} != {want!r}")
+            continue
+        if any(_matches(v, want, kind, field) for v in [*near.values(), *places]):
             continue
         # Only a value of the same kind can be the wrong answer: an address does not
         # contradict a phone number. The value decides when the name does not say. Whatever
         # stands under the fact's own name is always the answer given for it.
-        rivals = [v for k, v in near.items() if k == field or _answers(k, v, field, want, kind)]
+        rivals = [
+            v
+            for k, v in near.items()
+            if (k == field or _answers(k, v, field, want, kind)) and not _lacks_days(v, want, kind)
+        ]
         if rivals:
             wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
         else:
             missing.append(field)
-    against = {name: fact for name in confirmed if (fact := _fact_for(name, confirmed, facts))}
+    against = {
+        name: fact
+        for name, value in confirmed.items()
+        if (fact := _fact_for(name, confirmed, facts))
+        and not _lacks_days(value, facts[fact], _fact_kind(fact, facts[fact]))
+    }
     bad = [
         n
         for n, f in against.items()
-        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]))
+        if not _matches(confirmed[n], facts[f], _fact_kind(f, facts[f]), f)
     ]
     claims = (len(against) - len(bad), len(against), len(confirmed) - len(against))
     # A second value for a known fact fails the case even when the right one is there too: the
@@ -155,6 +171,19 @@ def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -
     return left[0] if len(left) == 1 else None
 
 
+def _places(field: str, confirmed: dict[str, str], facts: dict[str, str]) -> list[str]:
+    """What the receipt gives as the location this address is about, by the same rules as any
+    other name. One by one: a location and a venue can disagree."""
+    if "address" not in _identity(field):
+        return []
+    return [
+        value
+        for name, value in confirmed.items()
+        if {"location", "venue"} & _identity(name)
+        and _same_identity(field, {re.sub("location|venue", "address", name.lower()): value}, facts)
+    ]
+
+
 def _something_else(name: str, fact: str) -> bool:
     ident, other = _identity(name), _identity(fact)
     groups = set(_AUDIENCE.values())
@@ -214,9 +243,210 @@ def _fact_for(name: str, confirmed: dict[str, str], facts: dict[str, str]) -> st
     return best[0] if len(best) == 1 else None
 
 
-def _matches(got: str, want: str, kind: Kind) -> bool:
+_STREET_TYPES = {
+    "st": "street", "ave": "avenue", "av": "avenue", "pkwy": "parkway", "blvd": "boulevard",
+    "rd": "road", "dr": "drive", "ln": "lane", "sq": "square", "pl": "place", "ct": "court",
+    "way": "way", "plaza": "plaza", "circle": "circle", "terrace": "terrace",
+}  # fmt: skip
+_QUADRANTS = {"nw", "ne", "sw", "se"}
+_COMPASS = {"n": "north", "s": "south", "e": "east", "w": "west"}
+
+
+# Before a street address these make it a landmark: "2 blocks from 440 N. Broad Street".
+_RELATIVE = frozenset(
+    "block blocks mile miles minute minutes from near nearby across behind opposite next beside "
+    "between around off formerly former previously".split()
+)
+
+
+_CROSS_AND_SUITE = re.compile(
+    r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?:street|st|avenue|ave)\b\.?)?)?"
+    r"(?:,?\s*(?:(?:suite|ste\.?|floor|room|unit)\s*#?\w+|#\s*\w+|\d+(?:st|nd|rd|th)\s+floor\b))?",
+    re.I,
+)
+_STATE_NAMES = {
+    name.replace("_", " "): code
+    for name, code in (
+        pair.split(":")
+        for pair in (
+            "alabama:al alaska:ak arizona:az arkansas:ar california:ca colorado:co connecticut:ct "
+            "delaware:de district_of_columbia:dc florida:fl georgia:ga hawaii:hi idaho:id "
+            "illinois:il indiana:in iowa:ia kansas:ks kentucky:ky louisiana:la maine:me "
+            "maryland:md massachusetts:ma michigan:mi minnesota:mn mississippi:ms missouri:mo "
+            "montana:mt nebraska:ne nevada:nv new_hampshire:nh new_jersey:nj new_mexico:nm "
+            "new_york:ny north_carolina:nc north_dakota:nd ohio:oh oklahoma:ok oregon:or "
+            "pennsylvania:pa rhode_island:ri south_carolina:sc south_dakota:sd tennessee:tn "
+            "texas:tx utah:ut vermont:vt virginia:va washington:wa west_virginia:wv wisconsin:wi "
+            "wyoming:wy"
+        ).split()
+    )
+}
+_STATES = "|".join(_STATE_NAMES.values())
+# A state after a city, spelled out or dotted: "Philadelphia, Pennsylvania 19106", "P.A.".
+_STATE_NAME = re.compile(
+    rf"(?<=[a-z])([\s,]\s*)(?:({'|'.join(_STATE_NAMES)})|([a-z])\.([a-z])\.)"
+    r"(?=[\s.,]*(?:\d{5}(?:-\d{4})?)?[\s.,]*$)",
+    re.I,
+)
+
+
+def _short_state(after_street: str) -> str:
+    return _STATE_NAME.sub(
+        lambda m: m[1] + (_STATE_NAMES[m[2].lower()] if m[2] else m[3] + m[4]), after_street
+    )
+
+
+# A city the expected address does not give: on its own only after a comma and written as a name,
+# otherwise only with a state or ZIP.
+_STATE_OR_ZIP = rf"(?:(?:,\s*|\s+)(?:{_STATES})\b(?:\s+\d{{5}})?|\s+\d{{5}})\b"
+_ANY_CITY = re.compile(
+    r"(?:,\s*[A-Z][a-z]+(?: [A-Z][a-z]+){0,2}"
+    rf"|[\s,]\s*(?i:[a-z]+(?: [a-z]+){{0,2}}{_STATE_OR_ZIP})"
+    r"(?:-\d{4})?)?[\s.,]*"
+)
+
+
+_COUNTRY = re.compile(r"(?:,\s*|\s+)(?:united states(?: of america)?|u\.?s\.?(?:a\.?)?)$", re.I)
+# What may stand before an address: anything that ends in a comma, a colon or "at", or a name
+# written as one ("School District of Philadelphia 440 N. Broad Street").
+_NAME_BEFORE = re.compile(
+    r"\D.*(?:[,:]|\b(?i:at))|[A-Z][A-Za-z'.]*(?: (?:[A-Z][A-Za-z'.]*|of|the|for|and|&))*"
+)
+
+
+def _split_address(text: str) -> tuple[tuple[str, ...], str, str]:
+    """The street line, and what stands before and after it."""
+    found = list(re.finditer(r"[a-z0-9]+", text.lower()))
+    words = [_STREET_TYPES.get(w[0], _COMPASS.get(w[0], w[0])) for w in found]
+    start = None
+    for i, word in enumerate(words):
+        if word.isdigit():
+            start = i  # the last number before the street: "Building 1, 440 N. Broad Street"
+        elif start is not None and i - start >= 2 and word in _STREET_TYPES.values():
+            if i - start > 6 or _RELATIVE & set(words[:i]):
+                break
+            end = i + 1 if words[i + 1 : i + 2] and words[i + 1] in _QUADRANTS else i
+            before, after = text[: found[start].start()], text[found[end].end() :]
+            return tuple(words[start : end + 1]), before, after.removeprefix(".")
+    return (), "", ""
+
+
+def _street_line(text: str) -> tuple[str, ...]:
+    """House number to street type ("440 north broad street"), or () without one. City and ZIP
+    are left out: an address is as right without them."""
+    return _split_address(text)[0]
+
+
+def _same_address(got: str, want: str) -> bool:
+    """The same street line in a text that is an address and nothing more: a name before it, a
+    city, state and ZIP after it. Anything else may point to another place."""
+    text = ", ".join(" ".join(line.split()) for line in got.splitlines() if line.strip())
+    enclosed = re.fullmatch(r"([^()]*)\(([^()]*)\)\.?", text)
+    if enclosed and _street_line(enclosed[2]):  # "The School District (440 N. Broad Street)"
+        text = ", ".join(part.strip() for part in enclosed.groups() if part.strip())
+    street, before, after = _split_address(_COUNTRY.sub("", text))
+    due, _, due_after = _split_address(want)
+    if street != due or _NEGATION.search(got.lower()):
+        return False
+    if before.strip() and not _NAME_BEFORE.fullmatch(before.strip()):
+        return False
+    if extra := _CROSS_AND_SUITE.match(after):
+        after = after[extra.end() :]
+    after, due_after = _short_state(after), _short_state(due_after)
+    if not due_after:
+        return _ANY_CITY.fullmatch(after) is not None
+    # The expected city and state in any case and punctuation. The ZIP is not compared.
+    known = set(re.findall(r"[a-z]+", due_after.lower()))
+    rest = re.sub(r"\b\d{5}(?:-\d{4})?\b", " ", after.lower())
+    if not any(len(word) == 2 for word in known):  # the expected address names no state
+        rest = re.sub(r",\s*[a-z]{2}[\s.,]*$", " ", rest)
+    return set(re.findall(r"[^\s.,]+", rest)) <= known
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_DAY = r"\b(mon|tue|wed|thu|fri|sat|sun)(?:s|rs|r|day|sday|nesday|rsday|urday)?s?\b\.?"
+_TO = r"\s*(?:-|\bto\b|\bthrough\b|\bthru\b|\buntil\b|\btill?\b)\s*"
+_CLOCK = r"(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?"
+_RANGE = rf"(\d{{1,2}}:\d\d[ap]m){_TO}(\d{{1,2}}:\d\d[ap]m|dark|dusk|sunset)"
+_DAY_SPAN = rf"{_DAY}(?:{_TO}{_DAY})?"
+_AND = r"(?:\s*(?:&|\band\b)\s*)"
+# The days after "closed", up to a day that opening times follow: "closed Monday, Tuesday through
+# Sunday 10 am - 5 pm" is closed on Monday only.
+_CLOSED_DAY = rf"(?>{_DAY_SPAN})(?!\s*[:,]?\s*(?:from\s+)?\d)"
+_CLOSED = re.compile(
+    rf"\bclosed(?: on)?\s+{_CLOSED_DAY}"
+    rf"(?:(?:\s*,\s*(?:and\s+)?|{_AND})(?:{_CLOSED_DAY}|(?:major )?holidays))*"
+)
+_FILLER = re.compile(
+    r"\b(?:open|opening|hours|from|and|museum|library|gallery|zoo|garden|gardens|regular)\b"
+)
+
+
+class _Opening(NamedTuple):
+    days: frozenset[str]
+    times: frozenset[str]
+    closed: frozenset[str] = frozenset()
+
+
+def _days(text: str) -> frozenset[str]:
+    days = set(_DAYS) if re.search(r"\bdaily\b|\bevery day\b", text) else set()
+    for m in re.finditer(_DAY_SPAN, text):
+        first = _DAYS.index(m[1])
+        last = _DAYS.index(m[2]) if m[2] else first
+        days |= {_DAYS[(first + i) % 7] for i in range((last - first) % 7 + 1)}
+    return frozenset(days)
+
+
+def _opening(text: str) -> _Opening | None:
+    """The days and time ranges a text names, however it writes them; None when it says anything
+    else. A name with a day in it is not opening hours, and words such as "not", "except" or
+    "by appointment" change what the hours mean."""
+    text = re.sub(_CLOCK, lambda m: f"{int(m[1])}:{m[2] or '00'}{m[3]}m", normalize(text, "text"))
+    closed = _days(" ; ".join(m[0] for m in _CLOSED.finditer(text)))
+    text = _CLOSED.sub(" ", text)
+    times = frozenset(f"{m[1]}-{m[2]}" for m in re.finditer(_RANGE, text))
+    rest = re.sub(rf"{_RANGE}|{_DAY_SPAN}|\bdaily\b|\bevery day\b", " ", text)
+    if re.search(r"[^\s,.:;()&-]", _FILLER.sub(" ", rest)):
+        return None
+    days = _days(text)
+    return _Opening(days, times, closed) if days or times else None
+
+
+def _same_opening(said: _Opening, due: _Opening, field: str) -> bool:
+    """One time range for every day named, on exactly the expected days, which the field name
+    may give (wednesday_hours). A schedule with several ranges is not taken apart: which range
+    holds on which day would be a guess."""
+    named = _days(field.lower().replace("_", " "))
+    if due.days:
+        same_days = said.days == due.days
+    else:
+        same_days = not said.days or named <= said.days
+    return (
+        same_days
+        and len(said.times) <= 1
+        and (said.times == due.times or not due.times)
+        and not said.closed & (due.days or named or said.days)
+    )
+
+
+def _lacks_days(got: str, want: str, kind: Kind) -> bool:
+    """The right hours without the days they hold for: incomplete, but nothing false."""
+    due = _opening(want) if kind == "text" else None
+    said = _opening(got) if due is not None and due.days and due.times else None
+    return (
+        said is not None
+        and due is not None
+        and (not said.days and said.times == due.times and not said.closed & due.days)
+    )
+
+
+def _matches(got: str, want: str, kind: Kind, field: str) -> bool:
     if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
         return means_free("admission", _ENTRY_TERMS.sub("", got).strip())
+    if kind == "text" and want[:1].isdigit() and _street_line(want):
+        return _same_address(got, want)
+    if kind == "text" and (due := _opening(want)) and (said := _opening(got)):
+        return _same_opening(said, due, field)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)
