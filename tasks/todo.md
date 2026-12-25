@@ -195,7 +195,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Token-aware pacing: `--tpm`, from the prompt size Gemini reports (local, not pushed)
 - [x] Worker deadlock between a page result and the heartbeat, found in the rehearsal (local, not pushed)
 - [x] Best-possible-score test over all 100 held-out cases: 75 before, 100 after giving the model the page's own address (local, not pushed)
-- [ ] Owner decision: may a price field be confirmed by the word "free"? Up to 17 held-out cases depend on it
+- [x] Owner decision (2026-12-25): a price field may be confirmed by the word "free"; implemented strictly, 17 held-out cases depended on it (local, not pushed)
 - [ ] Set `--tpm` in the `providers-live` step once the limit is known
 - [ ] **HELD** Owner: `RELAY_GEMINI_API_KEY` replaced with a no-billing project's key
 - [ ] **HELD** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day)

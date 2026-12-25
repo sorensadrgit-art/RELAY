@@ -79,14 +79,19 @@ class _Search:
         return self._urls
 
 
-async def _run_case(admin: AsyncEngine, worker: AsyncEngine, case: dict[str, Any]) -> Outcome:
+async def _run_case(
+    admin: AsyncEngine,
+    worker: AsyncEngine,
+    case: dict[str, Any],
+    answered: dict[str, Any] | None = None,
+) -> Outcome:
     from scripts.benchmark import seed
 
     async with admin.begin() as conn:
         tid = await seed(conn, case)
     deps = dataclasses.replace(
         build_deps(Settings(environment="test"), worker),
-        model=GeminiModelProvider("k", "m", transport=_oracle(case)),
+        model=GeminiModelProvider("k", "m", transport=_oracle(answered or case)),
         search=_Search(case),
         url_policy=UrlPolicy(resolver=_public),
         transport=_site(case),
@@ -107,3 +112,21 @@ async def test_a_perfect_model_scores_every_heldout_case(
     failed = {k: o.reason for k, o in outcomes.items() if not o.correct}
     assert failed == {}
     assert not any(o.false_verified for o in outcomes.values())
+
+
+async def test_a_free_admission_scores_when_the_model_names_it_like_a_price(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The model picks the field name before it has read that admission is free."""
+    failed, ran = {}, 0
+    for case in CASES:
+        facts = case["expect"]["confirmed"]
+        if "free" not in facts.values():
+            continue
+        ran += 1
+        named = {f"{f}_fee" if v == "free" else f: v for f, v in facts.items()}
+        answered = {**case, "expect": {**case["expect"], "confirmed": named}}
+        outcome = await _run_case(admin_engine, worker_engine, case, answered)
+        if not outcome.correct:
+            failed[case["id"]] = outcome.reason
+    assert ran == 17 and failed == {}

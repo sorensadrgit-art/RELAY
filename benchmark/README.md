@@ -45,7 +45,8 @@ Rules for adding cases: public https pages only, fetchable without JavaScript or
 from the page on `as_of`; fields named so `kind_for` normalizes them (`*_fee`/`*_price`
 money, `*_phone` phone, `*_url` url, `*date*`/`deadline` date, else exact text after
 whitespace and case folding). A free admission is a text fact (`children_admission`: `free`),
-never a money field: the worker confirms money only against numeric amounts in the excerpt. Pages that returned 403, empty text or a JavaScript shell
+so it reads the same whatever the model calls it: the worker confirms a money field against
+a numeric amount, or against an un-negated "free" in the excerpt. Pages that returned 403, empty text or a JavaScript shell
 on 2026-12-24 and were left out: freelibrary.org, travel.state.gov, septa.org/fares,
 most phila.gov department pages (intermittent connection errors), ansp.org visit pages; on the
 second tranche also ssa.gov, si.edu/visit, americanhistory.si.edu, nga.gov, metmuseum.org (403 or

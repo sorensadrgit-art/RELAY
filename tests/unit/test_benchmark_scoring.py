@@ -406,3 +406,17 @@ def test_other_text_about_the_same_subject_is_not_a_contradiction() -> None:
     got = {"admission": "free", "admission_policy": "timed tickets required"}
     out = score(case, "VERIFIED", got, None)
     assert out.correct and (out.claims_right, out.claims_judged, out.claims_unjudged) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("got", ["Free", "Free admission", "free of charge"])
+@pytest.mark.parametrize("name", ["admission", "admission_fee"])
+def test_an_expected_free_accepts_the_ways_a_receipt_says_it(name: str, got: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    assert score(case, "VERIFIED", {name: got}, None).correct
+
+
+@pytest.mark.parametrize("got", ["not free", "free parking", "$10"])
+def test_an_expected_free_still_rejects_anything_else(got: str) -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"admission": "free"}}}
+    out = score(case, "VERIFIED", {"admission_fee": got}, None)
+    assert (out.correct, out.false_verified) == (False, True)

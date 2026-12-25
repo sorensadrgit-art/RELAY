@@ -440,3 +440,67 @@ def test_receipt_uncertain_claim_carries_its_reason_and_confirmed_has_none() -> 
     supported = verify([claim("destination_url", link, ev)], ev, docs={DOC_SHA: link})
     ok = build_receipt(intent, supported, None)
     assert ok.confirmed[0].reason is None
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "Admission is free.",
+        "Adults $30, children under 5 free",
+        "Free admission for all visitors",
+        "Reservations are not required. Free entry daily.",
+        "Tickets are not needed, admission is free",
+    ],
+)
+@pytest.mark.parametrize("value", ["free", "Free", "Free admission", "free of charge"])
+def test_a_price_is_confirmed_by_the_word_free(value: str, excerpt: str) -> None:
+    ev = evidence(excerpt)
+    [v] = verify([claim("admission_fee", value, ev)], ev, docs={DOC_SHA: excerpt})
+    assert v.supported
+
+
+@pytest.mark.parametrize(
+    "excerpt",
+    [
+        "Admission is not free.",
+        "Admission is no longer free",
+        "This tour isn't free",
+        "This tour isn\u2019t free",
+        "Parking is never free. Free maps at the desk.",
+        "Call our toll-free number",
+        "A smoke-free building",
+        "The Freedom Museum",
+        "Admission $10",
+    ],
+)
+def test_free_is_not_read_into_an_excerpt_that_does_not_say_it(excerpt: str) -> None:
+    ev = evidence(excerpt)
+    [v] = verify([claim("admission_fee", "free", ev)], ev, docs={DOC_SHA: excerpt})
+    assert not v.supported
+
+
+@pytest.mark.parametrize("value", ["not free", "free parking", "$0", "donation", ""])
+def test_only_a_value_that_means_free_is_confirmed_by_it(value: str) -> None:
+    ev = evidence("Admission is free. Free parking.")
+    [v] = verify([claim("admission_fee", value, ev)], ev, docs={DOC_SHA: ev.excerpt})
+    assert not v.supported
+
+
+def test_free_on_one_page_and_a_price_on_another_is_a_conflict() -> None:
+    intent = INTENT.model_copy(update={"success_predicate": ["admission_fee"]})
+    a, b = evidence("Admission is free"), evidence("Admission $10")
+    claims = [claim("admission_fee", "Free admission", a), claim("admission_fee", "$10", b)]
+    docs = {DOC_SHA: "Admission is free\nAdmission $10"}
+    verified = verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW)
+    receipt = build_receipt(intent, verified, None)
+    assert all(v.supported for v in verified)
+    assert receipt.status == "PARTIAL" and not receipt.confirmed
+
+
+def test_two_ways_to_say_free_agree() -> None:
+    intent = INTENT.model_copy(update={"success_predicate": ["admission_fee"]})
+    a, b = evidence("Admission is free"), evidence("Free admission")
+    claims = [claim("admission_fee", "Free", a), claim("admission_fee", "Free admission", b)]
+    docs = {DOC_SHA: "Admission is free\nFree admission"}
+    receipt = build_receipt(intent, verify_claims(claims, {a.id: a, b.id: b}, docs, now=NOW), None)
+    assert receipt.status == "VERIFIED"
