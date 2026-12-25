@@ -745,3 +745,140 @@ def test_limits_that_might_not_be_enough_are_a_warning(
 ) -> None:
     plan = live_plan(*limits)
     assert plan.command is not None and any(says in w for w in plan.warnings)
+
+
+ADDRESS_CASE = {
+    "expect": {
+        "status": ["VERIFIED", "PARTIAL"],
+        "confirmed": {"address": "1901 Vine Street", "phone": "215-686-5322"},
+    }
+}
+
+
+@pytest.mark.parametrize("name", ["location", "library_location", "venue"])
+def test_a_street_address_may_stand_under_location(name: str) -> None:
+    confirmed = {name: "1901 Vine Street, Philadelphia", "phone": "215-686-5322"}
+    out = score(ADDRESS_CASE, "VERIFIED", confirmed, None)
+    assert out.correct and not out.false_verified
+
+
+@pytest.mark.parametrize("value", ["Philadelphia", "Center City", "2 blocks from Vine Street"])
+def test_a_vague_location_is_neither_the_address_nor_a_wrong_one(value: str) -> None:
+    confirmed = {"location": value, "phone": "215-686-5322"}
+    out = score(ADDRESS_CASE, "VERIFIED", confirmed, None)
+    assert (out.correct, out.false_verified, out.reason) == (False, False, "missing: address")
+
+
+def test_a_right_location_does_not_excuse_a_wrong_address() -> None:
+    confirmed = {
+        "address": "15 Main Street",
+        "location": "1901 Vine Street",
+        "phone": "215-686-5322",
+    }
+    out = score(ADDRESS_CASE, "VERIFIED", confirmed, None)
+    assert not out.correct and out.false_verified
+
+
+def test_the_address_under_an_unrelated_name_does_not_count() -> None:
+    confirmed = {"parking_notes": "1901 Vine Street", "phone": "215-686-5322"}
+    assert score(ADDRESS_CASE, "VERIFIED", confirmed, None).reason == "missing: address"
+
+
+FULL_ADDRESS = "440 N. Broad Street, Philadelphia, PA 19130"
+
+
+def _address(given: str, want: str = FULL_ADDRESS) -> Outcome:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"address": want}}}
+    return score(case, "VERIFIED", {"address": given}, None)
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "440 N. Broad Street",
+        "440 N. Broad Street Philadelphia, PA 19130",
+        "440 N Broad St, Philadelphia",
+        "440 North Broad Street, Philadelphia, PA 19130",
+        "The School District, 440 N. Broad Street",
+    ],
+)
+def test_an_address_is_right_when_its_street_line_is(given: str) -> None:
+    assert _address(given).correct
+    assert _address(FULL_ADDRESS, given.removeprefix("The School District, ")).correct
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        "44 N. Broad Street",
+        "1440 N. Broad Street",
+        "440 S. Broad Street",
+        "440 Broad Street",
+        "440 N. Broad Avenue",
+        "440 N. Broad",
+        "Philadelphia, PA 19130",
+        "Not at 440 N. Broad Street any more",
+    ],
+)
+def test_another_street_or_number_is_still_a_wrong_address(given: str) -> None:
+    out = _address(given)
+    assert not out.correct and out.false_verified
+
+
+def test_hours_that_start_with_a_number_are_not_an_address() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"hours": "9 a.m. to 5 p.m., daily"}}}
+    assert not score(case, "VERIFIED", {"hours": "9 a.m. to 5 p.m."}, None).correct
+
+
+def _hours(given: str, want: str) -> Outcome:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"hours": want}}}
+    return score(case, "VERIFIED", {"hours": given}, None)
+
+
+SIX_DAYS = "Tuesday through Sunday: 10:00 am \u2013 5:00 pm"
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        ("9:30 am - 5 pm", "9:30 a.m. to 5 p.m."),
+        ("9:30 a.m. \u2013 5:00 p.m.", "9:30 a.m. to 5 p.m."),
+        ("9:30AM-5PM", "9:30 a.m. to 5 p.m."),
+        ("Thursday through Monday, 9:30 AM to 3 PM", "9:30 AM to 3 PM"),
+        ("Tues.-Sun. 10 a.m. to 5 p.m.", SIX_DAYS),
+        ("10 a.m. to 5 p.m., Tuesday - Sunday", SIX_DAYS),
+        ("Tuesday through Sunday: 10:00 am \u2013 5:00 pm. Closed Mondays.", SIX_DAYS),
+        ("Thursday, Friday, Saturday, Sunday and Monday", "Thursday through Monday"),
+        ("7 a.m. until dark", "7 AM to dark"),
+    ],
+)
+def test_opening_hours_are_right_however_they_are_written(given: str, want: str) -> None:
+    assert _hours(given, want).correct
+
+
+@pytest.mark.parametrize(
+    ("given", "want"),
+    [
+        ("9:30 a.m. to 4 p.m.", "9:30 a.m. to 5 p.m."),
+        ("9 a.m. to 5 p.m.", "9:30 a.m. to 5 p.m."),
+        ("9:30 p.m. to 5 a.m.", "9:30 a.m. to 5 p.m."),
+        ("Wednesday through Sunday: 10 am \u2013 5 pm", SIX_DAYS),
+        ("Thursday", "Thursday through Monday"),
+        ("7 a.m. to 9 p.m.", "7 AM to dark"),
+        ("Not open 9:30 a.m. to 5 p.m.", "9:30 a.m. to 5 p.m."),
+    ],
+)
+def test_other_opening_hours_are_still_wrong(given: str, want: str) -> None:
+    out = _hours(given, want)
+    assert not out.correct and out.false_verified
+
+
+def test_hours_without_the_expected_days_are_incomplete_not_false() -> None:
+    out = _hours("10 a.m. to 5 p.m.", SIX_DAYS)
+    assert (out.correct, out.false_verified, out.reason) == (False, False, "missing: hours")
+    assert (out.claims_right, out.claims_judged) == (0, 0)
+
+
+@pytest.mark.parametrize("given", ["Saturday", "Open Saturdays", "Saturday Chess Club"])
+def test_a_day_inside_a_name_does_not_make_it_opening_hours(given: str) -> None:
+    assert not _hours(given, "Saturday Art Class").correct

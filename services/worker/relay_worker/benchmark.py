@@ -60,17 +60,29 @@ def score(
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
         near = {field: got} if got is not None else _same_identity(field, confirmed, facts)
-        if any(_matches(v, want, kind) for v in near.values()):
+        # A street address is often called the location. A vaguer one ("Center City") is no
+        # answer and no contradiction, so such a name only ever counts when it is right.
+        also = [v for k, v in confirmed.items() if got is None and _is_place(k, field)]
+        if any(_matches(v, want, kind) for v in [*near.values(), *also]):
             continue
         # Only a value of the same kind can be the wrong answer: an address does not
         # contradict a phone number. The value decides when the name does not say. Whatever
         # stands under the fact's own name is always the answer given for it.
-        rivals = [v for k, v in near.items() if k == field or _answers(k, v, field, want, kind)]
+        rivals = [
+            v
+            for k, v in near.items()
+            if (k == field or _answers(k, v, field, want, kind)) and not _lacks_days(v, want, kind)
+        ]
         if rivals:
             wrong.append(f"{field}: {rivals[0]!r} != {want!r}")
         else:
             missing.append(field)
-    against = {name: fact for name in confirmed if (fact := _fact_for(name, confirmed, facts))}
+    against = {
+        name: fact
+        for name, value in confirmed.items()
+        if (fact := _fact_for(name, confirmed, facts))
+        and not _lacks_days(value, facts[fact], _fact_kind(fact, facts[fact]))
+    }
     bad = [
         n
         for n, f in against.items()
@@ -126,6 +138,11 @@ _ENTRY_TERMS = re.compile(
 def _identity(field: str) -> set[str]:
     words = field.lower().split("_")
     return {_SYNONYMS.get(w, _AUDIENCE.get(w, w)) for w in words} - _KIND_WORDS
+
+
+def _is_place(name: str, field: str) -> bool:
+    places = {"location", "venue"}
+    return "address" in _identity(field) and bool(places & _identity(name))
 
 
 def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -> str | None:
@@ -214,9 +231,82 @@ def _fact_for(name: str, confirmed: dict[str, str], facts: dict[str, str]) -> st
     return best[0] if len(best) == 1 else None
 
 
+_STREET_TYPES = {
+    "st": "street", "ave": "avenue", "av": "avenue", "pkwy": "parkway", "blvd": "boulevard",
+    "rd": "road", "dr": "drive", "ln": "lane", "sq": "square", "pl": "place", "ct": "court",
+    "way": "way", "plaza": "plaza", "circle": "circle", "terrace": "terrace",
+}  # fmt: skip
+_QUADRANTS = {"nw", "ne", "sw", "se"}
+_COMPASS = {"n": "north", "s": "south", "e": "east", "w": "west"}
+
+
+def _street_line(text: str) -> tuple[str, ...]:
+    """House number to street type ("440 north broad street"), or () without one. City and ZIP
+    are left out: an address is as right without them."""
+    words = [
+        _STREET_TYPES.get(w, _COMPASS.get(w, w)) for w in re.findall(r"[a-z0-9]+", text.lower())
+    ]
+    for i, word in enumerate(words):
+        if not word.isdigit():
+            continue
+        for j in range(i + 2, min(i + 7, len(words))):
+            if words[j] in _STREET_TYPES.values():
+                quadrant = words[j + 1 : j + 2]
+                return tuple(words[i : j + 1] + [q for q in quadrant if q in _QUADRANTS])
+    return ()
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+_DAY = r"\b(mon|tue|wed|thu|fri|sat|sun)(?:s|rs|r|day|sday|nesday|rsday|urday)?s?\b\.?"
+_TO = r"\s*(?:-|\bto\b|\bthrough\b|\bthru\b|\buntil\b|\btill?\b)\s*"
+_CLOCK = r"(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s?m\b\.?"
+_CLOSED = re.compile(r"\bclosed\b[^.;]*")
+
+
+class _Opening(NamedTuple):
+    days: frozenset[str]
+    times: frozenset[str]
+
+
+def _opening(text: str) -> _Opening:
+    """The days and time ranges a text names, however it writes them."""
+    text = _CLOSED.sub(" ", normalize(text, "text"))
+    text = re.sub(_CLOCK, lambda m: f"{int(m[1])}:{m[2] or '00'}{m[3]}m", text)
+    times = re.findall(rf"(\d+:\d\d[ap]m){_TO}(\d+:\d\d[ap]m|dark|dusk|sunset)", text)
+    days = set(_DAYS) if re.search(r"\bdaily\b|\bevery day\b", text) else set()
+    for m in re.finditer(rf"{_DAY}(?:{_TO}{_DAY})?", text):
+        first = _DAYS.index(m[1])
+        last = _DAYS.index(m[2]) if m[2] else first
+        days |= {_DAYS[(first + i) % 7] for i in range((last - first) % 7 + 1)}
+    return _Opening(frozenset(days), frozenset("-".join(t) for t in times))
+
+
+def _due_opening(want: str) -> _Opening | None:
+    """The days and times to compare, when the expected fact is nothing but those: a day in a
+    program's name does not make the name opening hours."""
+    rest = re.sub(rf"{_CLOCK}|{_DAY}|\b(?:dark|dusk|sunset|daily)\b", " ", normalize(want, "text"))
+    if re.search(r"[a-z0-9]", re.sub(r"\b(?:to|through|thru|until|and|open|from)\b", " ", rest)):
+        return None
+    due = _opening(want)
+    return due if any(due) else None
+
+
+def _lacks_days(got: str, want: str, kind: Kind) -> bool:
+    """The right hours without the days they hold for: incomplete, but nothing false."""
+    due = _due_opening(want) if kind == "text" else None
+    return due is not None and all(due) and _opening(got) == due._replace(days=frozenset())
+
+
 def _matches(got: str, want: str, kind: Kind) -> bool:
     if normalize(want, "text") == "free":  # so are "$0" and "Admission is free"
         return means_free("admission", _ENTRY_TERMS.sub("", got).strip())
+    if kind == "text" and want[:1].isdigit() and (street := _street_line(want)):
+        return _street_line(got) == street and not _NEGATION.search(got.lower())
+    if kind == "text" and (due := _due_opening(want)):
+        said = _opening(got)
+        same_days = said.days == due.days or not due.days
+        kept = _CLOSED.sub(" ", got.lower())
+        return due.times <= said.times and same_days and not _NEGATION.search(kept)
     g, w = same_fact_key(got, kind), same_fact_key(want, kind)
     if kind == "money":  # "$29 ($26 for members)" gives the price and an aside
         g = same_fact_key(got := re.sub(r"\([^)]*\)", "", got), kind)

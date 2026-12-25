@@ -222,6 +222,7 @@ The only gate before the first real score, in this order:
 
 - [x] Offline readiness, third pass (2026-12-25): a value cut out of a longer one ("$29" from "$29.50") was confirmed, a false VERIFIED; a quote with other spacing or punctuation lost its fact. Both fixed test-first. Pull requests 33 (`16a3b68`) and 34 (`50572c8`) merged, `main` CI 12 of 12; live benchmark runs started so far: 0
 - [x] Offline readiness, fourth pass (2026-12-25): a claim lost to a field name written differently is kept, every other dropped claim is counted in the report. Pull request 35 (third pass) merged as `822204c`, `main` CI 12 of 12 (run 51817912288)
+- [x] Offline readiness, fifth pass (2026-12-25): the scorer compared addresses and opening hours letter by letter and could report a right answer as a false VERIFIED; now by street line and by days and times. Pull request 36 (fourth pass) merged as `210cc1d`, `main` CI 12 of 12 (run 51820714275)
 - [ ] **HELD 1** Owner: no-billing Gemini key saved as `RELAY_GEMINI_API_KEY` (GitHub Actions secret)
 - [ ] **HELD 2** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day and how many are left today)
 - [ ] **HELD 3** Owner: explicit go for one live run
