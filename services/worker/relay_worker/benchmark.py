@@ -261,13 +261,41 @@ _RELATIVE = frozenset(
 
 _CROSS_AND_SUITE = re.compile(
     r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?:street|st|avenue|ave)\b\.?)?)?"
-    r"(?:,?\s*(?:suite|ste\.?|floor|room|unit)\s*#?\w+)?",
+    r"(?:,?\s*(?:(?:suite|ste\.?|floor|room|unit)\s*#?\w+|#\s*\w+|\d+(?:st|nd|rd|th)\s+floor\b))?",
     re.I,
 )
-_STATES = (
-    "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm "
-    "ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc"
-).replace(" ", "|")
+_STATE_NAMES = {
+    name.replace("_", " "): code
+    for name, code in (
+        pair.split(":")
+        for pair in (
+            "alabama:al alaska:ak arizona:az arkansas:ar california:ca colorado:co connecticut:ct "
+            "delaware:de district_of_columbia:dc florida:fl georgia:ga hawaii:hi idaho:id "
+            "illinois:il indiana:in iowa:ia kansas:ks kentucky:ky louisiana:la maine:me "
+            "maryland:md massachusetts:ma michigan:mi minnesota:mn mississippi:ms missouri:mo "
+            "montana:mt nebraska:ne nevada:nv new_hampshire:nh new_jersey:nj new_mexico:nm "
+            "new_york:ny north_carolina:nc north_dakota:nd ohio:oh oklahoma:ok oregon:or "
+            "pennsylvania:pa rhode_island:ri south_carolina:sc south_dakota:sd tennessee:tn "
+            "texas:tx utah:ut vermont:vt virginia:va washington:wa west_virginia:wv wisconsin:wi "
+            "wyoming:wy"
+        ).split()
+    )
+}
+_STATES = "|".join(_STATE_NAMES.values())
+# A state after a city, spelled out or dotted: "Philadelphia, Pennsylvania 19106", "P.A.".
+_STATE_NAME = re.compile(
+    rf"(?<=[a-z])([\s,]\s*)(?:({'|'.join(_STATE_NAMES)})|([a-z])\.([a-z])\.)"
+    r"(?=[\s.,]*(?:\d{5}(?:-\d{4})?)?[\s.,]*$)",
+    re.I,
+)
+
+
+def _short_state(after_street: str) -> str:
+    return _STATE_NAME.sub(
+        lambda m: m[1] + (_STATE_NAMES[m[2].lower()] if m[2] else m[3] + m[4]), after_street
+    )
+
+
 # A city the expected address does not give: on its own only after a comma and written as a name,
 # otherwise only with a state or ZIP.
 _STATE_OR_ZIP = rf"(?:(?:,\s*|\s+)(?:{_STATES})\b(?:\s+\d{{5}})?|\s+\d{{5}})\b"
@@ -324,11 +352,11 @@ def _same_address(got: str, want: str) -> bool:
         return False
     if extra := _CROSS_AND_SUITE.match(after):
         after = after[extra.end() :]
+    after, due_after = _short_state(after), _short_state(due_after)
     if not due_after:
         return _ANY_CITY.fullmatch(after) is not None
     # The expected city and state in any case and punctuation. The ZIP is not compared.
     known = set(re.findall(r"[a-z]+", due_after.lower()))
-    known |= {"pennsylvania"} if "pa" in known else set()
     rest = re.sub(r"\b\d{5}(?:-\d{4})?\b", " ", after.lower())
     if not any(len(word) == 2 for word in known):  # the expected address names no state
         rest = re.sub(r",\s*[a-z]{2}[\s.,]*$", " ", rest)

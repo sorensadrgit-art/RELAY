@@ -1,5 +1,6 @@
 """Benchmark scoring (spec §10): deterministic, denominators reported, false VERIFIED counted."""
 
+import itertools
 import json
 import time
 from collections import Counter
@@ -1163,3 +1164,58 @@ def test_a_country_after_the_address_changes_nothing(want: str, country: str) ->
     for joint in (" ", ", "):
         assert _address(f"{want}{joint}{country}", want).correct
         assert _address(f"The Museum ({want}{joint}{country})", want).correct
+
+
+@pytest.mark.parametrize("want", HELD_OUT_ADDRESSES)
+def test_every_mix_of_the_usual_address_parts_is_right(want: str) -> None:
+    street = want.split(", ")[0]
+    new_york = ("New York", ["NY", "N.Y.", "New York"])
+    city, states = new_york if "Fifth" in want else ("Philadelphia", ["PA", "P.A.", "Pennsylvania"])
+    failed = []
+    for name, suite, comma, state, code, country in itertools.product(
+        ["", "The Library, ", "Address: ", "Penn Museum "],
+        ["", ", Suite 5", ", 2nd Floor", " #12"],
+        [", ", " "],
+        states,
+        ["", " 19103", " 19103-1234"],
+        ["", ", USA", " United States"],
+    ):
+        text = f"{name}{street}{suite}{comma}{city}, {state}{code}{country}"
+        # A name that runs into the address is only known as one by its capitals.
+        lower = [] if name == "Penn Museum " else [text.lower()]
+        failed += [t for t in (text, text.upper(), *lower) if not _address(t, want).correct]
+    assert not failed, (len(failed), failed[:8])
+
+
+def _hours_mix(
+    days: list[tuple[str, str]], times: list[tuple[str, str]], ends: list[str]
+) -> list[str]:
+    texts = []
+    for (first, last), (start, end), to, end_note, lead in itertools.product(
+        days, times, ["-", " - ", " \u2013 ", " to ", " through ", "\u2013"], ends,
+        ["", "Museum hours: "],
+    ):  # fmt: skip
+        until = " to " if to == " through " else to
+        for joint in (", ", ": ", " ", " from "):
+            texts.append(f"{lead}{first}{to}{last}{joint}{start}{until}{end}{end_note}")
+        texts.append(f"{lead}{start}{until}{end}, {first}{to}{last}{end_note}")
+    return [v for t in texts for v in (t, t.upper())]
+
+
+RIGHT_DAYS = [("Tuesday", "Sunday"), ("Tue", "Sun"), ("Tues.", "Sun."), ("Tuesdays", "Sundays")]
+RIGHT_TIMES = [("10 am", "5 pm"), ("10:00 a.m.", "5:00 p.m."), ("10am", "5pm"), ("10AM", "5:00PM")]
+
+
+def test_every_mix_of_the_usual_ways_to_write_hours_is_right() -> None:
+    ends = ["", ".", "; closed Mondays", ". Closed Monday.", ", closed Mon", " (closed Mondays)"]
+    texts = _hours_mix(RIGHT_DAYS, RIGHT_TIMES, ends)
+    failed = [t for t in texts if not _hours(t, SIX_DAYS).correct]
+    assert not failed, (len(failed), len(texts), failed[:8])
+
+
+def test_every_mix_with_another_day_or_time_is_wrong() -> None:
+    texts = _hours_mix([("Monday", "Sunday"), ("Wed", "Sun"), ("Tues.", "Sat.")], RIGHT_TIMES, [""])
+    texts += _hours_mix(RIGHT_DAYS, [("10 am", "4 pm"), ("11:00 a.m.", "5:00 p.m.")], [""])
+    texts += _hours_mix(RIGHT_DAYS, RIGHT_TIMES, ["; closed Sundays", " by appointment"])
+    passed = [t for t in texts if not _hours(t, SIX_DAYS).false_verified]
+    assert not passed, (len(passed), len(texts), passed[:8])
