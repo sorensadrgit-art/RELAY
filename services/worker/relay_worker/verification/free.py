@@ -139,7 +139,9 @@ _NEEDED = _words("required needed necessary")
 # "No passes are required" asks nothing of anyone.
 _NOT_NEEDED = re.compile(
     r"\b(?:you )?(?:do not|don['\u2019]t|never) need (?:an? |any )?(?:\w+ ){0,2}"
-    r"(?:pass|ticket|card)\b|\b(?:\w+ ){0,3}(?:pass(?:es)?|cards?|tickets?"
+    r"(?:pass|ticket|card)\b|(?<!\w )\b"
+    r"(?:(?!(?:if|when|while|where|once|unless|until|on|in|for|as|since|days?|and|but)\b)"
+    r"\w+ ){0,3}(?:pass(?:es)?|cards?|tickets?"
     r"|reservations?) (?:is|are) "
     r"(?:not|never) (?:needed|required|necessary|sold)\b|\bno (?:\w+ )?card is "
     r"(?:needed|required)(?: to \w+(?: in)?)?|"
@@ -190,14 +192,24 @@ _CUE = re.compile(
 # It says "open", but on one day of the month, for an occasion, or for money.
 _OPENS_ONCE = re.compile(
     r"\b(?:first|second|third|fourth|last|other|this|next) (?:mon|tue|wed|thu|fri|sat|sun)"
-    r"|\bopen days?\b|\bbefore\b(?! (?:sunset|dusk|closing))|\bopen(?:s|ed)? (?:her|his|their|it)\b"
-    r"|\bpaying\b|\brates?\b"
+    r"|\bopen days?\b|\bbefore (?:we open\b|noon\b|\d)|\bopen(?:s|ed)? (?:her|his|their"
+    r"|it)\b|\bpaying\b"
+    r"|\b(?:our|the) (?:standard|usual|regular|normal|full)\b[^.;]{0,20}\brates?\b"
+    r"|\brates? (?:apply|begin)\b"
+)
+# "You never pay", "before you go": only these words are set aside, not what comes with them.
+_NO_LIMIT = re.compile(
+    r"\b(?:not|never|\w+n['\u2019]t|nobody|no one)(?: (?:ever|have to|need to))? pays?\b"
+    r"|\bpays? nothing\b"
+    r"|\bwithout paying\b|\b(?:know )?before you(?:r)? \w+\b"
 )
 _YOU_NEED = re.compile(
     r"\b(?:visitors?|guests?|everyone|everybody|people|you)(?: (?:will|also|all))? needs? "
     r"(?:\w+ ){0,3}(?:permit|pass|ticket|card|wristband|sticker|invitation|reservation"
     r"|membership)\b"
-    r"|\b(?:buys?|paid|wristbands?|with a guide|books? a (?:tour|visit))\b"
+    r"|\b(?:when|if|while|unless|provided) you\b|\b(?:is|are) for "
+    r"(?!all\b|everyone\b|sale\b)"
+    r"|\b(?:buys?|pays?|paid|wristbands?|with a guide|books? a (?:tour|visit))\b"
 )
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
 # "Open to the public" says when; "open to cardholders" says who.
@@ -274,15 +286,24 @@ _TIED = re.compile(
     r"discount\w*|pass|passes|purchase)\b"
 )
 _LEADS = re.compile(
-    r"\s*(?:on|during|this|these|that|every|each|for|from|until|after|before|with|when|if|by|in|"
+    r"\s*(?!from the\b|in the (?:news|press|area)\b|each tour (?:lasts|takes)\b)"
+    r"(?:on|during|this|these|that|every|each|for|from|until|after|before|with|when|if|by|in|"
     r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b"
 )
 # House rules about things, large groups booking ahead, and "become a member today" stand on most
 # pages and say nothing about who gets in. Any other rule beside the statement may.
+# A word that starts something else, or says for whom.
+_JOINS = (
+    r"(?:but|or|so|while|when|if|unless|until|then|everyone|everybody|guests?|adults?|entry"
+    r"|entrance|"
+    r"admission|pays?|must|all)\b"
+)
 _HOUSE_RULE = re.compile(
     r"\s*(?:(?:large |all )?(?:backpacks?|bags?|umbrellas?|luggage|strollers?|coats?|food"
     r"|drinks?|pets"
-    r"|dogs|photography|tripods?|smoking)\b[^,]* (?:must|should|may|can|cannot|is|are)\b[^,]*"
+    rf"|dogs|photography|tripods?|smoking)\b(?: (?!{_JOINS})[\w'-]+)* (?:must|should|may|can"
+    rf"|cannot|is|are)\b"
+    rf"(?: (?!{_JOINS})[\w'-]+)*"
     r"|groups of \d+ or more (?:should|must) (?:call|book|reserve)(?: \w+){0,3} (?:ahead"
     r"|in advance)"
     r"|(?:become a member|join)(?: us)? (?:today|now)(?: and support (?:our|the) \w+)?)\s*[.!]?\s*"
@@ -318,9 +339,23 @@ _OPEN_BY_DAYLIGHT = re.compile(
 # Something is owed after all, or it is not for everyone.
 _OWES = re.compile(
     r"\b(?:mandatory|obligat\w*|compulsory|payments?|payable|surcharges?|levy|deposits?|minimum|"
-    r"cover charge|due|expect\w*|asked to|suggested price|we charge|invitation|nobody else|no one "
+    r"cover charge|due|expected|we expect|asked to|suggested price|we charge|invitation"
+    r"|nobody else|no one "
     r"else)\b"
 )
+_OWES_NOTHING = re.compile(
+    r"\bno (?:\w+ )?(?:payment|surcharge|deposit|levy|cover charge|minimum)s? "
+    r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)\s*(?=[.!;]|$)"
+)
+_MUST_PAY = re.compile(
+    r"\b(?:mandatory|obligat\w*|compulsory|surcharges?|levy|minimum|cover charge|gifts?)\b"
+)
+
+
+def _owes(sentence: str) -> bool:
+    return _OWES.search(_OWES_NOTHING.sub(" ", sentence)) is not None
+
+
 # Anywhere on the page: the way in is a tour, or someone pays the usual price.
 _NOT_SO_FREE = re.compile(
     r"\b(?:entry|entrance|admission|visits?|access|visited|seen) (?:is "
@@ -485,7 +520,7 @@ def admission_priced(field: str, document: str) -> bool:
             }:
                 return True
             continue
-        if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", line)):
+        if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", _ZERO.sub(" free ", line))):
             return True
         if _ACTIVITY.fullmatch(line) and not _GETS_IN.search(line):
             # One of a list of links heads nothing.
@@ -507,7 +542,8 @@ def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
     if not _AMOUNT.search(sentence):
         return False
-    if _OWES.search(sentence):
+    donation = _OWES.search(sentence) and set(_tokens(sentence)) & _DONATION
+    if _MUST_PAY.search(sentence) or donation:
         return True
     if set(_tokens(f"{label} {sentence}")) & (_EXTRAS | _DONATION):
         return not _only_for_extras(f"{label} {sentence}")
@@ -764,6 +800,9 @@ class _Fee:
             # A bracket or a dot between items ends a clause; a colon does unless it is a label's.
             marks = r"[\u00b7\u2022]" if self.audience else r"[()\u00b7\u2022]"
             text = re.sub(marks, ",", sentence)
+            # "Free, while tickets are not sold" is a condition, and "while" would split it off.
+            if re.search(r"\bwhile\b[^,.;]{0,80}\b(?:not|no|never)\b", text):
+                return False
             lead, colon, rest = text.partition(":")
             if colon and "free" in rest and not self.items & set(_tokens(lead)):
                 text = f"{lead},{rest}"
@@ -789,7 +828,7 @@ class _Fee:
         """Another price of getting in, unless it is for people the field does not name."""
         if not _MONEY.search(sentence):
             return False
-        if _OWES.search(sentence):
+        if _owes(sentence):
             return True
         if _only_for_extras(sentence):
             return False
@@ -802,6 +841,9 @@ class _Fee:
 
     def limited_by(self, sentence: str, named: int = 0, before: bool = False) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
+        sentence = _NO_LIMIT.sub(" ", sentence)
+        if not sentence.strip(" .!"):
+            return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True
         if _is_hours(sentence) or _MONEY.search(sentence):
@@ -814,7 +856,7 @@ class _Fee:
         if _EVENTS.search(sentence) and (named == 0 or (named == 1 and before)):
             return True
         if (
-            _OWES.search(sentence)
+            _owes(sentence)
             or _RESERVED.match(sentence)
             or _OPENS_ONCE.search(sentence)
             or _YOU_NEED.search(sentence)
@@ -906,7 +948,7 @@ class _Fee:
         return not self._closed_to_some(clause)
 
     def _harmless(self, clause: str) -> bool:
-        if _OWES.search(clause):
+        if _owes(clause):
             return False
         clause = _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", clause))
         if self._of_its_own(clause):

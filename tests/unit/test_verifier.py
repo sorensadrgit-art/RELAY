@@ -2609,3 +2609,80 @@ def test_not_only_on_sundays_hides_nothing(dash: str, rest: str) -> None:
     for start in ("not only on Sundays", "not just at weekends", "no matter when you come"):
         quote = f"Admission is free, {start}{dash}{rest}."
         assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+_HARMLESS = """Backpacks must be left in lockers|Strollers must be left at street level
+Groups of 10 or more should call two weeks ahead|Become a member today|No tickets are required
+Tickets are not needed|No library card is needed|You do not need a pass|No payment is required
+No surcharge applies|The first floor is accessible to wheelchairs"""
+_THEN = """and all guests must arrive on Sundays|and visitors pay at the gate|on Sundays|for members
+but adults pay|when you live here|if you are a member|and entry is for students|before noon
+until June|while you hold a card|and everyone else pays"""
+
+
+@pytest.mark.parametrize("then", re.split(r"[|\n]", _THEN))
+@pytest.mark.parametrize("harmless", re.split(r"[|\n]", _HARMLESS))
+def test_what_is_exempt_does_not_exempt_what_follows(harmless: str, then: str) -> None:
+    field, host, title = _HOUSE
+    more = f"{harmless} {then}"
+    if harmless == "Backpacks must be left in lockers" or "Strollers" in harmless:
+        if then in ("on Sundays", "before noon", "until June"):
+            return  # when bags are checked says nothing about when it is free
+    quote = "Admission is free."
+    for page in (f"{quote}\n{more}.", f"{more}.\n{quote}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+    quote = f"Admission is free, {more[0].lower()}{more[1:]}."
+    assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+@pytest.mark.parametrize("word", ["when", "if", "while", "as long as", "where", "once", "on days"])
+@pytest.mark.parametrize("rest", ["tickets are not sold", "tickets are not required"])
+def test_a_condition_before_a_disclaimer_stays(word: str, rest: str) -> None:
+    field, host, title = _HOUSE
+    for quote in (f"Admission is free, {word} {rest}.", f"Admission is free {word} {rest}."):
+        assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+@pytest.mark.parametrize(
+    "quote,more",
+    [
+        ("Admission is free.", "\nNo payment is required."),
+        ("Admission is free.", "\nNo surcharge applies."),
+        ("Standard admission fee: $0", ""),
+        ("Admission is free.", _FAR_OFF[18:] + "Photography permits require a $150 payment."),
+        ("Admission is free.", _FAR_OFF[18:] + "Boat rentals: $20 deposit."),
+        ("Admission is free.", _FAR_OFF[18:] + "Regular admission price: $0"),
+    ],
+)
+def test_nothing_owed_and_other_peoples_deposits_keep_it_free(quote: str, more: str) -> None:
+    field, host, title = _HOUSE
+    assert quoted_free(field, quote, f"{quote}{more}\nPage title: {title}", host)
+
+
+_SAYS_NO_LIMIT = """Know before you go|Before you come|Admission Rates
+Expect crowds. Lines form early.
+You will not pay an entrance fee.|You never pay to come in.|Visitors pay nothing.
+You won't pay again for a whole year.|Walk in without paying, seven days a week.|From the Director
+In the area|Each tour lasts about 45 minutes."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _SAYS_NO_LIMIT))
+def test_sentences_that_limit_nothing_keep_it_free(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    page = f"{quote}\n{more}\nPage title: {title}"
+    assert quoted_free(field, quote, page, host), page
+
+
+_STILL_LIMITS = """You will not pay an entrance fee on Sundays.|Members never pay.|Before noon
+You never pay before noon on weekdays.|Visitors pay nothing with a pass.|From 11am rates apply.
+You won't pay if you live here.|At 10 am our standard rates begin.|In the evenings|From May
+We expect a gift of you.|Children pay nothing, adults pay."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _STILL_LIMITS))
+def test_the_same_words_with_a_limit_still_count(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    page = f"{quote}\n{more}\nPage title: {title}"
+    assert not quoted_free(field, quote, page, host), page
