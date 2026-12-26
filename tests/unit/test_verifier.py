@@ -3148,3 +3148,59 @@ def test_only_plain_goods_are_an_invitation_to_shop(what: str) -> None:
     field, host, title = _HOUSE
     page = f"Admission is free.\nBuy {what} in our gift shop.\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize(
+    "field,quote,free",
+    [
+        ("five_and_under_admission_fee", "Admission is free for ages five and under.", True),
+        ("5_and_under_admission_fee", "Admission is free for ages 5 and under.", True),
+        ("admission_fee", "Admission is free.", False),
+        ("one_world_admission_fee", "Admission is free.", False),
+        ("9_11_admission_fee", "Admission is free.", False),
+    ],
+)
+def test_only_an_age_sets_the_adult_price_aside(field: str, quote: str, free: bool) -> None:
+    _, host, title = _HOUSE
+    page = f"{quote}{_FAR_OFF.removeprefix('Admission is free.')}Adults: $10.\nPage title: {title}"
+    assert quoted_free(f"greer_mansion_{field}", quote, page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("The cafe is closed while renovations are not yet complete.", True),
+        ("The lift is out of order while parts are not available.", True),
+        ("Entry is free while tickets are not sold.", False),
+        ("While tickets are not sold.", False),
+        ("Admission stays that way while the mansion is not finished.", False),
+        ("The mansion is free while it is not finished.", False),
+    ],
+)
+def test_while_not_counts_only_about_getting_in(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Adults $10 for a guided tour.", True),
+        ("Adults: $10 for a guided tour, children $5 for a guided tour.", True),
+        ("Adults $10 for a mansion tour.", False),
+        ("Adults $10 for a guided tour of the mansion.", False),
+        ("Adults $10 for entry and a guided tour.", False),
+        ("Adults $10 for a guided tour and entry.", False),
+        ("Adults $10 for a guided tour, children $5.", True),
+        ("Adults $10 for a guided tour, admission $5.", False),
+        ("Adults $10 for a guided tour. Children $5.", False),
+        ("Adults $10 for a guided tour, including admission.", False),
+        ("Adults $10 for a visit.", False),
+        ("Adults pay $10 for a guided tour to get in.", False),
+    ],
+)
+def test_a_price_said_to_be_for_a_tour_is_for_the_tour(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page

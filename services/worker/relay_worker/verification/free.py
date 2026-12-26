@@ -471,6 +471,7 @@ _TICKET_TO = re.compile(
     rf"\b(?:tickets?|admission|entry|entrance|prices?) (?:to|for) (?:the |our |all |an? )?"
     rf"(?P<what>(?:\w+ ){{0,2}}{_SOLD.pattern})"
 )
+_FOR_A_TOUR = re.compile(r"\s*for an? (?:guided |audio )?tour\s*[.!]?\s*")
 # "Free; 18+": the number belongs to the statement, though a semicolon ends a sentence.
 _ONLY_NUMBERS = re.compile(
     r";(?=[ \t]*\d[\d:/+\u2013 -]*(?:[ap]m[\d:/+\u2013 -]*){0,2}(?:[.\n]|$))"
@@ -566,7 +567,9 @@ def admission_priced(field: str, document: str) -> bool:
     adults") are no such sign. Only for a fee that is everyone's: a child's may well be free
     where adults pay."""
     words = set(field.lower().split("_"))
-    if words & AUDIENCE.keys() or any(w.isdigit() for w in words):
+    # "five_and_under" is an age; "one_world" and "9_11" are names.
+    age = any(w.isdigit() for w in words) and words & _AGE_WORDS
+    if words & AUDIENCE.keys() or age or _AGE_IN_WORDS.search(field.replace("_", " ")):
         return False
     # A tour's own fee: only a price that names the tour speaks against it.
     named = {w.rstrip("s") for w in words if _SOLD.fullmatch(w)}
@@ -701,6 +704,11 @@ def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
     }
     if itself & (words - {"general"}):
         return False
+    amount = _AMOUNT.search(text)
+    if amount and _FOR_A_TOUR.fullmatch(text, amount.end()):
+        whose = _tokens(text[: amount.start()])
+        if whose and all(t in AUDIENCE for t in whose):
+            return True  # "adults $10 for a guided tour"
     # What is named first is what is for sale: "tour: adults $8", but "visitors $18, tours
     # included". The place's own parts are the place: "garden: $9" at Woolford Abbey Gardens.
     sold = next((m.start() for m in _SOLD.finditer(text) if m[0] not in words), None)
@@ -922,7 +930,9 @@ class _Fee:
             marks = r"[\u00b7\u2022]" if self.audience else r"[()\u00b7\u2022]"
             text = re.sub(marks, ",", sentence)
             # "Free, while tickets are not sold" is a condition, and "while" would split it off.
-            if re.search(r"\bwhile\b[^,.;]{0,80}\b(?:not|no|never)\b", text):
+            about = {"free"} | self.items | self.itself
+            tied = about & set(_tokens(text)) or text.lstrip().startswith("while")
+            if tied and re.search(r"\bwhile\b[^,.;]{0,80}\b(?:not|no|never)\b", text):
                 return False
             lead, colon, rest = text.partition(":")
             if colon and "free" in rest and not self.items & set(_tokens(lead)):
