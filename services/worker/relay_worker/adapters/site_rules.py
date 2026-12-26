@@ -56,20 +56,37 @@ class _Known:
     rules: Protego
 
 
+class Pauses:
+    """Hosts that answered 429 or 503, and until when to leave them alone."""
+
+    def __init__(self) -> None:
+        self._until: dict[str, float] = {}
+
+    def busy(self, host: str, retry_after: str | None) -> None:
+        until = _now() + _pause_s(retry_after)
+        _remember(self._until, host, max(until, self._until.get(host, 0)))
+
+    def paused(self, host: str) -> bool:
+        return _now() < self._until.get(host, 0)
+
+    async def check(self, _url: str, target: ResolvedTarget, *_: Any) -> None:
+        if self.paused(target.host):
+            raise FetchError("FETCH_BACKOFF")
+
+
 class SiteRules:
     """Sites are told apart by the host name UrlPolicy settled on, so that another spelling of the
     same address (a port, a trailing dot, capitals) meets the same rules and the same pause."""
 
     def __init__(self) -> None:
         self._rules: dict[str, _Known] = {}  # by scheme and host
-        self._paused: dict[str, float] = {}  # by host
+        self._pauses = Pauses()
 
     def busy(self, host: str, retry_after: str | None) -> None:
-        until = _now() + _pause_s(retry_after)
-        _remember(self._paused, host, max(until, self._paused.get(host, 0)))
+        self._pauses.busy(host, retry_after)
 
     def paused(self, host: str) -> bool:
-        return _now() < self._paused.get(host, 0)
+        return self._pauses.paused(host)
 
     def texts(self, host: str) -> dict[str, str]:
         """robots.txt as last read, by scheme: for the browser, which decides in its own process."""
@@ -83,32 +100,29 @@ class SiteRules:
         policy: UrlPolicy,
         transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        if self.paused(target.host):
-            raise FetchError("FETCH_BACKOFF")
+        await self._pauses.check(url, target)
         site = f"{target.scheme}://{target.host}"  # UrlPolicy allows the usual ports only
         known = self._rules.get(site)
         if known is None or _now() >= known.until:
             robots_txt = f"{target.scheme}://{target.authority}/robots.txt"
-            ttl, text = await self._read(robots_txt, target.host, policy, transport)
-            if self.paused(target.host):  # robots.txt itself answered 429 or 503
-                raise FetchError("FETCH_BACKOFF")
+            ttl, text = await self._read(robots_txt, policy, transport)
+            await self._pauses.check(url, target)  # robots.txt itself may have said 429 or 503
             known = _Known(_now() + ttl, text, Protego.parse(text))
             _remember(self._rules, site, known)
         if not known.rules.can_fetch(url, AGENT):
             raise FetchError("FETCH_ROBOTS")
 
     async def _read(
-        self, url: str, host: str, policy: UrlPolicy, transport: httpx.AsyncBaseTransport | None
+        self, url: str, policy: UrlPolicy, transport: httpx.AsyncBaseTransport | None
     ) -> tuple[float, str]:
         try:
             page = await safe_public_fetch(
-                url, policy, timeout_s=5, types=None, transport=transport
+                url, policy, timeout_s=5, types=None, rules=self._pauses, transport=transport
             )
         except FetchError as exc:
             status = int(exc.detail) if exc.code == "FETCH_HTTP_STATUS" else 0
-            if status in BUSY:
-                self.busy(host, exc.retry_after)
-            elif 400 <= status < 500 or exc.code == "FETCH_TOO_MANY_REDIRECTS":
+            none = 400 <= status < 500 and status not in BUSY
+            if none or exc.code == "FETCH_TOO_MANY_REDIRECTS":
                 return RULES_TTL_S, NO_RULES
             return PAUSE_S, KEEP_OUT
         except PolicyDenied:  # robots.txt leads to an address RELAY may not open

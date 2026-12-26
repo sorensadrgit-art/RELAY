@@ -252,6 +252,26 @@ async def test_another_spelling_of_an_address_does_not_get_round_a_pause(
     assert await _code(site, rules, same_site) == "FETCH_BACKOFF"
 
 
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_pause_belongs_to_the_host_that_robots_txt_led_to(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    now = [1000.0]
+    monkeypatch.setattr(site_rules, "_now", lambda: now[0])
+    to_b = httpx.Response(302, headers={"location": "https://b.example/robots.txt"})
+    busy = httpx.Response(status, headers={"retry-after": "3600"})
+    site, rules = Site(a=to_b, b=busy), SiteRules()
+    assert await _code(site, rules) == "FETCH_ROBOTS"  # A's rules are unknown, A is not busy
+    assert not rules.paused("a.example")
+    assert await _code(site, rules, "https://b.example/page") == "FETCH_BACKOFF"
+    now[0] += 61  # A may be asked again; B, where its robots.txt leads, may not
+    assert await _code(site, rules) == "FETCH_ROBOTS"
+    assert site.asked == ["a.example/robots.txt", "b.example/robots.txt", "a.example/robots.txt"]
+    now[0] += 3600
+    site.robots["b"] = _txt("User-agent: *\nAllow: /")
+    assert await _code(site, rules) == "ok"
+
+
 def test_a_shorter_pause_does_not_cut_a_longer_one(monkeypatch: pytest.MonkeyPatch) -> None:
     now, rules = [1000.0], SiteRules()
     monkeypatch.setattr(site_rules, "_now", lambda: now[0])
@@ -270,4 +290,4 @@ async def test_what_is_remembered_is_bounded(monkeypatch: pytest.MonkeyPatch) ->
         DNS[f"s{n}.example"] = ["93.184.216.34"]
         await _get(Site(), rules, f"https://s{n}.example/")
         rules.busy(f"s{n}.example", None)
-    assert len(rules._rules) <= 2 and len(rules._paused) <= 2
+    assert len(rules._rules) <= 2 and len(rules._pauses._until) <= 2

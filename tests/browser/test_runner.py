@@ -107,5 +107,11 @@ def test_a_scheme_without_known_rules_is_not_opened(run_child: Run, host: Host) 
 
 
 def test_a_busy_answer_to_any_request_is_reported(run_child: Run) -> None:
-    assert run_child("/calls-busy")["busy"] == ["100", "900"]
+    assert run_child("/calls-busy")["busy"] == ["900"]
     assert run_child("/plain")["busy"] == []
+
+
+def test_nothing_more_is_asked_of_a_host_that_said_it_is_busy(run_child: Run, host: Host) -> None:
+    r = run_child("/asks-again")
+    assert "Public text" in str(r["text"])
+    assert [path for _, _, path in host.log] == ["/asks-again", "/busy/900"]

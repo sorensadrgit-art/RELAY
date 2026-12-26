@@ -2,7 +2,8 @@
 we connect to that IP and send the real host in Host and SNI, so DNS rebinding
 cannot redirect the connection. Redirects are followed manually (each re-checked),
 the body is streamed and cut at max_bytes, and only text types are accepted.
-With `rules`, each hop is first checked against the site's robots.txt and pauses."""
+With `rules`, each hop is first checked against the site's robots.txt and pauses; with only
+`Pauses`, against those alone, which is how robots.txt itself is read."""
 
 import asyncio
 import hashlib
@@ -17,7 +18,7 @@ import httpx
 from relay_worker.policy import UrlPolicy
 
 if TYPE_CHECKING:
-    from relay_worker.adapters.site_rules import SiteRules
+    from relay_worker.adapters.site_rules import Pauses, SiteRules
 
 AGENT = "RELAYBot"  # the name robots.txt files use; docs/BOT.md
 USER_AGENT = f"{AGENT}/0.1 (+https://github.com/sorensadrgit-art/RELAY/blob/main/docs/BOT.md)"
@@ -27,11 +28,10 @@ BUSY = frozenset({429, 503})
 
 
 class FetchError(Exception):
-    def __init__(self, code: str, detail: str = "", retry_after: str | None = None) -> None:
+    def __init__(self, code: str, detail: str = "") -> None:
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
         self.detail = detail
-        self.retry_after = retry_after
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,7 @@ async def safe_public_fetch(
     max_bytes: int = 5_000_000,
     max_redirects: int = 5,
     types: frozenset[str] | None = ALLOWED_TYPES,
-    rules: "SiteRules | None" = None,
+    rules: "SiteRules | Pauses | None" = None,
     cancel: asyncio.Event | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FetchResult:
@@ -95,12 +95,9 @@ async def safe_public_fetch(
                         current = urljoin(current, location)
                         continue
                     if response.status_code >= 400:
-                        retry_after = response.headers.get("retry-after")
                         if rules is not None and response.status_code in BUSY:
-                            rules.busy(target.host, retry_after)
-                        raise FetchError(
-                            "FETCH_HTTP_STATUS", str(response.status_code), retry_after
-                        )
+                            rules.busy(target.host, response.headers.get("retry-after"))
+                        raise FetchError("FETCH_HTTP_STATUS", str(response.status_code))
                     content_type = (
                         response.headers.get("content-type", "").split(";")[0].strip().lower()
                     )

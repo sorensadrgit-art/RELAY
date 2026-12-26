@@ -84,8 +84,10 @@ def pages(port: int) -> dict[str, bytes]:
             "fetch('/private/data').catch(()=>{});fetch('/open').catch(()=>{});</script>"
         ),
         "/goes-to-private": _html("<p>Moved</p><script>location.href='/private/page'</script>"),
-        "/calls-busy": _html(
-            "<p>Public text</p><script>fetch('/busy/900');fetch('/busy/100')</script>"
+        "/calls-busy": _html("<p>Public text</p><script>fetch('/busy/900')</script>"),
+        "/asks-again": _html(
+            "<p>Public text</p><script>"
+            "fetch('/busy/900').then(() => fetch('/open').catch(()=>{}))</script>"
         ),
         "/huge": _html(
             "<p id=t>x</p><script>"

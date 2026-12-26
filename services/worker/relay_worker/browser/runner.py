@@ -98,6 +98,10 @@ async def visit(req: dict[str, Any], busy: set[str]) -> dict[str, Any]:
             kept_out |= request.is_navigation_request()
             await route.abort()
             return
+        if busy:  # the host said 429 or 503 a moment ago
+            blocked += 1
+            await route.abort()
+            return
         await route.continue_()
 
     def note(response: Response) -> None:
