@@ -3426,3 +3426,59 @@ def test_any_other_for_may_be_a_condition(more: str) -> None:
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_ABOUT_AN_EVENT = """Film Series at Greer Mansion | Greer Mansion
+Film Series at Greer Mansion|Greer Mansion Film Series|Greer Mansion Film Series | Greer Mansion
+Quilt Show at Greer Mansion|Egg Hunt at the Greer Mansion|Greer Mansion Summer Camp
+Greer Mansion Egg Hunt | Greer Mansion|Jazz Night with Greer Mansion|Greer Mansion: Film Series
+Visit | Film Series at Greer Mansion|Greer Mansion Concerts|Greer Mansion Holiday Market"""
+_ABOUT_THE_PLACE = """Visit | Greer Mansion|Greer Mansion|Greer Mansion | Visit
+Admission | Greer Mansion (U.S. National Park Service)|Plan Your Visit - The Greer Mansion
+Hours & Admission | Greer Mansion of Philadelphia|Visit Greer Mansion | Greer Mansion"""
+
+
+def _titles(block: str) -> list[str]:
+    return re.split(r"\n|(?<! )\|(?! )", block)
+
+
+@pytest.mark.parametrize("said", ["Admission is at no charge.", "Admission is free."])
+@pytest.mark.parametrize("title", _titles(_ABOUT_AN_EVENT))
+def test_an_event_named_with_its_venue_is_not_the_venue(title: str, said: str) -> None:
+    field, host, _ = _HOUSE
+    assert not quoted_free(field, said, f"{said}\nPage title: {title}", host), title
+
+
+@pytest.mark.parametrize("title", _titles(_ABOUT_THE_PLACE))
+def test_a_title_about_the_place_itself(title: str) -> None:
+    field, host, _ = _HOUSE
+    said = "Admission is at no charge."
+    assert quoted_free(field, said, f"{said}\nPage title: {title}", host), title
+
+
+@pytest.mark.parametrize(
+    ("line", "free"),
+    [
+        ("There is no $5 admission charge.", True),
+        ("There is no $5 entrance fee.", True),
+        ("There is no $5 admission charge on Sundays.", False),
+        ("There is no $5 admission charge for members.", False),
+        ("There is no $5 admission charge; adults pay $10.", False),
+        ("There is a $5 admission charge.", False),
+        ("There is no $5 discount on admission.", False),
+    ],
+)
+def test_an_amount_nobody_charges(line: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    far = "The mansion was built in 1901.\n" * 4
+    page = f"Admission is free.\n{far}{line}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, line
+
+
+@pytest.mark.parametrize("piece", ["a", "1 ", "film at ", "greer mansion | ", " at", "| "])
+def test_a_long_title_is_read_in_bounded_time(piece: str) -> None:
+    field, host, _ = _HOUSE
+    page = f"Admission is free.\nPage title: Greer Mansion {piece * 20_000}"
+    started = time.perf_counter()
+    quoted_free(field, "Admission is free.", page, host)
+    assert time.perf_counter() - started < 2

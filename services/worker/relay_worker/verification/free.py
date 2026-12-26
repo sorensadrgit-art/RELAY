@@ -327,6 +327,15 @@ _EVENTS = re.compile(
     r"workshops?|performances?|opening of|(?:community|family|open|special) days?|"
     r"(?:this|next) (?:mon|tues|wednes|thurs|fri|satur|sun)day)\b"
 )
+_SHOWS = _words(
+    "series film films movie movies show shows concert concerts festival festivals fair fairs camp "
+    "camps class classes workshop workshops lecture lectures talk talks event events market "
+    "markets night nights party gala club program programs programme exhibition exhibitions "
+    "exhibit exhibits performance performances screening screenings hunt contest race "
+    "celebration conference symposium"
+)
+# "Quilt Show at Greer Mansion": what comes before is held there.
+_HELD_AT = re.compile(r" (?:at|with|in|from|@) ")
 # A child is twelve at most: "children (12 and under)" are all of them, "5 and under" are not.
 _EVERY_CHILD = re.compile(
     r"(?<=children )\(?(?:ages? )?(?:(?:1[2-7]) (?:and|&|or) (?:under|younger)|under 1[3-8])\)?"
@@ -365,6 +374,10 @@ _OWES_NOTHING = re.compile(
     r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)"
     rf"{_TO_GET_IN}\s*(?=[.!;]|$)"
     rf"|\bnot (?:mandatory|obligatory|compulsory|required){_TO_GET_IN}\s*(?=[.,!;]|$)"
+)
+_NO_SUCH_CHARGE = re.compile(
+    r"\s*(?:there is )?no [$\u20ac\u00a3]\s?\d{1,3}(?:\.\d\d)? (?:admission|entry|entrance) "
+    r"(?:charge|fee|price)\s*[.!]?\s*"
 )
 _MUST_PAY = re.compile(
     r"\b(?:mandatory|not optional|obligat\w*|compulsory|cover charge|gifts?(?! (?:shops?"
@@ -711,6 +724,8 @@ def _usual_price_to_get_in(sentence: str, words: set[str]) -> bool:
 def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str = "") -> bool:
     """Some amount in it is what getting in costs. `label` heads a line that is only an amount."""
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
+    if _NO_SUCH_CHARGE.fullmatch(sentence):
+        return False
     sentence = _OWES_NOTHING.sub(" ", sentence)
     if not _AMOUNT.search(sentence) or _FOR_SALE.fullmatch(sentence):
         return False
@@ -1094,7 +1109,16 @@ class _Fee:
         named = [part for part in parts if self.distinct and part & self.distinct]
         if not named and len(parts) > 1:
             named = parts[-1:]  # the site's name comes last, and the field may not repeat it
-        return any(part - known for part in parts if part not in named)
+        if any(part - known for part in parts if part not in named):
+            return True
+        # "Film Series at Greer Mansion | Greer Mansion": only the site's own name, the last one,
+        # may hold words we don't know, and no event: "Greer Mansion of Philadelphia".
+        left = [{t for t in part - known if not self._in_site(t)} for part in named]
+        if any(left[:-1]) or any(part & _SHOWS for part in named):
+            return True
+        held = re.split(r"[|:\u2013\u2014]", title) if named else []
+        said = [before for part in held for before in _HELD_AT.split(part)[:-1]]
+        return any(t not in known and not self._in_site(t) for w in said for t in _tokens(w))
 
     def under_a_heading(self, line: str) -> bool:
         """What stands under a heading belongs to it, and it may name an event or, on a page
