@@ -401,9 +401,9 @@ price or cue word near the statement stopped it. What changed:
 
 - More plain wordings of "free" count, and a side remark in the same sentence only if it is one of
   a few whole phrases (being open, how many come, timed tickets that help with crowds).
-- **Beside the statement the rule is as strict as before**, except for house rules about things
-  ("backpacks must be left"), large groups booking ahead, "become a member today" and "no pass is
-  needed". A first version was looser there, and that is where most of the false ones came from.
+- **Beside the statement the rule is as strict as before**, except for a few whole
+  sentences: "backpacks must be left in the lockers", large groups booking ahead, "become a member
+  today", "no pass is needed", buying souvenirs or booking a tour. A first version was looser there, and that is where most of the false ones came from.
 - **New: a price of getting in, or one nobody explains, blocks "free" anywhere on the page.** It is
   then for some people or days. Farther away, parking, tours and films do not. A tour of the place
   itself ("mansion tours: $18") is the way in, and so is a place seen only on a tour.
@@ -413,16 +413,16 @@ price or cue word near the statement stopped it. What changed:
 
 | invented pages | old rule | new rule |
 |---|---|---|
-| free places, 62 looked at while fixing | 0 | 2 |
+| free places, 62 looked at while fixing | 0 | 1 |
 | free places, 58 never looked at | 0 | 0 |
 | limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
-The free counts take a title that names the place, as real ones mostly do (1 and 0 without). The
-labels are the agent's own. Sixteen reviews then found twenty ways past the rule ("mandatory
+The free counts take a title that names the place, as real ones mostly do (none without). The
+labels are the agent's own. Seventeen reviews then found twenty-two ways past the rule ("mandatory
 donation", "after sunset", "you must buy a tour while the mansion is open"). So a grid of limits in
 every position is now a test, and the rule was compared with the one before on every line of those
-pages: placed beside the statement, 18 of 4,374 are treated more loosely, none of them a limit.
+pages: placed beside the statement, 15 of 4,374 are treated more loosely, none of them a limit.
 Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
 change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge

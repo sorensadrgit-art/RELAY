@@ -292,38 +292,29 @@ _CLAUSE = re.compile(
     r"|\bso (?=you|we|come|there)|\band (?=(?:is|are|has|have|welcomes?|offers?"
     r"|no (?:pass(?:es)?|tickets?|reservations?))\b)"
 )
-# In a full sentence beside the statement a cue word may be other visitors' business: "groups of
-# ten should call ahead". One of these ties it to the fee all the same.
-_TIED = re.compile(
-    r"\b(?:only|except\w*|exclud\w*|unless|apply|applies|valid|proof|eligib\w*|qualif\w*|\w*card|"
-    r"id|\w*residen\w*|coupons?|vouchers?|others|otherwise|everyone else|regular|full price|"
-    r"free|admi\w+|entry|entrance|enter|tickets?|fees?|prices?|pays?|charge[ds]?|costs?|offers?|"
-    r"discount\w*|pass|passes|purchase)\b"
-)
 _LEADS = re.compile(
     r"\s*(?!from the\b|in the (?:news|press|area)\b|each tour (?:lasts|takes)\b)"
     r"(?:on|during|this|these|that|every|each|for|from|until|after|before|with|when|if|by|in|"
     r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b"
 )
 # House rules about things, large groups booking ahead, and "become a member today" stand on most
-# pages and say nothing about who gets in. Any other rule beside the statement may.
-# A word that starts something else, or says for whom.
-_JOINS = (
-    r"(?:but|or|so|while|when|if|unless|until|then|everyone|everybody|guests?|adults?|entry"
-    r"|entrance|"
-    r"admission|pays?|must|all)\b"
+# pages and say nothing about who gets in. Whole sentences without a free word in them: anything
+# else beside the statement, or joined to one of these, may limit it.
+_THING = (
+    r"(?:(?:large |all )?(?:backpacks?|bags?|umbrellas?|luggage|strollers?|coats?|food|drinks?"
+    r"|tripods?))"
 )
 _HOUSE_RULE = re.compile(
-    r"\s*(?:(?:large |all )?(?:backpacks?|bags?|umbrellas?|luggage|strollers?|coats?|food"
-    r"|drinks?|pets"
-    rf"|dogs|photography|tripods?|smoking)\b(?: (?!{_JOINS})[\w'-]+)* (?:must|should|may|can"
-    rf"|cannot|is|are)\b"
-    rf"(?: (?!{_JOINS})[\w'-]+)*"
-    r"|groups of \d+ or more (?:should|must) (?:call|book|reserve)(?: \w+){0,3} (?:ahead"
-    r"|in advance)"
-    r"|(?:become a member|join)(?: us)? (?:today|now)(?: and support (?:our|the) \w+)?)\s*[.!]?\s*"
+    rf"\s*(?:{_THING}(?:(?:,| and| or) {_THING}){{0,3}} (?:(?:must|should|may|can) be (?:left"
+    r"|checked|stored)|(?:is|are) not (?:allowed|permitted))"
+    r"(?: (?:in|at) (?:the |our )?(?:lockers?|cloakroom|coat ?room|coat check|front desk"
+    r"|street level|galleries|museum|building))?(?: near the entrance)?"
+    r"|groups of \d+ or more (?:should|must) (?:call|book|reserve)"
+    r"(?: (?:at least )?(?:an?|one|two|three|four|\d+) (?:days?|weeks?|months?))?"
+    r" (?:ahead|in advance)"
+    r"|(?:become a member|join)(?: us)? (?:today|now)"
+    r"(?: and support (?:our|the) (?:work|mission|museum|collection|programs))?)\s*[.!]?\s*"
 )
-_WHO = re.compile(r"\b(?:member\w*|visit\w*|for|who|you|by|come|purchas\w*|bought|buy)\b")
 _EVENTS = re.compile(
     r"\b(?:join us|celebrat\w+|tonight|events?|lectures?|concerts?|festivals?|screenings?|"
     r"workshops?|performances?|opening of|(?:community|family|open|special) days?|"
@@ -396,6 +387,10 @@ _USUAL_PRICE = re.compile(
     r"\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
     r"(?!\s*(?::|-|\||is|are)?\s*free\s*(?:[.!]|$))"
 )
+_NO_USUAL_PRICE = re.compile(
+    r"\s*(?:there (?:is|are) )?no (?:usual|normal|regular|standard|full) admission "
+    r"(?:prices?|rates?|fees?|charges?)(?: (?:apply|applies))?\s*[.!]?\s*"
+)
 # "Guided tours are at standard rates": about the tours, unless it is "on tour days".
 _USUAL_FOR_OTHERS = re.compile(
     r"\s*(?!(?:on|during|for|when|if|after|before|in|at|outside|except|unless|with|without)\b)"
@@ -416,9 +411,14 @@ _EXTRA_HEADING = re.compile(
     r"(?:[\w'-]+ )?(?:(?P<cars>parking)|gift shop|shop|store|caf[e\u00e9]|restaurant|menu):?"
 )
 _VEHICLES = re.compile(r"\b(?:cars?|motorcycles?|vehicles?|bus(?:es)?|rvs?|vans?)\b")
+_GOODS = (
+    r"(?:some )?(?:souvenirs?|gifts?|postcards?|books?|toys|snacks?|drinks?|coffee|food|lunch"
+    r"|jewelry|cards|prints)"
+)
 _TO_THE_SHOP = re.compile(
-    r"\s*(?:(?:you|visitors|guests) (?:can|may) )?(?:buy|purchase) (?P<what>(?:[\w'-]+ ){1,5})"
-    r"(?:in|at|from) (?:our|the) (?:gift |museum )?(?:shop|store|caf[e\u00e9])\s*[.!]?\s*"
+    rf"\s*(?:(?:you|visitors|guests) (?:can|may) )?(?:buy|purchase) {_GOODS}(?:(?:,| and| or)"
+    rf" {_GOODS}){{0,3}} (?:in|at|from) (?:our|the) (?:gift |museum )?(?:shop|store|caf[e\u00e9])"
+    r"\s*[.!]?\s*"
 )
 # Too much for a ticket, or money that was given, won or raised: nobody pays it to get in.
 _NO_TICKET_PRICE = re.compile(
@@ -471,7 +471,6 @@ _TICKET_TO = re.compile(
     rf"\b(?:tickets?|admission|entry|entrance|prices?) (?:to|for) (?:the |our |all |an? )?"
     rf"(?P<what>(?:\w+ ){{0,2}}{_SOLD.pattern})"
 )
-_TIMES = re.compile(rf"\b(?:{_DAY}|closed|open|noon|[ap]m|to|from|at|is|are|and|or|the|a|an)\b")
 # "Free; 18+": the number belongs to the statement, though a semicolon ends a sentence.
 _ONLY_NUMBERS = re.compile(
     r";(?=[ \t]*\d[\d:/+\u2013 -]*(?:[ap]m[\d:/+\u2013 -]*){0,2}(?:[.\n]|$))"
@@ -611,17 +610,9 @@ def admission_priced(field: str, document: str) -> bool:
     return False
 
 
-def _invites_to_shop(sentence: str) -> bool:
-    """ "Buy souvenirs in our gift shop", but not "buy your wristband at the gift shop"."""
-    shop = _TO_THE_SHOP.fullmatch(sentence)
-    return shop is not None and not (
-        _GETS_IN.search(shop["what"]) or _LETS_IN.search(shop["what"]) or "tour" in shop["what"]
-    )
-
-
 def _prices_activity(sentence: str, named: set[str]) -> bool:
     """ "Tours $5", but not "tour tickets are free, parking $5"."""
-    sentence = _ZERO.sub(" ", sentence)
+    sentence = _ZERO.sub(" free ", sentence)
     if not _MONEY.search(sentence) or not named & {t.rstrip("s") for t in _tokens(sentence)}:
         return False
     first, *rest = re.split(r"[,;|]", sentence)
@@ -650,6 +641,8 @@ def _is_row_of(extra: str, line: str) -> bool:
 
 def _usual_price_to_get_in(sentence: str, words: set[str]) -> bool:
     """ "Standard rates apply", but not "guided tours are available at standard rates"."""
+    if _NO_USUAL_PRICE.fullmatch(sentence):
+        return False
     usual = _USUAL_PRICE.search(sentence)
     if not usual:
         return False
@@ -972,7 +965,9 @@ class _Fee:
         """A sentence beside the statement that prices the same fee or may restrict it."""
         if _NO_LIMIT.fullmatch(sentence) and _DENIES.search(sentence):
             return False
-        if _invites_to_shop(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
+        if _NO_USUAL_PRICE.fullmatch(sentence):
+            return False
+        if _TO_THE_SHOP.fullmatch(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True
@@ -995,13 +990,10 @@ class _Fee:
         plain = _DOOR.sub(" ", _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", sentence)))
         if _PASS_ON_SALE.fullmatch(plain):
             return False
-        rule = _HOUSE_RULE.fullmatch(plain) and not _TIED.search(plain)
-        if rule and ("become a member" in plain or not _WHO.search(plain)):
+        if _HOUSE_RULE.fullmatch(plain):
             return False
         # "For seniors." may head the statement; "bring the children" in a longer one does not.
         tokens = _tokens(plain)
-        if set(tokens) <= _HEADING | _PLAIN | _ADMISSION | {"pass"}:
-            return False
         short = len(tokens) <= 6
         if short and (_LEADS.match(plain) or (not self.audience and _people(tokens))):
             return True
