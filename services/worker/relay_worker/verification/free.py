@@ -442,6 +442,10 @@ _TICKET_TO = re.compile(
     rf"(?P<what>(?:\w+ ){{0,2}}{_SOLD.pattern})"
 )
 _TIMES = re.compile(rf"\b(?:{_DAY}|closed|open|noon|[ap]m|to|from|at|is|are|and|or|the|a|an)\b")
+# "Free; 18+": the number belongs to the statement, though a semicolon ends a sentence.
+_ONLY_NUMBERS = re.compile(
+    r";(?=[ \t]*\d[\d:/+\u2013 -]*(?:[ap]m[\d:/+\u2013 -]*){0,2}(?:[.\n]|$))"
+)
 _LINKING = _words("of the and at in for")
 
 
@@ -547,9 +551,7 @@ def admission_priced(field: str, document: str) -> bool:
         if line.startswith(("page title:", "page address:")):
             continue
         if named:
-            if _MONEY.search(_ZERO.sub(" ", line)) and named & {
-                t.rstrip("s") for t in _tokens(line)
-            }:
+            if any(_prices_activity(sentence, named) for sentence in _SENTENCE.findall(line)):
                 return True
             continue
         plain = _ZERO.sub(" free ", line)
@@ -573,6 +575,22 @@ def admission_priced(field: str, document: str) -> bool:
             label = lines[n - 1] if heads else activity
             if prices_admission(sentence, words, label):
                 return True
+    return False
+
+
+def _prices_activity(sentence: str, named: set[str]) -> bool:
+    """ "Tours $5", but not "tour tickets are free, parking $5"."""
+    sentence = _ZERO.sub(" ", sentence)
+    if not _MONEY.search(sentence) or not named & {t.rstrip("s") for t in _tokens(sentence)}:
+        return False
+    first, *rest = re.split(r"[,;|]", sentence)
+    if "free" not in _tokens(first) or _MONEY.search(first):
+        return True
+    for part in rest:
+        others = {m[0].rstrip("s") for m in _SOLD.finditer(part)}
+        other = _only_for_extras(part) or (others and not others & named)
+        if _MONEY.search(part) and not other:
+            return True
     return False
 
 
@@ -716,7 +734,7 @@ def _only_for_extras(sentence: str) -> bool:
     for amount in _AMOUNT.finditer(sentence):
         parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
         before = _tokens(parts[-1]) if parts else []
-        after = _tokens(re.split(r"[,.;]", sentence[amount.end() :])[0])
+        after = _tokens(re.split(r"[,.;]", sentence[amount.end() : amount.end() + 120])[0])
         start = amount.end()
         near = next((i for i, token in enumerate(after[:3]) if token in extras), None)
         follows = (
@@ -756,6 +774,7 @@ def says_free(field: str, excerpt: str, site: str = "", title: str = "") -> bool
         return False
     fee = _Fee(words, site.lower(), _initials(field))
     text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
+    text = _ONLY_NUMBERS.sub(",", text)
     text = _AGE_IN_WORDS.sub(lambda m: _NUMBERS[m[0].lower()], text)
     # Again once joined: the words may be spread over two lines.
     lines = _as_free(_join_lines(_as_free(text), fee)).split("\n")
@@ -895,6 +914,9 @@ class _Fee:
         """Another price of getting in, unless it is for people the field does not name."""
         if not _MONEY.search(sentence):
             return False
+        people = _people(_tokens(sentence))
+        if self.audience and people and not people & self.audience:
+            return False  # what adults must pay says nothing about children
         if _owes(sentence):
             return True
         if _only_for_extras(sentence):
@@ -902,9 +924,7 @@ class _Fee:
         words = {t for t in _tokens(sentence) if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
             return False
-        people = _people(_tokens(sentence))
-        other_age = bool(self.ages) and not self.ages & set(_tokens(sentence))
-        return not (self.audience and people and not people & self.audience) and not other_age
+        return not self.ages or bool(self.ages & set(_tokens(sentence)))
 
     def limited_by(self, sentence: str, named: int = 0, before: bool = False) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
@@ -1022,6 +1042,9 @@ class _Fee:
         tokens = _tokens(clause)
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if not words <= self.allowed | _ASIDE | _EXTRAS | AUDIENCE.keys():
+            return False
+        # "(5pm-8pm)", "(18+)": when or for whom. An age says that only of a fee without one.
+        if not _MONEY.search(clause) and not self.audience and re.search(r"\d", clause):
             return False
         if _MONEY.search(clause):
             return not self.priced(clause)

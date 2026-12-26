@@ -2804,3 +2804,57 @@ def test_due_and_expected_count_only_when_something_is_owed(more: str, free: boo
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "limit", ["5pm-8pm", "5pm\u20138pm", "18+", "10-12", "12/25", "first 50", "2027"]
+)
+@pytest.mark.parametrize(
+    "form", ["( {} )", "({})", ", {}", "- {}", "\u00b7 {}", ": {}", "; {}", "| {}"]
+)
+def test_a_number_beside_free_may_limit_it(limit: str, form: str) -> None:
+    field, host, title = _HOUSE
+    quote = f"Admission is free {form.format(limit)}.".replace(" ,", ",").replace(" ;", ";")
+    assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Adults: $10 payable at the door.", True),
+        ("Adults pay a mandatory $10.", True),
+        ("Children: $2 payable at the door.", False),
+        ("A mandatory $2 is payable at the door.", False),
+        ("Adults and children: $10 payable at the door.", False),
+    ],
+)
+def test_what_others_must_pay_leaves_children_free(more: str, free: bool) -> None:
+    _, host, title = _HOUSE
+    quote = "Admission is free for children."
+    page = f"{quote}\n{more}\nPage title: {title}"
+    assert quoted_free("greer_mansion_child_admission_fee", quote, page, host) is free
+
+
+@pytest.mark.parametrize(
+    "line,free",
+    [
+        ("Tour tickets are free, parking $5.", True),
+        ("Tour tickets are free, films $5.", True),
+        ("Tour tickets are free; tours on Sunday $5.", False),
+        ("Tour, film: $5.", False),
+        ("Tour and parking $5.", False),
+        ("Tour tickets are free, $5 at the door.", False),
+    ],
+)
+def test_an_amount_beside_a_tour_counts_for_what_it_buys(line: str, free: bool) -> None:
+    _, host, title = _HOUSE
+    page = f"Tour tickets are free.\nPicnics.\nRoses.\nOaks.\nElms.\n{line}\nPage title: {title}"
+    assert quoted_free("tour_ticket_price", "Tour tickets are free.", page, host) is free
+
+
+@pytest.mark.parametrize("item", ["parking $5 ", "parking $5, ", "$5 parking ", "locker $1 | "])
+def test_a_long_list_of_prices_takes_no_time(item: str) -> None:
+    field, host, title = _HOUSE
+    started = time.perf_counter()
+    quoted_free(field, "Admission is free.", f"{_FAR_OFF}{item * 5_000}\nPage title: {title}", host)
+    assert time.perf_counter() - started < 1
