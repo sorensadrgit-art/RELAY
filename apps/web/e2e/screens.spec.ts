@@ -37,7 +37,7 @@ const EVENTS = [
 ];
 const SAVED = { items: [{ task_id: TASK.id, objective: TASK.objective, status: "PARTIAL", saved_at: "2026-12-23T15:10:00Z" }], next_cursor: null };
 const PREFS = { reduced_motion: false, high_contrast: false, large_text: false };
-const USAGE = { period_start: "2026-12-01T00:00:00Z", tasks_created: 3, tasks_verified: 2, tool_actions: 12, est_cost_cents: 45, limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500 } };
+const USAGE = { period_start: "2026-12-01T00:00:00Z", tasks_created: 3, tasks_verified: 2, tool_actions: 12, est_cost_cents: 45, tasks_today: 0, limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500, daily_tasks: null } };
 
 async function mockApi(page: Page) {
   // JWT-shaped so the Settings profile shows an account id; never verified (API is mocked).

@@ -31,6 +31,27 @@ Every change writes `audit_events (actor, action='set_flag', target, meta)`. The
 every 5 s and keeps the last known values if the database is unreachable. `GET /v1/admin/flags` shows
 the effective values; a user-role token gets 403 and no audit row.
 
+## Daily limits
+
+Off until the owner has chosen the numbers (docs/PUBLIC_RELEASE.md, decision 1).
+
+| variable (API) | when it is reached |
+|---|---|
+| `RELAY_DAILY_TASKS_PER_PERSON` | that person gets 429 `DAILY_LIMIT_PERSON` for a new task |
+| `RELAY_DAILY_TASKS_TOTAL` | everyone gets 429 `DAILY_LIMIT_TOTAL` for a new task |
+
+- Set a whole number of 1 or more and restart the API. Empty means no limit. Zero is refused at
+  start: to stop all new tasks, use the `tasks.accept` switch.
+- A day is a UTC day. The answer has a `Retry-After` header and says in how many hours to try again.
+- Every new task counts, also one that is stopped, blocked or deleted later, and deleting the
+  account does not give the tasks back. A request that is refused, or sent again with the same key,
+  does not count. An answer to RELAY's question belongs to its task: it makes one more model call
+  and is not counted.
+- Reads, running tasks and other pages keep working when a limit is reached.
+- With no number set, nothing is counted, so a limit switched on during the day starts from zero.
+- What is stored: the account id, the day and a count, shown in the person's export and removed by
+  the worker after the day ends.
+
 ## Incident steps
 
 1. Pause intake (`tasks.accept` → false). Users see "RELAY is not taking new requests right now."

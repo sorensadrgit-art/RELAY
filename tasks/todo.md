@@ -228,7 +228,9 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
   - Fixed test-first: pressing Stop while the model was about to ask a question left the task unfinished for ever and locked the account (one live task per person); Stop waited up to 20 s for the model; a request body of any size was read into memory before the token was checked; an unreachable sign-in issuer blocked every request and answered 401; pages not in UTF-8 were garbled; XHTML pages lost their links; NAT64 and two other IPv6 ranges led to private addresses; a job that kills its worker was retried for ever; an event stream resumed at the end never closed; null characters and huge event numbers gave a 500; an export could mix two moments; sending again after a lost answer could make a second task
   - Added: `/v1/ready`, security headers, no API docs in prod, `scripts/dev.sh` (the whole app locally with one command), licences carried inside packages in the register, SECURITY.md, docs/PUBLIC_RELEASE.md
   - No secret or credential found in the history, the pull requests or the CI logs searched
-- [ ] Next offline step for an alpha, once the owner has given the numbers: limits per person and per day (429), counted apart from the tasks
+  - Pull request 41 merged as `054bb89`, `main` CI 12 of 12 (run 51855797460)
+- [x] Daily limits per person and for everyone together (2026-12-26): built, tested and **off**. Counted apart from the tasks, so deleting does not give them back; 429 with `Retry-After`; no number chosen
+- [ ] Owner: the two daily numbers (docs/PUBLIC_RELEASE.md, decision 1)
 
 The only gate before the first real score, in this order:
 

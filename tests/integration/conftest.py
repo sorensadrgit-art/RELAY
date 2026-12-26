@@ -29,6 +29,8 @@ API_PASSWORD = "relay_api_test"
 WORKER_PASSWORD = "relay_worker_test"
 
 APP_TABLES = (
+    "daily_task_counts",
+    "daily_task_totals",
     "saved_receipts",
     "context_artifacts",
     "usage_ledger",

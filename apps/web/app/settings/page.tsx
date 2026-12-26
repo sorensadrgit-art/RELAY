@@ -123,6 +123,12 @@ export default function SettingsPage() {
             </dd>
             <dt className="text-muted">Tasks created</dt>
             <dd>{usage.tasks_created}</dd>
+            {usage.limits.daily_tasks !== null && (
+              <>
+                <dt className="text-muted">Tasks today</dt>
+                <dd>{`${usage.tasks_today} of ${usage.limits.daily_tasks}`}</dd>
+              </>
+            )}
             <dt className="text-muted">Tasks verified</dt>
             <dd>{usage.tasks_verified}</dd>
             <dt className="text-muted">Tool actions</dt>
@@ -160,7 +166,8 @@ export default function SettingsPage() {
           <div role="group" aria-label="Confirm deletion" className="flex flex-wrap items-center gap-3">
             <p>
               Delete every task, receipt and upload? This cannot be undone. A record that this
-              account asked for the deletion is kept.
+              account asked for the deletion is kept
+              {usage?.limits.daily_tasks ? ", and today's task count until the day ends (UTC)" : ""}.
             </p>
             <button
               type="button"

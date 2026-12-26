@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     max_tool_actions: int = 15
     task_deadline_s: int = 90
     cost_cap_cents: int = 10
+    # New tasks per UTC day. Unset means no limit; the owner chooses the numbers.
+    daily_tasks_per_person: int | None = Field(default=None, ge=1)
+    daily_tasks_total: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
     def _dev_issuer_never_in_prod(self) -> "Settings":

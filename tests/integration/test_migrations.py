@@ -17,6 +17,8 @@ EXPECTED_TABLES = {
     "feature_flags",
     "context_artifacts",
     "saved_receipts",
+    "daily_task_counts",
+    "daily_task_totals",
 }
 
 
@@ -59,6 +61,7 @@ async def test_rls_enabled_on_every_owner_table(admin_engine: AsyncEngine) -> No
         "usage_ledger",
         "context_artifacts",
         "saved_receipts",
+        "daily_task_counts",
     } <= rls
 
 

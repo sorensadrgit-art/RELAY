@@ -25,7 +25,8 @@ const USAGE = {
   tasks_verified: 2,
   tool_actions: 12,
   est_cost_cents: 45,
-  limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500 },
+  tasks_today: 0,
+  limits: { active_tasks: 3, tool_actions: 200, cost_cap_cents: 500, daily_tasks: null as number | null },
 };
 
 describe("SettingsPage", () => {
@@ -76,6 +77,18 @@ describe("SettingsPage", () => {
     expect(screen.getByText("12/1/2026")).toBeInTheDocument();
     expect(screen.getByRole("switch", { name: "Reduced motion" })).not.toBeChecked();
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it("shows today's count only when there is a daily limit", async () => {
+    const { unmount } = render(<SettingsPage />);
+    expect(await screen.findByText("Tasks created")).toBeInTheDocument();
+    expect(screen.queryByText("Tasks today")).not.toBeInTheDocument();
+    unmount();
+    api.getUsage.mockResolvedValue({ ...USAGE, tasks_today: 1, limits: { ...USAGE.limits, daily_tasks: 4 } });
+    render(<SettingsPage />);
+    expect(await screen.findByText("1 of 4")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+    expect(screen.getByText(/and today's task count until the day ends/)).toBeInTheDocument();
   });
 
   it("toggles a preference, saves it and applies it to the document", async () => {

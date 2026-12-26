@@ -28,9 +28,10 @@ owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tav
 kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 39 (dependency register, whole-value
 quotes, field names, how prices, phones, addresses and hours are read and scored, and "there is no
 entrance fee" as free) are merged too; the owner approved 38 and 39 by name. So is 40 (`c94e868`), the
-fixes from five parallel audits. A release-preparation pass on 2026-12-25 follows in its own pull request:
-the defects it fixed are in tasks/todo.md, what is missing before an alpha or a public release and what
-the owner has to decide in docs/PUBLIC_RELEASE.md.
+fixes from five parallel audits. A release-preparation pass (41, `054bb89`)
+followed: the defects it fixed are in tasks/todo.md, what is missing before an alpha or a public release and what
+the owner has to decide in docs/PUBLIC_RELEASE.md. Daily task limits exist but are off: the owner
+has not chosen the numbers.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.

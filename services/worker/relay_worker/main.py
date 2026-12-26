@@ -49,6 +49,10 @@ async def run_once(
     if now - _last_sweep >= sweep_interval_s:
         async with engine.begin() as conn:
             await conn.execute(text("DELETE FROM context_artifacts WHERE expires_at <= now()"))
+            for table in ("daily_task_counts", "daily_task_totals"):
+                await conn.execute(
+                    text(f"DELETE FROM {table} WHERE day < (now() AT TIME ZONE 'UTC')::date")  # noqa: S608
+                )
         _last_sweep = now
     async with engine.begin() as conn:
         await retire_crashed(conn)

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from relay_api.auth import Principal, current_principal
 from relay_api.db import owner_transaction
 from relay_api.domain.events import event_stream, list_events
+from relay_api.domain.limits import DailyLimits
 from relay_api.domain.saved import read_receipt
 from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import (
@@ -52,13 +53,15 @@ def engine(request: Request) -> AsyncEngine:
 
 @router.post("", status_code=202, response_model=TaskRead)
 async def post_task(
+    request: Request,
     body: TaskCreate,
     principal: Annotated[Principal, Depends(current_principal)],
     key: Annotated[str, Depends(idempotency_key)],
     eng: Annotated[AsyncEngine, Depends(engine)],
 ) -> TaskRead:
     async with owner_transaction(eng, principal.owner_id) as conn:
-        return await create_task(conn, principal, body, key)
+        limits = DailyLimits.of(request.app.state.settings)
+        return await create_task(conn, principal, body, key, limits)
 
 
 @router.get("/{task_id}", response_model=TaskRead)

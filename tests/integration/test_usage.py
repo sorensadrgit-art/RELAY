@@ -101,7 +101,12 @@ async def test_usage_endpoint_owner_scoped_totals(
     assert body["tasks_verified"] == 0  # the fixture page has no fee: PARTIAL, never VERIFIED
     assert body["tool_actions"] == 2
     assert body["est_cost_cents"] == 0
-    assert body["limits"] == {"active_tasks": 1, "tool_actions": 15, "cost_cap_cents": 10}
+    assert body["limits"] == {
+        "active_tasks": 1,
+        "tool_actions": 15,
+        "cost_cap_cents": 10,
+        "daily_tasks": None,
+    }
     assert body["period_start"].endswith("T00:00:00Z") and body["period_start"][8:10] == "01"
 
     r = await client.get("/v1/usage", headers={"Authorization": f"Bearer {mint_token(other)}"})
