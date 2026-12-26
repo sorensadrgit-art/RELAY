@@ -221,7 +221,7 @@ _YOU_NEED = re.compile(
     r"|membership)\b"
     r"|\b(?:when|if|while|unless|provided|once|after|until|as long as) you\b|\b(?:is|are) for "
     r"(?!all\b|everyone\b|sale\b)"
-    r"|\b(?:buys?|pays?|paid|wristbands?|with a guide|books? a (?:tour|visit))\b"
+    r"|\b(?:buys?|pays?|paid|wristbands?|with a guide|books? an? (?:\w+ )?(?:tour|visit))\b"
 )
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
 # "Open to the public" says when; "open to cardholders" says who.
@@ -422,10 +422,14 @@ _TO_THE_SHOP = re.compile(
 )
 # Too much for a ticket, or money that was given, won or raised: nobody pays it to get in.
 _NO_TICKET_PRICE = re.compile(
-    r"[$\u20ac\u00a3]\s?(?:\d{1,3}(?:,\d{3})+|\d{4,9}|\d{1,4}(?:\.\d{1,2})? ?"
-    r"(?:thousand|million|billion))(?![\d,]*\d)(?:\.\d\d)?"
-    r"|\b(?:raised|won) [$\u20ac\u00a3]\s?\d{1,3}(?![\d.,]*\d)"
+    r"[$\u20ac\u00a3]\s?(?:\d{1,3}(?:,\d{3}){1,3}|\d{4,9}|\d{1,4}(?:\.\d{1,2})? ?"
+    r"(?:thousand|million|billion))(?!,?\d)(?:\.\d\d)?"
+    r"|\b(?:raised|won) [$\u20ac\u00a3]\s?\d{1,3}(?![.,]?\d)"
     r"|[$\u20ac\u00a3]\s?\d{1,3} (?:grant|prize|award|scholarship)s?\b"
+)
+_BOOK_A_TOUR = re.compile(
+    r"\s*(?:(?:you|visitors|guests) (?:can|may) (?:also )?)?book a (?:guided )?tour"
+    r"(?: (?:online|here|in advance|by phone))?\s*[.!]?\s*"
 )
 _LETS_IN = re.compile(r"\b(?:wristbands?|pass(?:es)?|permits?|badges?|stickers?|cards?|all)\b")
 _RESERVED = re.compile(
@@ -968,7 +972,7 @@ class _Fee:
         """A sentence beside the statement that prices the same fee or may restrict it."""
         if _NO_LIMIT.fullmatch(sentence) and _DENIES.search(sentence):
             return False
-        if _invites_to_shop(sentence):
+        if _invites_to_shop(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True

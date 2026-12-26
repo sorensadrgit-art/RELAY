@@ -419,7 +419,7 @@ price or cue word near the statement stopped it. What changed:
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
 The free counts take a title that names the place, as real ones mostly do (1 and 0 without). The
-labels are the agent's own. Fifteen reviews then found twenty ways past the rule ("mandatory
+labels are the agent's own. Sixteen reviews then found twenty ways past the rule ("mandatory
 donation", "after sunset", "you must buy a tour while the mansion is open"). So a grid of limits in
 every position is now a test, and the rule was compared with the one before on every line of those
 pages: placed beside the statement, 18 of 4,374 are treated more loosely, none of them a limit.

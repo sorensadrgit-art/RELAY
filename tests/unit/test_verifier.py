@@ -3030,3 +3030,32 @@ def test_a_whole_sentence_that_nobody_pays_keeps_it_free(more: str, free: bool) 
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize("start,piece", [("$1", ",000"), ("$", "1"), ("$1", "000,"), ("$1.", "0")])
+def test_a_very_long_number_takes_no_time(start: str, piece: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{start}{piece * 15_000}0\nPage title: {title}"
+    started = time.perf_counter()
+    quoted_free(field, "Admission is free.", page, host)
+    assert time.perf_counter() - started < 1
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("You can book a tour online.", True),
+        ("Visitors may also book a guided tour in advance.", True),
+        ("Book a guided tour online.", True),
+        ("You must book a tour online.", False),
+        ("Book a visit online.", False),
+        ("You can book a tour online to enter.", False),
+        ("You can only visit if you book a tour.", False),
+        ("Book a mansion tour online.", False),
+        ("You can book a tour of the mansion.", False),
+    ],
+)
+def test_a_tour_one_can_book_is_no_requirement(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
