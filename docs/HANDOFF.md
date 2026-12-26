@@ -419,8 +419,8 @@ price near the statement stopped it. The rule now asks what each price buys:
 The free counts take a title that names the place, as real ones mostly do (11 and 2 without). The
 labels are the agent's own. Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
-change that. An option for the owner: a second model call that reads the page and must agree, on top
-of the price check. Still not accepted: "most park sites", "included with your ticket", an entrance
+change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge
+"free". A missed "free" is an unconfirmed answer, not a wrong one. Still not accepted: "most park sites", "included with your ticket", an entrance
 pass that is not required, Spanish.
 
 ## Before the next live run

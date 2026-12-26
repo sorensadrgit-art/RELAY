@@ -253,7 +253,8 @@ Next, in this order:
 - [x] Owner: go for a third live run (2026-12-26): run 51931304217 on `972dac4`: **64/100, 1 false VERIFIED**, claims 101/103
 - [x] The three pages that waited for a check read on the owner's go: all answer, so 67/100 by the owner's rule
 - [x] The "free" rule asks what each price on the page buys; checked on 430 pages written blind by an agent, no limited "free" confirmed
-- [ ] Owner: a second model call to confirm "free"? The word rule still misses most unusual wordings
+- [x] Owner (2026-12-26): word rules only for "free", no second model call. The rule still misses most unusual wordings
+- [ ] Follow-up option for the owner, not planned: a second model call to judge "free". It would cost extra requests on every task that claims it
 - [ ] Owner: does `navigate-2` count (prices, but only today's hours)? Wrong until decided
 - [ ] Owner: go for a fourth live run, after these fixes are merged
 - [x] Owner (2026-12-26): another page of the right site is right if it answers. In the scorer: open until a person has read it
