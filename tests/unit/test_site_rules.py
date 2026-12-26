@@ -206,11 +206,29 @@ async def test_a_busy_site_is_left_alone_for_as_long_as_it_asks(
     assert await _code(site, rules, "https://a.example/other") == "ok"
 
 
+@pytest.mark.parametrize(
+    "same_site",
+    [
+        "https://a.example:443/other",
+        "https://a.example./other",
+        "HTTPS://A.EXAMPLE/other",
+        "http://a.example/other",
+    ],
+)
+async def test_another_spelling_of_the_site_does_not_get_round_a_pause(same_site: str) -> None:
+    site, rules = Site(), SiteRules()
+    site.pages["a.example/page"] = httpx.Response(429, headers={"retry-after": "600"})
+    assert await _code(site, rules) == "FETCH_HTTP_STATUS"
+    asked = len(site.asked)
+    assert await _code(site, rules, same_site) == "FETCH_BACKOFF"
+    assert len(site.asked) == asked
+
+
 async def test_what_is_remembered_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(site_rules, "MAX_SITES", 2)
     rules = SiteRules()
     for n in range(5):
         DNS[f"s{n}.example"] = ["93.184.216.34"]
         await _get(Site(), rules, f"https://s{n}.example/")
-        rules.busy(f"https://s{n}.example/", None)
+        rules.busy(f"s{n}.example", None)
     assert len(rules._rules) <= 2 and len(rules._paused) <= 2

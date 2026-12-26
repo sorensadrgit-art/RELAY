@@ -13,7 +13,8 @@ User-Agent: RELAYBot/0.1 (+https://github.com/sorensadrgit-art/RELAY/blob/main/d
 - It opens a page because a person asked something, at most three pages for each question. It does
   not crawl, does not follow the links it finds, and builds no index.
 - It reads text. It does not run scripts, fill in forms or download files. A browser mode exists and
-  is switched off; it uses the same name.
+  is switched off; it uses the same name and rules, except that a redirect is checked after it was
+  followed, and then not read.
 - It does not store the page. It keeps short quotes of at most 500 characters with your address, as
   the source of the answer.
 - The page text goes to Google's Gemini API to find the fact. RELAY uses the free level, where

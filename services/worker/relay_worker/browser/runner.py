@@ -1,5 +1,5 @@
 """Browser child process. Reads one JSON request on stdin, prints one JSON result on
-stdout, nothing else. This module imports only playwright and the standard library;
+stdout, nothing else. This module imports only playwright, protego and the standard library;
 `python -m` also runs the package __init__, which imports relay_api.settings but
 never instantiates it, and the parent scrubs the environment, so the process holds
 no RELAY settings, database access or secrets. The page is read, never acted on: no
@@ -12,7 +12,8 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page, Request, Route, WebSocketRoute, async_playwright
+from playwright.async_api import Page, Request, Response, Route, WebSocketRoute, async_playwright
+from protego import Protego
 
 CAPTCHA = (
     "iframe[src*='recaptcha'], iframe[src*='hcaptcha'], iframe[src*='turnstile'], "
@@ -56,12 +57,33 @@ def _close_popup(page: Page) -> None:
     asyncio.ensure_future(page.close())
 
 
+class _SiteRules:
+    """What the parent knows of the site's robots.txt, by scheme. None: not to be checked."""
+
+    def __init__(self, texts: dict[str, str] | None, agent: str) -> None:
+        self._known = {k: Protego.parse(v) for k, v in texts.items()} if texts is not None else None
+        self._agent = agent
+
+    def allow(self, url: str) -> bool:
+        if self._known is None:
+            return True
+        rules = self._known.get(urlsplit(url).scheme)
+        return rules is not None and rules.can_fetch(url, self._agent)
+
+
 async def visit(req: dict[str, Any]) -> dict[str, Any]:
+    """`busy`: Retry-After of a 429 or 503 the host gave to any request ("" without one)."""
+    busy: list[str] = []
+    return {**await _visit(req, busy), "busy": max(busy, key=len) if busy else None}
+
+
+async def _visit(req: dict[str, Any], busy: list[str]) -> dict[str, Any]:
     host: str = req["host"]
+    robots = _SiteRules(req.get("robots"), req.get("agent", ""))
     port: int = req["port"]
     ports = DEFAULT_PORTS if port in DEFAULT_PORTS else {port}  # http->https upgrade only
     blocked = 0
-    blocked_navigation = False
+    blocked_navigation = kept_out = False
 
     def allowed(url: str) -> bool:
         u = urlsplit(url)
@@ -70,13 +92,22 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
         return (u.port or (443 if u.scheme == "https" else 80)) in ports
 
     async def guard(route: Route, request: Request) -> None:
-        nonlocal blocked, blocked_navigation
+        nonlocal blocked, blocked_navigation, kept_out
         if request.method != "GET" or not allowed(request.url):
             blocked += 1
             blocked_navigation |= request.is_navigation_request()
             await route.abort()
             return
+        if not robots.allow(request.url):
+            blocked += 1
+            kept_out |= request.is_navigation_request()
+            await route.abort()
+            return
         await route.continue_()
+
+    def note(response: Response) -> None:
+        if response.status in (429, 503) and urlsplit(response.url).hostname == host:
+            busy.append(response.headers.get("retry-after", ""))
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
@@ -96,17 +127,22 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
             await context.add_init_script(NO_NEW_WINDOWS)
             page = await context.new_page()
             context.on("page", _close_popup)
+            context.on("response", note)
             try:
                 response = await page.goto(
                     req["url"], wait_until="load", timeout=req["deadline_ms"]
                 )
             except PlaywrightError as exc:
+                if kept_out:
+                    return {"ok": False, "code": "BROWSER_ROBOTS"}
                 # A redirect is followed inside Chromium before the guard sees it; only the
                 # pinned host resolves, so an unresolved name is an egress attempt too.
                 egress = blocked_navigation or "ERR_NAME_NOT_RESOLVED" in exc.message
                 code = "BROWSER_EGRESS_DENIED" if egress else "BROWSER_FAILED"
                 return {"ok": False, "code": code, "detail": exc.message.splitlines()[0][:120]}
             await page.wait_for_timeout(SETTLE_MS)
+            if not robots.allow(page.url):  # a redirect, followed before the guard could see it
+                return {"ok": False, "code": "BROWSER_ROBOTS"}
 
             async def count(selector: str) -> int:
                 # Same-host frames count too: a login wall inside an iframe is this page's wall.

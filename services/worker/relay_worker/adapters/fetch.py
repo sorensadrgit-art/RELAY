@@ -74,7 +74,7 @@ async def safe_public_fetch(
                     raise FetchError("FETCH_CANCELLED")
                 target = await policy.resolve_and_check(current)
                 if rules is not None:
-                    await rules.check(current, policy, transport)
+                    await rules.check(current, target, policy, transport)
                 hops.append(current)
                 pinned = httpx.URL(current).copy_with(host=target.ip)
                 headers = {
@@ -97,7 +97,7 @@ async def safe_public_fetch(
                     if response.status_code >= 400:
                         retry_after = response.headers.get("retry-after")
                         if rules is not None and response.status_code in BUSY:
-                            rules.busy(current, retry_after)
+                            rules.busy(target.host, retry_after)
                         raise FetchError(
                             "FETCH_HTTP_STATUS", str(response.status_code), retry_after
                         )

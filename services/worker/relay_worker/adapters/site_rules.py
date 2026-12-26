@@ -6,16 +6,16 @@ connection) means keep out. A pause covers the whole host and ends when the site
 
 import re
 import time
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any
-from urllib.parse import urlsplit
 
 import httpx
 from protego import Protego
 
 from relay_worker.adapters.fetch import AGENT, BUSY, FetchError, safe_public_fetch
-from relay_worker.policy import PolicyDenied, UrlPolicy
+from relay_worker.policy import PolicyDenied, ResolvedTarget, UrlPolicy
 
 RULES_TTL_S = 3600  # RFC 9309 allows up to a day
 PAUSE_S = 60
@@ -23,8 +23,8 @@ MAX_PAUSE_S = 86_400
 MAX_SITES = 1000
 _now = time.monotonic
 
-KEEP_OUT = Protego.parse("User-agent: *\nDisallow: /")
-NO_RULES = Protego.parse("")
+KEEP_OUT = "User-agent: *\nDisallow: /"
+NO_RULES = ""
 # "RELAYBot/0.1", copied from a server log, means RELAYBot; the parser takes only the name.
 _VERSION = re.compile(r"(?im)^([ \t]*user-agent[ \t]*:[ \t]*[\w-]+)/.*$")
 
@@ -49,35 +49,55 @@ def _remember(where: dict[str, Any], site: str, what: Any) -> None:
         del where[next(iter(where))]
 
 
+@dataclass(frozen=True)
+class _Known:
+    until: float
+    text: str
+    rules: Protego
+
+
 class SiteRules:
+    """Sites are told apart by the host name UrlPolicy settled on, so that another spelling of the
+    same address (a port, a trailing dot, capitals) meets the same rules and the same pause."""
+
     def __init__(self) -> None:
-        self._rules: dict[str, tuple[float, Protego]] = {}  # by scheme and host
+        self._rules: dict[str, _Known] = {}  # by scheme and host
         self._paused: dict[str, float] = {}  # by host
 
-    def busy(self, url: str, retry_after: str | None) -> None:
-        _remember(self._paused, urlsplit(url).netloc.lower(), _now() + _pause_s(retry_after))
+    def busy(self, host: str, retry_after: str | None) -> None:
+        _remember(self._paused, host, _now() + _pause_s(retry_after))
 
-    def _raise_if_paused(self, url: str) -> None:
-        if _now() < self._paused.get(urlsplit(url).netloc.lower(), 0):
-            raise FetchError("FETCH_BACKOFF")
+    def paused(self, host: str) -> bool:
+        return _now() < self._paused.get(host, 0)
+
+    def texts(self, host: str) -> dict[str, str]:
+        """robots.txt as last read, by scheme: for the browser, which decides in its own process."""
+        known = {scheme: self._rules.get(f"{scheme}://{host}") for scheme in ("http", "https")}
+        return {scheme: k.text for scheme, k in known.items() if k is not None}
 
     async def check(
-        self, url: str, policy: UrlPolicy, transport: httpx.AsyncBaseTransport | None
+        self,
+        url: str,
+        target: ResolvedTarget,
+        policy: UrlPolicy,
+        transport: httpx.AsyncBaseTransport | None,
     ) -> None:
-        self._raise_if_paused(url)
-        parts = urlsplit(url)
-        origin = f"{parts.scheme}://{parts.netloc}".lower()
-        until, rules = self._rules.get(origin, (0.0, None))
-        if rules is None or _now() >= until:
-            ttl, rules = await self._read(f"{origin}/robots.txt", policy, transport)
-            self._raise_if_paused(url)  # robots.txt itself may have answered 429 or 503
-            _remember(self._rules, origin, (_now() + ttl, rules))
-        if not rules.can_fetch(url, AGENT):
+        if self.paused(target.host):
+            raise FetchError("FETCH_BACKOFF")
+        origin = f"{target.scheme}://{target.host}"  # UrlPolicy allows the usual ports only
+        known = self._rules.get(origin)
+        if known is None or _now() >= known.until:
+            ttl, text = await self._read(f"{origin}/robots.txt", target.host, policy, transport)
+            if self.paused(target.host):  # robots.txt itself answered 429 or 503
+                raise FetchError("FETCH_BACKOFF")
+            known = _Known(_now() + ttl, text, Protego.parse(text))
+            _remember(self._rules, origin, known)
+        if not known.rules.can_fetch(url, AGENT):
             raise FetchError("FETCH_ROBOTS")
 
     async def _read(
-        self, url: str, policy: UrlPolicy, transport: httpx.AsyncBaseTransport | None
-    ) -> tuple[float, Protego]:
+        self, url: str, host: str, policy: UrlPolicy, transport: httpx.AsyncBaseTransport | None
+    ) -> tuple[float, str]:
         try:
             page = await safe_public_fetch(
                 url, policy, timeout_s=5, types=None, transport=transport
@@ -85,11 +105,11 @@ class SiteRules:
         except FetchError as exc:
             status = int(exc.detail) if exc.code == "FETCH_HTTP_STATUS" else 0
             if status in BUSY:
-                self.busy(url, exc.retry_after)
+                self.busy(host, exc.retry_after)
             elif 400 <= status < 500 or exc.code == "FETCH_TOO_MANY_REDIRECTS":
                 return RULES_TTL_S, NO_RULES
             return PAUSE_S, KEEP_OUT
         except PolicyDenied:  # robots.txt leads to an address RELAY may not open
             return PAUSE_S, KEEP_OUT
         body = page.body.decode("utf-8-sig", errors="replace")
-        return RULES_TTL_S, Protego.parse(_VERSION.sub(r"\1", body))
+        return RULES_TTL_S, _VERSION.sub(r"\1", body)

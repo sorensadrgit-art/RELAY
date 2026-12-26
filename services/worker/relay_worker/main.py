@@ -132,7 +132,7 @@ def _search(settings: Settings, fixtures: Path, engine: AsyncEngine | None) -> S
 
 def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
     fixtures = Path(settings.fixture_dir)
-    url_policy, transport = UrlPolicy(), None
+    url_policy, rules, transport = UrlPolicy(), SiteRules(), None
     if settings.fixture_web:
         if settings.environment != "test":
             raise RuntimeError("RELAY_FIXTURE_WEB replaces DNS and HTTP; fixture_web is test-only")
@@ -154,8 +154,10 @@ def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
         ),
         url_policy=url_policy,
         transport=transport,
-        rules=SiteRules(),
-        browser=BrowserAdapter(settings, url_policy) if settings.browser_enabled else None,
+        rules=rules,
+        browser=BrowserAdapter(settings, url_policy, rules=rules)
+        if settings.browser_enabled
+        else None,
     )
 
 

@@ -67,7 +67,7 @@ Providers:
 ## Reading other people's sites
 
 `robots.txt` and pauses after 429 or 503 are described for site owners in [BOT.md](BOT.md). In a task,
-a page that was skipped for them has the code `FETCH_ROBOTS` or `FETCH_BACKOFF`. Each worker keeps
+a page that was skipped for them has the code `FETCH_ROBOTS` (`BROWSER_ROBOTS` in browser mode) or `FETCH_BACKOFF`. Each worker keeps
 its own memory of them, so a restart forgets a pause.
 
 ## Incident steps
