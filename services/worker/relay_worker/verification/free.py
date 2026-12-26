@@ -351,18 +351,24 @@ _OPEN_BY_DAYLIGHT = re.compile(
 )
 # Something is owed after all, or it is not for everyone.
 _OWES = re.compile(
-    r"\b(?:mandatory|obligat\w*|compulsory|payments?|payable|surcharges?|levy|deposits?|minimum|"
+    r"\b(?:mandatory|not optional|obligat\w*|compulsory|payments?|payable|surcharges?|levy"
+    r"|deposits?|minimum|"
     r"cover charge|due(?! to\b)|expected|we expect|asked to|suggested price|we charge|invitation"
     r"|nobody else|no one "
     r"else)\b"
 )
+# After "no tour is required": only words for getting in, or it may be for some days or people.
+_TO_GET_IN = r"(?: (?:to (?:enter|visit|come in|get in)|for (?:entry|admission|entrance)))?"
 _OWES_NOTHING = re.compile(
     r"\bno (?:(?:further|additional|extra|other|advance|up-?front|entry|entrance|admission) )?"
     r"(?:payment|surcharge|deposit|levy|cover charge|minimum)s? "
-    r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)\s*(?=[.!;]|$)"
+    r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)"
+    rf"{_TO_GET_IN}\s*(?=[.!;]|$)"
+    rf"|\bnot (?:mandatory|obligatory|compulsory|required){_TO_GET_IN}\s*(?=[.,!;]|$)"
 )
 _MUST_PAY = re.compile(
-    r"\b(?:mandatory|obligat\w*|compulsory|cover charge|gifts?(?! (?:shops?|stores?|cards?)\b))\b"
+    r"\b(?:mandatory|not optional|obligat\w*|compulsory|cover charge|gifts?(?! (?:shops?"
+    r"|stores?|cards?)\b))\b"
 )
 
 
@@ -395,7 +401,8 @@ _USUAL_FOR_OTHERS = re.compile(
     r"|parking|audio guides?|lockers?|camping))(?::| (?:is|are)\b)"
 )
 _NO_TOUR_NEEDED = re.compile(
-    r"\bno (?:guided )?tours? (?:tickets? )?(?:is |are )?(?:required|needed)\s*(?=[.!;]|$)"
+    r"\bno (?:guided )?tours? (?:tickets? )?(?:is |are )?(?:required|needed)"
+    rf"{_TO_GET_IN}\s*(?=[.!;]|$)"
 )
 # "Guided tours" above "Adults $5": what those rows are the price of.
 _ACTIVITY = re.compile(
@@ -631,9 +638,10 @@ def _usual_price_to_get_in(sentence: str, words: set[str]) -> bool:
 def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str = "") -> bool:
     """Some amount in it is what getting in costs. `label` heads a line that is only an amount."""
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
+    sentence = _OWES_NOTHING.sub(" ", sentence)
     if not _AMOUNT.search(sentence):
         return False
-    donation = _OWES.search(sentence) and set(_tokens(sentence)) & _DONATION
+    donation = _owes(sentence) and set(_tokens(sentence)) & _DONATION
     if _MUST_PAY.search(sentence) or donation:
         return True
     if set(_tokens(f"{label} {sentence}")) & (_EXTRAS | _DONATION):

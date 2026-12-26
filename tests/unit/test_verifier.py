@@ -2937,3 +2937,30 @@ def test_a_time_limits_what_is_free_for_a_group_too(
 def test_the_age_of_a_group_is_no_limit_on_it(field: str, quote: str) -> None:
     _, host, title = _HOUSE
     assert quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+_DENIED = """No guided tour is required to enter.|No tour is needed to visit.
+No tours are required for entry.
+No payment is required to enter.|Optional donations of $5, no payment is required.
+The suggested $5 donation is not mandatory.|Donations of $5 are welcome but not obligatory.
+A $5 donation is suggested, not required."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _DENIED))
+def test_what_the_page_says_is_not_required_is_not(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+_NOT_DENIED = """No guided tour is required to enter on Sundays.|A guided tour is required to enter.
+No tour is required to enter the shop.|Donations of $5, payment is required.
+The $5 donation is mandatory.|No payment is required for members, $5 donation expected of others.
+No tour is required for members.|A $5 donation is not optional."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOT_DENIED))
+def test_a_partial_denial_leaves_the_requirement(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
