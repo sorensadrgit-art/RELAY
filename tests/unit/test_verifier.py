@@ -3343,3 +3343,62 @@ def test_time_to_allow_is_no_obligation(more: str, free: bool) -> None:
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Parking is $5 payable at the machine.", True),
+        ("Parking: $5, payable by card.", True),
+        ("Parking is $5 payable on entry.", False),
+        ("Parking and entry are $5 payable at the machine.", False),
+        ("$5 is payable at the machine.", False),
+        ("A $5 parking levy is payable at the machine.", False),
+        ("Parking is $5 and mandatory, payable at the machine.", False),
+        ("Admission is $5 payable at the machine.", False),
+    ],
+)
+def test_parking_payable_somewhere_is_parking(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Open daily.", True),
+        ("The museum is open daily.", True),
+        ("Only on Sundays.", False),
+        ("For members.", False),
+        ("Adults $25.", False),
+        ("Sundays only.", False),
+        ("A ticket is required.", True),
+        ("A fee applies on Sundays.", False),
+        ("A $5 donation is required.", False),
+    ],
+)
+def test_a_full_stop_ends_a_sentence_without_a_space(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    for page in (f"Admission is free.{more}", f"Welcome.Admission is free.{more}Thank you."):
+        page = f"{page}\nPage title: {title}"
+        assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Parking for tour visitors: $5.", True),
+        ("Parking for tour guests is $5.", True),
+        ("Tour and parking: $5.", False),
+        ("Parking and tour for visitors: $5.", False),
+        ("Tour for visitors: $5.", False),
+        ("Parking for tour visitors: $5, tour $10.", False),
+        ("Parking with a tour: $5.", False),
+    ],
+)
+def test_parking_for_a_tour_is_not_the_tour(more: str, free: bool) -> None:
+    _, host, title = _HOUSE
+    quote = "Tour tickets are free."
+    page = f"{quote}\nPicnics.\nRoses.\nOaks.\nElms.\n{more}\nPage title: {title}"
+    assert quoted_free("tour_ticket_price", quote, page, host) is free, page

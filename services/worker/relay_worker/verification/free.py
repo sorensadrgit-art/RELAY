@@ -292,6 +292,8 @@ _ZERO = re.compile(
 # No digits before the "@": "$25@door" is a price.
 _URL = re.compile(r"(?:https?://|www\.)\S+|(?<![\w$.@+-])[A-Za-z][A-Za-z._+-]*@[\w-]+(?:\.[\w-]+)+")
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\w))+[.;!?]?")  # keeps its end mark
+# "Admission is free.Open daily": two elements of a page, joined. Not "10 a.m.Closed" or "U.S.".
+_NO_SPACE = re.compile(r"(?<=[a-z]{2}\.)(?=[A-Z][a-z]|A )")
 _CLAUSE = re.compile(
     r",(?!\d)|\b(?:but|while|although|though|plus)\b"
     r"|\bso (?=you|we|come|there)|\band (?=(?:is|are|has|have|welcomes?|offers?"
@@ -370,6 +372,9 @@ _MUST_PAY = re.compile(
 )
 
 
+_PAYABLE = re.compile(
+    r"\bpayable (?:at the (?:machine|kiosk|meter|exit)|(?:by|with) (?:card|cash|app)|online)\b"
+)
 # "Large crowds are expected": nobody owes that.
 _COMES = re.compile(
     r"\b(?:crowds?|queues?|lines?|delays?|waits?|traffic|rain|snow|storms?|closures?) "
@@ -612,7 +617,7 @@ def admission_priced(field: str, document: str) -> bool:
         " ".join(_NO_TICKET_PRICE.sub(" ", _URL.sub(" ", line)).split())
         for line in document.split("\n")
     )
-    lines = [line.lower() for line in plain_lines if line]
+    lines = [_NO_SPACE.sub(" ", line).lower() for line in plain_lines if line]
     activity = extra = ""
     for n, line in enumerate(lines):
         if line.startswith(("page title:", "page address:")):
@@ -645,12 +650,18 @@ def admission_priced(field: str, document: str) -> bool:
     return False
 
 
+_FOR_ITS_VISITORS = re.compile(r"\bfor (?:the |our )?\w+ (?:visitors|guests|groups)\b")
+
+
 def _prices_activity(sentence: str, named: set[str]) -> bool:
     """ "Tours $5", but not "tour tickets are free, parking $5"."""
     sentence = _ZERO.sub(" free ", sentence)
     if not _MONEY.search(sentence) or not named & {t.rstrip("s") for t in _tokens(sentence)}:
         return False
     first, *rest = re.split(r"[,;|]", sentence)
+    plain = _FOR_ITS_VISITORS.sub("for visitors", sentence)
+    if not named & {t.rstrip("s") for t in _tokens(plain)} and _only_for_extras(plain):
+        return False  # "parking for tour visitors: $5"
     if "free" not in _tokens(first) or _MONEY.search(first):
         return True
     for part in rest:
@@ -860,7 +871,7 @@ def says_free(field: str, excerpt: str, site: str = "", title: str = "") -> bool
     fee = _Fee(words, site.lower(), _initials(field))
     text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
     text = "\n".join(" ".join(line.split()) for line in text.split("\n"))
-    text = _ONLY_NUMBERS.sub(",", text)
+    text = _ONLY_NUMBERS.sub(",", _NO_SPACE.sub(" ", text))
     text = _AGE_IN_WORDS.sub(lambda m: _NUMBERS[m[0].lower()], text)
     # Again once joined: the words may be spread over two lines.
     lines = _as_free(_join_lines(_as_free(text), fee)).split("\n")
@@ -1013,8 +1024,8 @@ class _Fee:
         people = _people(_tokens(sentence))
         if self.audience and people and not people & self.audience:
             return False  # what adults must pay says nothing about children
-        if _owes(sentence):
-            return True
+        if _owes(_PAYABLE.sub(" ", sentence)):
+            return True  # "parking is $5 payable at the machine" is only about parking
         if _only_for_extras(sentence):
             return False
         words = {t for t in _tokens(sentence) if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
