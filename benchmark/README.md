@@ -64,6 +64,19 @@ dropped: toledomuseum.org, mfah.org, tenement.org, themorgan.org, health.ny.gov 
 mitmuseum.mit.edu (429); portlandartmuseum.org, aampmuseum.org, dshs.texas.gov (404);
 isgardner.org (DNS policy).
 
+Another page of the right site (owner's rule, 2026-12-26): a NAVIGATE answer that is not the expected
+page but is on the same organization's site is right when it answers the question. The address does
+not show that, so the case counts as neither correct nor false until someone has opened the page.
+Record what they found in the case, whichever way it went:
+
+```json
+"checked": [{"url": "https://…", "answers": true, "quote": "copied from the page", "as_of": "2026-12-26"}]
+```
+
+inside `expect`. A run with open checks meets no gate (exit 3). A page of any other site stays a
+false VERIFIED. "Same site" is the same host name or one under the other, so another park on `nps.gov` waits for
+the check too and fails it.
+
 Scoring a live case: the model names its own fields, so a fact is matched by its own name
 first, then under any confirmed field that shares an identity word with it (`adult_fee` and
 `adult_ticket_price`; kind words such as fee, price, phone, url do not count), never as an

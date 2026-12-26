@@ -244,8 +244,11 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 
 Next, in this order:
 
-- [ ] **HELD** Owner: go for one more live run, once the fixes are on `main`
-- [ ] Owner: is another page of the right body (`/tickets` instead of `/visit`) a wrong answer? Decides `navigate-8`, `-9`, `-20`
+- [x] Pull request 45 merged as `db66f28`, `main` CI 12 of 12 (run 51911739867)
+- [x] Owner: go for exactly one more live run (2026-12-26): run 51914081811 on `db66f28`
+- [ ] Read out run 51914081811
+- [x] Owner (2026-12-26): another page of the right site is right if it answers. In the scorer: open until a person has read it
+- [ ] Read the pages that wait for a check and record them under `checked`
 - [ ] New held-out cases nobody has tuned on, before the gate is closed (reading real pages needs the owner's go)
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 

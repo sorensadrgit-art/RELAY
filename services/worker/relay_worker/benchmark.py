@@ -9,7 +9,7 @@ import statistics
 import time
 from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
@@ -44,9 +44,71 @@ class Outcome:
     claims_right: int = 0
     claims_judged: int = 0
     claims_unjudged: int = 0
+    # Another page of the right site: right if it answers the question, which a person must read.
+    to_check: bool = False
+
+
+def _host(url: str) -> str:
+    try:
+        return (urlsplit(url).hostname or "").rstrip(".").removeprefix("www.")
+    except ValueError:
+        return ""
+
+
+def same_site(url: str, other: str) -> bool:
+    a, b = _host(url), _host(other)
+    return bool(a and b) and (a == b or a.endswith(f".{b}") or b.endswith(f".{a}"))
+
+
+def _destinations(
+    expect: dict[str, Any], confirmed: dict[str, str]
+) -> tuple[dict[str, str], list[str]]:
+    """The owner's rule for "where do I ...": another page of the right site is not wrong for
+    being another page. One a person found to answer counts as the expected page, one found not
+    to stays wrong, and one nobody has read is taken out and returned as open."""
+    facts: dict[str, str] = expect.get("confirmed", {})
+    want = facts.get("destination_url")
+    if want is None:
+        return confirmed, []
+
+    def key(url: str) -> str:
+        return same_fact_key(url, "url").lower()  # as in _matches: /Visit is /visit
+
+    checked = {key(p["url"]): p["answers"] for p in expect.get("checked", [])}
+    named = _same_identity("destination_url", confirmed, facts)  # not a privacy_url beside it
+    known, unread = dict(confirmed), []
+    for name, value in confirmed.items():
+        about = name in named or _fact_for(name, confirmed, facts) == "destination_url"
+        if not about or value_kind(name, value) != "url" or not same_site(value, want):
+            continue
+        if _matches(value, want, "url", name):
+            continue
+        answers = checked.get(key(value))
+        if answers:
+            known[name] = want
+        elif answers is None:
+            del known[name]
+            unread.append(value)
+    return known, unread
 
 
 def score(
+    case: dict[str, Any], status: str, confirmed: dict[str, str], stop_code: str | None
+) -> Outcome:
+    known, unread = _destinations(case["expect"], confirmed)
+    out = _score(case, status, known, stop_code)
+    if not unread or out.false_verified:
+        return out
+    return replace(
+        out,
+        correct=False,
+        reason=f"to check by hand: {', '.join(unread)} is on the right site",
+        claims_unjudged=out.claims_unjudged + len(unread),
+        to_check=True,
+    )
+
+
+def _score(
     case: dict[str, Any], status: str, confirmed: dict[str, str], stop_code: str | None
 ) -> Outcome:
     expect = case["expect"]
@@ -730,6 +792,12 @@ def summarize(
         f"p95 {_pct(latencies_s, 0.95):.2f} s over {len(latencies_s)} runs",
         f"cost reserved: {cost_cents} cents ({providers})",
     ]
+    if waiting := sum(o.to_check for o in total):
+        lines.append(
+            f"to check by hand: {waiting} destination{'s' if waiting > 1 else ''} on the right "
+            "site but not the expected page, counted as neither correct nor false; no gate can be "
+            "read before someone has read them (benchmark/README.md)"
+        )
     if statuses := Counter(o.status for o in total if o.status):
         lines.append("statuses: " + ", ".join(f"{k} {v}" for k, v in sorted(statuses.items())))
     if failures:
