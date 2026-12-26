@@ -19,6 +19,7 @@ from relay_api.domain.idempotency import (
     payload_sha256,
     record_idempotency,
 )
+from relay_api.domain.limits import DailyLimits, count_task
 from relay_api.domain.states import (
     CANCELLABLE_STATES,
     LIVE_STATES,
@@ -91,7 +92,11 @@ async def list_tasks(
 
 
 async def create_task(
-    conn: AsyncConnection, principal: Principal, body: TaskCreate, idempotency_key: str
+    conn: AsyncConnection,
+    principal: Principal,
+    body: TaskCreate,
+    idempotency_key: str,
+    limits: DailyLimits,
 ) -> TaskRead:
     owner = principal.owner_id
     # The profile row is the per-owner mutex: idempotency replay and the active-task
@@ -123,6 +128,7 @@ async def create_task(
     )
     if active:
         raise ApiError(409, "ACTIVE_TASK_LIMIT", "You already have an active task")
+    await count_task(conn, owner, limits)
 
     inserted = await conn.execute(
         text(

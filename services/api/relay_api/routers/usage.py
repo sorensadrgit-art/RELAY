@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.auth import Principal, current_principal
 from relay_api.db import owner_transaction
+from relay_api.domain.limits import tasks_today
 from relay_api.routers.tasks import engine
 from relay_api.schemas import UsageLimits, UsageRead
 from relay_api.settings import Settings
@@ -39,15 +40,18 @@ async def get_usage(
                 {"o": principal.owner_id, "since": period_start},
             )
         ).one()
+        today = await tasks_today(conn, principal.owner_id)
     return UsageRead(
         period_start=period_start,
         tasks_created=int(row.tasks_created),
         tasks_verified=int(row.tasks_verified),
         tool_actions=int(row.tool_actions),
         est_cost_cents=int(row.est_cost_cents),
+        tasks_today=today,
         limits=UsageLimits(
             active_tasks=1,
             tool_actions=settings.max_tool_actions,
             cost_cap_cents=settings.cost_cap_cents,
+            daily_tasks=settings.daily_tasks_per_person,
         ),
     )

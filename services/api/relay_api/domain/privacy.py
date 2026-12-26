@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from relay_api.domain.limits import tasks_today
 from relay_api.domain.states import LIVE_STATES
 from relay_api.errors import ApiError
 from relay_api.schemas import DeletionRead, ExportRead
@@ -101,6 +102,7 @@ async def export(conn: AsyncConnection, owner_id: UUID) -> ExportRead:
             "profile": profile,
             "tasks": tasks,
             "context_artifacts": pending,
+            "tasks_today": await tasks_today(conn, owner_id),
         }
     )
     counts = {

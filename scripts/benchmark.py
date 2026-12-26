@@ -132,6 +132,8 @@ APP_TABLES = (
     "profiles",
     "audit_events",
     "feature_flags",
+    "daily_task_counts",
+    "daily_task_totals",
 )
 
 

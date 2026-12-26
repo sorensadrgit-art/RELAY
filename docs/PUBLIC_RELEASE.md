@@ -10,7 +10,7 @@ picks a licence.
 | gap | today | who |
 |---|---|---|
 | Sign-in and a tester list | the web app takes a pasted development token; the Supabase project allows anonymous sign-ins, so anyone who finds it could make accounts without limit | owner chooses the method and the testers, then code |
-| Limits per person | one live task per account; no daily or monthly limit, and the API never answers 429. Each task can cost provider quota | owner gives the numbers, then code. Count apart from the tasks: deleting a task lowers the usage shown today |
+| Daily limits | built and tested, **off: no numbers set**. Until then the only limit is one live task per account, and each task can cost provider quota | owner gives the two numbers (decision 1); no code needed |
 | Privacy notice and consent | no page says that requests and page text go to Google (Gemini) and requests to Tavily, or that a free Gemini tier may use them to improve products | owner (legal text), then code |
 | Private contact | support is the public issue tracker | owner |
 | Monitoring | `/v1/ready` and structured logs; nothing watches them, and there is no measure of queue age or of a dead worker | owner names a destination for alerts, then code |
@@ -60,9 +60,13 @@ before the web app or an image is given to others, whichever licence RELAY gets.
 
 ## For the owner to decide
 
-1. Licence of the repository, or none.
-2. Sign-in method and testers; whether anonymous sign-ins stay on.
-3. Limits: tasks per person per day, and for everyone together.
+1. **Daily limits: how many new tasks may each person start per day, and how many may everyone
+   start together?** The two answers go into `RELAY_DAILY_TASKS_PER_PERSON` and
+   `RELAY_DAILY_TASKS_TOTAL` of the API; nothing else has to change. How they count is in
+   [RUNBOOK.md](RUNBOOK.md), "Daily limits".
+2. Licence of the repository, or none.
+3. Sign-in method and testers; whether anonymous sign-ins stay on. While they are on, one person can
+   make several accounts, so only the limit for everyone together really holds.
 4. Privacy text, a private contact, and retention periods.
 5. Policy for `robots.txt` and site terms.
 6. Host and alert destination.

@@ -117,13 +117,18 @@
             },
             "title": "Tasks",
             "type": "array"
+          },
+          "tasks_today": {
+            "title": "Tasks Today",
+            "type": "integer"
           }
         },
         "required": [
           "exported_at",
           "profile",
           "tasks",
-          "context_artifacts"
+          "context_artifacts",
+          "tasks_today"
         ],
         "title": "ExportRead",
         "type": "object"
@@ -697,6 +702,17 @@
             "title": "Cost Cap Cents",
             "type": "integer"
           },
+          "daily_tasks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Tasks"
+          },
           "tool_actions": {
             "title": "Tool Actions",
             "type": "integer"
@@ -705,7 +721,8 @@
         "required": [
           "active_tasks",
           "tool_actions",
-          "cost_cap_cents"
+          "cost_cap_cents",
+          "daily_tasks"
         ],
         "title": "UsageLimits",
         "type": "object"
@@ -728,6 +745,10 @@
             "title": "Tasks Created",
             "type": "integer"
           },
+          "tasks_today": {
+            "title": "Tasks Today",
+            "type": "integer"
+          },
           "tasks_verified": {
             "title": "Tasks Verified",
             "type": "integer"
@@ -743,6 +764,7 @@
           "tasks_verified",
           "tool_actions",
           "est_cost_cents",
+          "tasks_today",
           "limits"
         ],
         "title": "UsageRead",

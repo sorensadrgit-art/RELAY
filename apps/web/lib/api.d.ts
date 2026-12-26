@@ -394,6 +394,8 @@ export interface components {
             profile: components["schemas"]["ProfileExport"];
             /** Tasks */
             tasks: components["schemas"]["TaskExport"][];
+            /** Tasks Today */
+            tasks_today: number;
         };
         /** FlagWrite */
         FlagWrite: {
@@ -630,6 +632,8 @@ export interface components {
             active_tasks: number;
             /** Cost Cap Cents */
             cost_cap_cents: number;
+            /** Daily Tasks */
+            daily_tasks: number | null;
             /** Tool Actions */
             tool_actions: number;
         };
@@ -645,6 +649,8 @@ export interface components {
             period_start: string;
             /** Tasks Created */
             tasks_created: number;
+            /** Tasks Today */
+            tasks_today: number;
             /** Tasks Verified */
             tasks_verified: number;
             /** Tool Actions */

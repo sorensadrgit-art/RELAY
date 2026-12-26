@@ -122,6 +122,7 @@ class UsageLimits(BaseModel):
     active_tasks: int
     tool_actions: int
     cost_cap_cents: int
+    daily_tasks: int | None  # None: no daily limit
 
 
 class UsageRead(BaseModel):
@@ -130,6 +131,7 @@ class UsageRead(BaseModel):
     tasks_verified: int
     tool_actions: int
     est_cost_cents: int
+    tasks_today: int  # counted for the daily limit; deleting a task does not lower it
     limits: UsageLimits
 
 
@@ -175,6 +177,7 @@ class ExportRead(BaseModel):
     profile: ProfileExport
     tasks: list[TaskExport]
     context_artifacts: list[ContextArtifactRead]  # uploaded, not yet attached
+    tasks_today: int  # kept until the UTC day ends, also after a deletion
 
 
 class DeletionRead(BaseModel):
