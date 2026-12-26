@@ -5,6 +5,14 @@ from typing import Literal
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Chosen by the owner on 2026-12-25; the environment can set other numbers.
+OWNER_LIMITS = {
+    "daily_tasks_per_person": 5,
+    "daily_tasks_total": 25,
+    "gemini_requests_per_day": 400,
+    "tavily_credits_per_month": 900,
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RELAY_", extra="ignore", env_ignore_empty=True)
@@ -50,9 +58,20 @@ class Settings(BaseSettings):
     max_tool_actions: int = 15
     task_deadline_s: int = 90
     cost_cap_cents: int = 10
-    # New tasks per UTC day. Unset means no limit; the owner chooses the numbers.
+    # New tasks per UTC day, Gemini requests per Pacific day, Tavily credits per month. Unset means
+    # OWNER_LIMITS in staging and prod, and no limit in dev and test.
     daily_tasks_per_person: int | None = Field(default=None, ge=1)
     daily_tasks_total: int | None = Field(default=None, ge=1)
+    gemini_requests_per_day: int | None = Field(default=None, ge=1)
+    tavily_credits_per_month: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def _limits_wherever_other_people_use_it(self) -> "Settings":
+        if self.environment in ("staging", "prod"):
+            for name, number in OWNER_LIMITS.items():
+                if getattr(self, name) is None:
+                    setattr(self, name, number)
+        return self
 
     @model_validator(mode="after")
     def _dev_issuer_never_in_prod(self) -> "Settings":

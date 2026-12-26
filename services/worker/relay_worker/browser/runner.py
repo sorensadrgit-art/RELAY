@@ -87,7 +87,9 @@ async def visit(req: dict[str, Any]) -> dict[str, Any]:
             ],
         )
         try:
-            context = await browser.new_context(accept_downloads=False, service_workers="block")
+            context = await browser.new_context(
+                accept_downloads=False, service_workers="block", user_agent=req.get("user_agent")
+            )
             # Guards live on the context: a popup is a new Page and would skip a page route.
             await context.route("**/*", guard)
             await context.route_web_socket("**", _drop_socket)

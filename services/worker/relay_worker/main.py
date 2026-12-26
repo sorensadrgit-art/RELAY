@@ -17,6 +17,7 @@ from relay_api.domain.states import TaskState
 from relay_api.domain.tasks import mark_cancelled
 from relay_api.settings import Settings
 from relay_api.telemetry import configure
+from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.browser import BrowserAdapter
 from relay_worker.flags import FlagSource
 from relay_worker.orchestrator import Deps, run_job
@@ -26,9 +27,11 @@ from relay_worker.providers.model import MockModelProvider, ModelProvider
 from relay_worker.providers.search import FixtureSearchProvider, SearchProvider
 from relay_worker.providers.tavily import TavilySearchProvider
 from relay_worker.queue import LeaseLost, complete, fail, lease_job, retire_crashed
+from relay_worker.quota import ProviderQuota
 
 IDLE_S = 0.5
 RETRY_S = 5
+AUDIT_DAYS = 90  # docs/PRIVACY.md
 SWEEP_INTERVAL_S = 300  # retention sweep every 5 min, independent of queue idleness
 
 
@@ -53,6 +56,13 @@ async def run_once(
                 await conn.execute(
                     text(f"DELETE FROM {table} WHERE day < (now() AT TIME ZONE 'UTC')::date")  # noqa: S608
                 )
+            await conn.execute(
+                text("DELETE FROM provider_usage WHERE period < now() - interval '62 days'")
+            )
+            await conn.execute(
+                text("DELETE FROM audit_events WHERE at < now() - make_interval(days => :d)"),
+                {"d": AUDIT_DAYS},
+            )
         _last_sweep = now
     async with engine.begin() as conn:
         await retire_crashed(conn)
@@ -94,23 +104,29 @@ async def run_once(
     return True
 
 
-def _model(settings: Settings, fixtures: Path) -> ModelProvider:
+def _model(settings: Settings, fixtures: Path, engine: AsyncEngine | None) -> ModelProvider:
     if settings.model_provider == "gemini":
         if settings.gemini_api_key is None:
             raise RuntimeError("RELAY_MODEL_PROVIDER=gemini needs RELAY_GEMINI_API_KEY")
+        limit = settings.gemini_requests_per_day
         return GeminiModelProvider(
             settings.gemini_api_key.get_secret_value(),
             settings.gemini_model,
             cost_cents=settings.model_cost_cents,
+            take=ProviderQuota.gemini(engine, limit).take if engine and limit else None,
         )
     return MockModelProvider(fixtures / "model")
 
 
-def _search(settings: Settings, fixtures: Path) -> SearchProvider:
+def _search(settings: Settings, fixtures: Path, engine: AsyncEngine | None) -> SearchProvider:
     if settings.search_provider == "tavily":
         if settings.tavily_api_key is None:
             raise RuntimeError("RELAY_SEARCH_PROVIDER=tavily needs RELAY_TAVILY_API_KEY")
-        return TavilySearchProvider(settings.tavily_api_key.get_secret_value())
+        limit = settings.tavily_credits_per_month
+        return TavilySearchProvider(
+            settings.tavily_api_key.get_secret_value(),
+            take=ProviderQuota.tavily(engine, limit).take if engine and limit else None,
+        )
     return FixtureSearchProvider(fixtures / "search" / "find.json")
 
 
@@ -131,13 +147,14 @@ def build_deps(settings: Settings, engine: AsyncEngine | None = None) -> Deps:
         url_policy, transport = UrlPolicy(resolver=fixture_dns), httpx.MockTransport(serve)
     return Deps(
         settings=settings,
-        model=_model(settings, fixtures),
-        search=_search(settings, fixtures),
+        model=_model(settings, fixtures, engine),
+        search=_search(settings, fixtures, engine),
         policy=PolicyController(
             settings, flags=FlagSource.for_engine(engine) if engine is not None else None
         ),
         url_policy=url_policy,
         transport=transport,
+        rules=SiteRules(),
         browser=BrowserAdapter(settings, url_policy) if settings.browser_enabled else None,
     )
 

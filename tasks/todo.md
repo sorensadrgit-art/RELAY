@@ -205,7 +205,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Browser path (off by default): popups disabled, closing a race that let a page send a POST
 - [x] U08 supply chain and recovery, pull request 31, merged as `7893ed7` on the owner's go (2026-12-25), `main` CI 12 of 12 (run 51778674826): actions pinned to the commits CI already ran, images to digests, `uv` and `pip-audit` to versions, guarded by a unit test; SBOM of what ships as a CI artifact, checked against the lockfiles; recovery rehearsal in the `staging` job
 - [x] Found by the rehearsal: restoring a backup into a new database server lost all 19 access policies (a dump holds no roles) and staging could not start. `deploy/staging/recover.sh` fixes it
-- [x] Decided 2026-12-25, reversible: no Dependabot. Something turns on auto-merge for pull requests in this repository, so automatic upgrades could reach `main` unread. Pins are renewed by hand (docs/RUNBOOK.md)
+- [x] Decided 2026-12-25, reversible, and still so after the owner asked for Dependabot (conflict in docs/OWNER_SETTINGS.md 3): no Dependabot updates. Something turns on auto-merge for pull requests in this repository, so automatic upgrades could reach `main` unread. Pins are renewed by hand (docs/RUNBOOK.md)
 - [x] `staging` and integration on Postgres 17 green on `c1ce94a` (run 51758955984); that run's live job scored 0/100, all Gemini 402
 - [x] Combined version: local merge of `48408be` (merge commit `c033e0c`), both open Codex P1s on pull request 28 fixed
 - [x] Pull request 29 (`646df6f`) merged to `main` as `7db91fc` on 2026-12-25 by auto-merge, without a prior owner go; the owner then kept it
@@ -230,7 +230,11 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
   - No secret or credential found in the history, the pull requests or the CI logs searched
   - Pull request 41 merged as `054bb89`, `main` CI 12 of 12 (run 51855797460)
 - [x] Daily limits per person and for everyone together (2026-12-26): built, tested and **off**. Counted apart from the tasks, so deleting does not give them back; 429 with `Retry-After`; no number chosen
-- [ ] Owner: the two daily numbers (docs/PUBLIC_RELEASE.md, decision 1)
+  - Pull request 42 merged as `efdce44` on 2026-12-26, `main` CI 12 of 12 (run 51872703372). Marked ready and merged from the owner's account against "keep it a draft", by something not identified; the owner kept it
+- [x] Owner's eight decisions (2026-12-25), code and documents: limits 5 / 25 / 400 / 900 in staging and prod; provider requests counted before they are sent; `robots.txt` (RFC 9309) and pauses after 429 or 503, as `RELAYBot`; guest tokens rejected, and the `hosted-auth` job passes with anonymous sign-ins on or off (it would have blocked every merge once they are off); audit rows removed after 90 days; docs/PRIVACY.md, docs/BOT.md, docs/OWNER_SETTINGS.md
+- [ ] Licence Apache-2.0 with NOTICE and third-party notices, in its own pull request
+- [ ] Owner: the switches in docs/OWNER_SETTINGS.md (Supabase, Tavily, GitHub, commit email)
+- [ ] Code, before the first tester: a real sign-in page for invited people; then backups and alerts once there is a host
 
 The only gate before the first real score, in this order:
 

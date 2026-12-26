@@ -363,7 +363,7 @@ jobs:
           enable-cache: true
       - if: env.RELAY_SUPABASE_URL != ''
         run: uv sync --all-groups
-      - name: Anonymous sign-in, JWKS verification, tamper and HS256 rejection
+      - name: Issuer keys, guests turned away, forged tokens rejected
         # A third-party outage (exit 75) must not block a merge; a failed check must.
         if: env.RELAY_SUPABASE_URL != ''
         run: |

@@ -68,6 +68,9 @@ class TokenVerifier:
             ) from None
         except (jwt.PyJWTError, ValueError) as exc:
             raise _unauthenticated(type(exc).__name__) from None
+        # Supabase marks guests. Anyone can become one, so a guest could make accounts without end.
+        if claims.get("is_anonymous", False) is not False:
+            raise _unauthenticated("AnonymousSignIn")
         role = _claim_path(claims, self._settings.jwt_role_claim)
         if role is None:
             role = "user"

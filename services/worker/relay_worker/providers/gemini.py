@@ -28,7 +28,14 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
-from relay_worker.providers.model import MAX_EXCERPT_CHARS, ClaimDraft, Intent, MalformedOutput
+from relay_worker.providers.model import (
+    MAX_EXCERPT_CHARS,
+    ClaimDraft,
+    Intent,
+    MalformedOutput,
+    ProviderLimit,
+    Take,
+)
 
 ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
@@ -206,6 +213,7 @@ class GeminiModelProvider:
         transport: httpx.AsyncBaseTransport | None = None,
         retry_delays: tuple[float, ...] = RETRY_DELAYS_S,
         budget_s: float = CALL_BUDGET_S,
+        take: Take | None = None,
     ) -> None:
         self._url = ENDPOINT.format(model=model)
         self._headers = {"x-goog-api-key": api_key, "content-type": "application/json"}
@@ -213,6 +221,7 @@ class GeminiModelProvider:
         self._transport = transport
         self._retry_delays = retry_delays
         self._budget_s = budget_s
+        self._take = take
         self.calls = 0
         self.failures: Counter[str] = Counter()
         self.input_tokens = 0
@@ -247,6 +256,8 @@ class GeminiModelProvider:
         ends = clock() + self._budget_s
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=30) as client:
+                if self._take is not None and not await self._take():
+                    raise ProviderLimit("gemini")
                 self.calls += 1
                 self.input_tokens += estimate  # before the wait: a cut-off call was sent too
                 r = await client.post(self._url, headers=self._headers, json=body)
@@ -258,6 +269,8 @@ class GeminiModelProvider:
                     if clock() + wait >= ends:
                         break  # no time to retry: report this status, not a timeout
                     await asyncio.sleep(wait)
+                    if self._take is not None and not await self._take():
+                        break  # no request left for a retry
                     self.calls += 1
                     self.input_tokens += estimate
                     r = await client.post(self._url, headers=self._headers, json=body)

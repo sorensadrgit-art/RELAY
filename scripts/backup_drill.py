@@ -34,6 +34,7 @@ TABLES = (  # every app table (scripts/benchmark.py APP_TABLES); a unit test kee
     "saved_receipts",
     "daily_task_counts",
     "daily_task_totals",
+    "provider_usage",
 )
 RECEIPT = {
     "status": "PARTIAL",

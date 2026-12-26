@@ -31,26 +31,44 @@ Every change writes `audit_events (actor, action='set_flag', target, meta)`. The
 every 5 s and keeps the last known values if the database is unreachable. `GET /v1/admin/flags` shows
 the effective values; a user-role token gets 403 and no audit row.
 
-## Daily limits
+## Limits
 
-Off until the owner has chosen the numbers (docs/PUBLIC_RELEASE.md, decision 1).
+The owner's numbers (2026-12-25). They apply in `staging` and `prod`, also when the variable is empty
+or missing; `dev` and `test` have none. Another whole number of 1 or more replaces them after a
+restart. Zero is refused: to stop all new tasks, use the `tasks.accept` switch.
 
-| variable (API) | when it is reached |
-|---|---|
-| `RELAY_DAILY_TASKS_PER_PERSON` | that person gets 429 `DAILY_LIMIT_PERSON` for a new task |
-| `RELAY_DAILY_TASKS_TOTAL` | everyone gets 429 `DAILY_LIMIT_TOTAL` for a new task |
+| variable | number | read by | when it is reached |
+|---|---|---|---|
+| `RELAY_DAILY_TASKS_PER_PERSON` | 5 | API | that person gets 429 `DAILY_LIMIT_PERSON` for a new task |
+| `RELAY_DAILY_TASKS_TOTAL` | 25 | API | everyone gets 429 `DAILY_LIMIT_TOTAL` for a new task |
+| `RELAY_GEMINI_REQUESTS_PER_DAY` | 400 | worker | nothing more is sent to Gemini; tasks end with `PROVIDER_LIMIT` |
+| `RELAY_TAVILY_CREDITS_PER_MONTH` | 900 | worker | no search; a task with a page address still reads that page, others end with `PROVIDER_LIMIT` |
 
-- Set a whole number of 1 or more and restart the API. Empty means no limit. Zero is refused at
-  start: to stop all new tasks, use the `tasks.accept` switch.
+New tasks:
+
 - A day is a UTC day. The answer has a `Retry-After` header and says in how many hours to try again.
 - Every new task counts, also one that is stopped, blocked or deleted later, and deleting the
   account does not give the tasks back. A request that is refused, or sent again with the same key,
   does not count. An answer to RELAY's question belongs to its task: it makes one more model call
   and is not counted.
 - Reads, running tasks and other pages keep working when a limit is reached.
-- With no number set, nothing is counted, so a limit switched on during the day starts from zero.
 - What is stored: the account id, the day and a count, shown in the person's export and removed by
   the worker after the day ends.
+
+Providers:
+
+- Each request is counted in `provider_usage` before it is sent, retries included, and all workers
+  share the count. If it cannot be written, nothing is sent.
+- Gemini's day starts at midnight Pacific time, as Google's does. Tavily's month is the calendar month
+  in UTC.
+- Only requests this database knows about are counted. The live benchmark uses its own database and
+  its own stop rules, so its requests come on top: do not run it on a day testers are active.
+
+## Reading other people's sites
+
+`robots.txt` and pauses after 429 or 503 are described for site owners in [BOT.md](BOT.md). In a task,
+a page that was skipped for them has the code `FETCH_ROBOTS` or `FETCH_BACKOFF`. Each worker keeps
+its own memory of them, so a restart forgets a pause.
 
 ## Incident steps
 
@@ -128,21 +146,9 @@ Python part has no licenses or hashes, and system packages in the images are not
 Licences are in [DEPENDENCIES.md](DEPENDENCIES.md); after a dependency change, run
 `uv run python scripts/dependencies.py` and read its "for a person to look at" list.
 
-## Repository settings for the owner to decide
+## Settings of GitHub, Supabase and Tavily
 
-These are GitHub settings, not files, so no pull request can change them. State read on
-2026-12-25; each can be undone the same way.
-
-- **Auto-merge: recommended off** (now on). The `main` ruleset asks for `tests-ok` and resolved
-  threads, but for no approval, and a review that has not arrived yet leaves no thread. So with
-  auto-merge on, a pull request merges as soon as CI passes: number 29 merged before its Codex
-  review, which then found two serious bugs. Settings > General > Pull Requests > clear "Allow
-  auto-merge". Merging by hand still works.
-- **Provider keys: recommended in a protected environment** (now repository secrets). Old CI runs
-  from before pull request 29 still contain the live job, and a re-run uses the old workflow
-  file, so it would probably spend quota (not tested; do not re-run them). To close that: create
-  an environment with yourself as required reviewer, store the Gemini and Tavily keys there, name
-  it in the jobs of `live.yml`, then remove the repository secrets.
+What the owner decided and still has to switch by hand is in [OWNER_SETTINGS.md](OWNER_SETTINGS.md).
 
 ## The live benchmark (one run, by hand)
 
@@ -181,7 +187,7 @@ key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means 
 | staging brought up and smoke-tested (images built, migrate, api, worker, task round trip, log-leak check) | every push | `staging` job |
 | staging on a persistent host behind TLS | not done: needs a host | owner |
 | staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
-| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | checked on every CI run: a failed check fails CI, an unreachable issuer only leaves a warning; each run creates one anonymous Supabase user, so delete them from the project's Authentication page now and then | `hosted-auth` job |
+| hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | checked on every CI run: a failed check fails CI, an unreachable issuer only leaves a warning. While the project still allows anonymous sign-ins, each run creates one guest and checks that RELAY turns it away; with them off, no real token is tested | `hosted-auth` job |
 | live provider smoke (Gemini intent + grounded extraction, Tavily search) | Tavily passes; Gemini fails on 402 until the key is replaced. Started by hand only; a failed smoke stops it before the benchmark | `Live benchmark` workflow |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |

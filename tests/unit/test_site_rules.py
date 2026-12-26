@@ -1,0 +1,162 @@
+"""robots.txt and back-off: asked before every hop, remembered per site."""
+
+import httpx
+import pytest
+
+from relay_worker.adapters import site_rules
+from relay_worker.adapters.fetch import USER_AGENT, FetchError, FetchResult, safe_public_fetch
+from relay_worker.adapters.site_rules import SiteRules
+from relay_worker.policy import UrlPolicy
+
+DNS = {"a.example": ["93.184.216.34"], "b.example": ["2.2.2.2"]}
+PAGE = httpx.Response(200, headers={"content-type": "text/html"}, content=b"<html>ok</html>")
+Reply = httpx.Response | Exception
+
+
+async def _resolve(host: str) -> list[str]:
+    return DNS[host]
+
+
+class Site:
+    """Answers by host and path; robots.txt is 404 unless given."""
+
+    def __init__(self, **robots: Reply) -> None:
+        self.pages: dict[str, Reply] = {}
+        self.robots = robots
+        self.asked: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        host = request.headers["host"]
+        self.asked.append(host + request.url.path)
+        if request.url.path == "/robots.txt":
+            reply = self.robots.get(host[0], httpx.Response(404))
+        else:
+            reply = self.pages.get(host + request.url.path, PAGE)
+        if isinstance(reply, Exception):
+            raise reply
+        return httpx.Response(reply.status_code, headers=reply.headers, content=reply.content)
+
+
+def _txt(body: str, status: int = 200, kind: str = "text/plain") -> httpx.Response:
+    return httpx.Response(status, headers={"content-type": kind}, content=body.encode())
+
+
+async def _get(site: Site, rules: SiteRules, url: str = "https://a.example/page") -> FetchResult:
+    policy = UrlPolicy(resolver=_resolve)
+    return await safe_public_fetch(url, policy, rules=rules, transport=httpx.MockTransport(site))
+
+
+async def _code(site: Site, rules: SiteRules, url: str = "https://a.example/page") -> str:
+    try:
+        await _get(site, rules, url)
+    except FetchError as exc:
+        return exc.code
+    return "ok"
+
+
+def test_the_user_agent_names_the_bot_and_a_page_that_explains_it() -> None:
+    assert USER_AGENT.startswith("RELAYBot/")
+    assert "+https://github.com/sorensadrgit-art/RELAY/blob/main/docs/BOT.md" in USER_AGENT
+
+
+@pytest.mark.parametrize(
+    ("robots", "said"),
+    [
+        (_txt("User-agent: *\nDisallow: /"), "FETCH_ROBOTS"),
+        (_txt("User-agent: RELAYBot\nDisallow: /page"), "FETCH_ROBOTS"),
+        (_txt("\ufeffUser-agent: relaybot\nDisallow: /"), "FETCH_ROBOTS"),
+        (_txt("User-agent: *\nDisallow: /", kind="application/octet-stream"), "FETCH_ROBOTS"),
+        (_txt("User-agent: *\nDisallow: /\n\nUser-agent: RELAYBot\nAllow: /"), "ok"),
+        (_txt("User-agent: GPTBot\nDisallow: /"), "ok"),
+        (_txt("User-agent: *\nDisallow: /private"), "ok"),
+        (_txt("<html>not found</html>", kind="text/html"), "ok"),
+        (_txt("", 404), "ok"),
+        (_txt("", 403), "ok"),  # RFC 9309: "unavailable" means no rules
+        (_txt("", 500), "FETCH_ROBOTS"),  # RFC 9309: "unreachable" means keep out
+        (_txt("", 429), "FETCH_BACKOFF"),
+        (httpx.ConnectError("refused"), "FETCH_ROBOTS"),
+    ],
+)
+async def test_robots_txt_decides_before_the_page_is_opened(robots: Reply, said: str) -> None:
+    site = Site(a=robots)
+    assert await _code(site, SiteRules()) == said
+    assert site.asked[0] == "a.example/robots.txt"
+    assert ("a.example/page" in site.asked) == (said == "ok")
+
+
+async def test_the_query_is_part_of_what_robots_txt_decides_on() -> None:
+    site = Site(a=_txt("User-agent: *\nDisallow: /*?s="))
+    assert await _code(site, SiteRules(), "https://a.example/page?s=1") == "FETCH_ROBOTS"
+    assert await _code(site, SiteRules(), "https://a.example/page") == "ok"
+
+
+async def test_each_hop_of_a_redirect_is_asked_about() -> None:
+    site = Site(b=_txt("User-agent: *\nDisallow: /"))
+    site.pages["a.example/page"] = httpx.Response(302, headers={"location": "https://b.example/x"})
+    assert await _code(site, SiteRules()) == "FETCH_ROBOTS"
+    assert "b.example/x" not in site.asked
+
+
+async def test_robots_txt_is_read_once_an_hour(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 1000.0
+    monkeypatch.setattr(site_rules, "_now", lambda: now)
+    site, rules = Site(), SiteRules()
+    await _get(site, rules)
+    await _get(site, rules, "https://a.example/other")
+    assert site.asked.count("a.example/robots.txt") == 1
+    now += site_rules.RULES_TTL_S + 1
+    await _get(site, rules)
+    assert site.asked.count("a.example/robots.txt") == 2
+
+
+async def test_an_unreachable_robots_txt_is_asked_for_again_after_a_minute(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now = 1000.0
+    monkeypatch.setattr(site_rules, "_now", lambda: now)
+    site, rules = Site(a=_txt("", 500)), SiteRules()
+    assert await _code(site, rules) == "FETCH_ROBOTS"
+    site.robots = {}
+    assert await _code(site, rules) == "FETCH_ROBOTS"
+    now += site_rules.PAUSE_S + 1
+    assert await _code(site, rules) == "ok"
+
+
+@pytest.mark.parametrize("status", [429, 503])
+@pytest.mark.parametrize(
+    ("retry_after", "pause_s"),
+    [
+        (None, 60),
+        ("5", 60),
+        ("600", 600),
+        ("999999999", 86400),
+        ("soon", 60),
+        ("Fri, 01 Jan 2100 00:00:00 GMT", 86400),
+    ],
+)
+async def test_a_busy_site_is_left_alone_for_as_long_as_it_asks(
+    monkeypatch: pytest.MonkeyPatch, status: int, retry_after: str | None, pause_s: int
+) -> None:
+    now = 1000.0
+    monkeypatch.setattr(site_rules, "_now", lambda: now)
+    site, rules = Site(), SiteRules()
+    headers = {"retry-after": retry_after} if retry_after else {}
+    site.pages["a.example/page"] = httpx.Response(status, headers=headers)
+    assert await _code(site, rules) == "FETCH_HTTP_STATUS"
+    asked = len(site.asked)
+    now += pause_s - 1
+    assert await _code(site, rules, "https://a.example/other") == "FETCH_BACKOFF"
+    assert len(site.asked) == asked  # not even robots.txt
+    assert await _code(site, rules, "https://b.example/page") == "ok"  # other sites go on
+    now += 2
+    assert await _code(site, rules, "https://a.example/other") == "ok"
+
+
+async def test_what_is_remembered_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(site_rules, "MAX_SITES", 2)
+    rules = SiteRules()
+    for n in range(5):
+        DNS[f"s{n}.example"] = ["93.184.216.34"]
+        await _get(Site(), rules, f"https://s{n}.example/")
+        rules.busy(f"https://s{n}.example/", None)
+    assert len(rules._rules) <= 2 and len(rules._paused) <= 2

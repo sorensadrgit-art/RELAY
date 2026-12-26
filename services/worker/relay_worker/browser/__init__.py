@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from relay_api.settings import Settings
+from relay_worker.adapters.fetch import USER_AGENT
 from relay_worker.policy import UrlPolicy
 
 STOP_CODES = ("BROWSER_LOGIN", "BROWSER_CAPTCHA", "BROWSER_PAYMENT")
@@ -120,6 +121,7 @@ class BrowserAdapter:
             "pinned": pinned,
             "deadline_ms": deadline_ms,
             "executable": self._s.browser_executable,
+            "user_agent": USER_AGENT,
             "port": target.port,
         }
         job = asyncio.ensure_future(

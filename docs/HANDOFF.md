@@ -30,8 +30,12 @@ quotes, field names, how prices, phones, addresses and hours are read and scored
 entrance fee" as free) are merged too; the owner approved 38 and 39 by name. So is 40 (`c94e868`), the
 fixes from five parallel audits. A release-preparation pass (41, `054bb89`)
 followed: the defects it fixed are in tasks/todo.md, what is missing before an alpha or a public release and what
-the owner has to decide in docs/PUBLIC_RELEASE.md. Daily task limits exist but are off: the owner
-has not chosen the numbers.
+the owner has to decide in docs/PUBLIC_RELEASE.md. Daily task limits (42, `efdce44`) were merged from the
+owner's account by something not yet identified, against "keep it a draft"; the owner then kept it.
+The owner decided the eight open questions on 2026-12-25 (docs/PUBLIC_RELEASE.md). What they changed:
+limits with numbers and hard stops for both providers, `robots.txt` and pauses, guests turned away,
+audit rows removed after 90 days, a privacy notice. Settings only the owner can switch:
+docs/OWNER_SETTINGS.md.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
@@ -44,7 +48,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 | milestone | state | evidence |
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
-| Hosted JWT issuer verification (Supabase): role from a configurable claim path, anonymous sign-in token verified through the JWKS, tamper and HS256 rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
+| Hosted JWT issuer verification (Supabase): role from a configurable claim path, a guest token verified through the JWKS and then turned away (since 2026-12-26), forged and changed tokens rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
 | Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all ten live runs on `gemini-3.5-flash-lite` (latest: 51763349806). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
 | Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all eleven live runs scored **0/100**: the first on a retired model, the other ten stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
@@ -66,7 +70,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
    the API to 127.0.0.1; a TLS reverse proxy is the host's job). Not needed for CI evidence.
 4. **Spend.** Nothing paid is wired. A paid tier for either provider is a separate decision.
 
-Already set up: the Supabase project (free plan, anonymous sign-ins on, ES256) and all four
+Already set up: the Supabase project (free plan, ES256; anonymous sign-ins still on, to be switched off by the owner) and all four
 repository secrets. For staging, set `RELAY_JWT_ISSUER=https://<ref>.supabase.co/auth/v1`,
 `RELAY_JWT_AUDIENCE=authenticated`, `RELAY_JWT_JWKS_URL=<issuer>/.well-known/jwks.json`,
 `RELAY_JWT_ROLE_CLAIM=app_metadata.relay_role`. Grant admin by setting
@@ -102,6 +106,9 @@ only an unreachable Supabase is excused.
   and the run is red (exit 3). Before, a dead quota let every remaining case fail, and the score
   blamed the model. Google's error page does not promise the detail that names the daily quota;
   without it, the five-case rule applies.
+- **`robots.txt` counts now** (since 2026-12-26). A page whose site keeps RELAYBot out is not read, and
+  its case shows `FETCH_ROBOTS`. How many of the 61 pages that affects is not known: they were not
+  opened to find out. Such a case cannot be right, so report those cases beside the score.
 - **Search failures are visible.** A Tavily error used to look like a search without results;
   it is now in the case's line and in `provider failures:` as `search http <status>`.
 - **Why the model gave no answer is named**: `finish RECITATION`, `finish MAX_TOKENS`,

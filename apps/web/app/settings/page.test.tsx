@@ -109,6 +109,14 @@ describe("SettingsPage", () => {
     expect(document.documentElement.dataset.text).toBeUndefined();
   });
 
+  it("links to the privacy notice", async () => {
+    render(<SettingsPage />);
+    expect(await screen.findByRole("link", { name: "Privacy notice" })).toHaveAttribute(
+      "href",
+      "https://github.com/sorensadrgit-art/RELAY/blob/main/docs/PRIVACY.md",
+    );
+  });
+
   it("downloads an export through an attached anchor and revokes the blob URL afterwards", async () => {
     const createObjectURL = vi.fn(() => "blob:x");
     const revokeObjectURL = vi.fn();

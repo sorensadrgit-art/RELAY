@@ -6,6 +6,7 @@ import pytest
 
 import relay_worker.browser as browser_mod
 from relay_api.settings import Settings
+from relay_worker.adapters.fetch import USER_AGENT
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserStop, child_env
 from relay_worker.policy import PolicyDenied, UrlPolicy
 
@@ -51,6 +52,7 @@ async def test_pins_the_policy_checked_address_and_scrubs_the_env() -> None:
         "pinned": "93.184.216.34",
         "deadline_ms": 30000,
         "executable": "C:/chrome.exe",
+        "user_agent": USER_AGENT,
         "port": 443,
     }
     assert seen["env"] == child_env(os.environ)
