@@ -252,7 +252,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.usps.com/international/passports.htm"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://tools.usps.com/rcas.htm",
+          "answers": true,
+          "quote": "Schedule An Appointment; \"Please complete and print your passport application form before you apply: https://pptform.state.gov\"; Service Type: \"New Passport Only\"",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -540,7 +548,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.irs.gov/help/telephone-assistance"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.irs.gov/help/let-us-help-you",
+          "answers": true,
+          "quote": "Telephone and local assistance: \"Individuals 800-829-1040 7 a.m. to 7 p.m. local time\"; \"Businesses 800-829-4933 7 a.m. to 7 p.m. local time\"",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -906,7 +922,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.libertymuseum.org/visit"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.libertymuseum.org/visit/hours-admission/",
+          "answers": true,
+          "quote": "Hours: \"Open daily: 10 am – 5pm\"; Admission: \"Adults: $15\", \"Seniors (65+): $12\"",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
