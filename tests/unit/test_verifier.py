@@ -2744,3 +2744,63 @@ def test_long_runs_of_spaces_take_no_time(lead: str) -> None:
     started = time.perf_counter()
     quoted_free(field, "Admission is free.", page, host)
     assert time.perf_counter() - started < 1
+
+
+_ROWS_OF_OTHER_THINGS = ["Parking\nCars $15", "Gift shop\nPostcards $5\nMugs $12", "Cafe:\nSoup $6"]
+_ROWS_OF_ADMISSION = """Parking\\nCars $15\\nAdults $20|Parking\\nCars $15\\nDay ticket $9
+Gift shop\\nCars $15|Gift shop\\nWristband $12|Parking and entry\\nCars $15|Shop\\nCafe\\nCars $15
+Parking\\nCars $15 including entry|Gift shop\\nOpen daily\\nSoup $6|Cafe\\nVisitors $8"""
+
+
+@pytest.mark.parametrize("rows", _ROWS_OF_OTHER_THINGS)
+def test_rows_under_an_extra_are_prices_of_it(rows: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{rows}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize("rows", re.split(r"[|\n]", _ROWS_OF_ADMISSION))
+def test_rows_that_may_be_admission_still_count(rows: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{rows}\nPage title: {title}".replace("\\n", "\n")
+    assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize(
+    "about,free",
+    [
+        *(
+            (t, True)
+            for t in ("Visitor Information", "Hours of Operation", "Opening Times", "FAQs")
+        ),
+        *((t, True) for t in ("Directions & Parking", "Frequently Asked Questions", "Contact Us")),
+        *((t, True) for t in ("Tickets & Pricing", "Visitor Guide", "Accessibility")),
+        *(
+            (t, False)
+            for t in ("Film Series", "Members Night", "Harvest Fair", "Summer Hours Gala")
+        ),
+    ],
+)
+def test_a_title_of_visitor_information_is_no_other_event(about: str, free: bool) -> None:
+    field, host, _ = _HOUSE
+    page = f"Admission is free.\nPage title: {about} | Greer Mansion"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        *(
+            (m, True)
+            for m in ("Due to renovations, use the side door.", "Large crowds are expected.")
+        ),
+        *((m, True) for m in ("Delays are expected on Main Street.", "Closed Monday due to snow.")),
+        *((m, False) for m in ("Payment is due on arrival.", "A donation is expected.")),
+        *((m, False) for m in ("Guests are expected to buy lunch.", "$5 is due at the door.")),
+        *((m, False) for m in ("Fees are due.", "A gift is expected.", "It is expected of all.")),
+    ],
+)
+def test_due_and_expected_count_only_when_something_is_owed(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page

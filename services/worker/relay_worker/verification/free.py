@@ -244,7 +244,10 @@ _HEADING = _words(
     "details overview passes know before you go how much what does faq about a us & policy "
     "daily today admissions getting here open ages"
 )
-_TITLES = _words("home homepage fees faqs frequently asked questions official hours tickets")
+_TITLES = _words(
+    "home homepage fees faqs frequently asked questions official hours tickets visitor visitors "
+    "information operation opening times contact address map pricing guide accessibility practical"
+)
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
@@ -344,7 +347,7 @@ _OPEN_BY_DAYLIGHT = re.compile(
 # Something is owed after all, or it is not for everyone.
 _OWES = re.compile(
     r"\b(?:mandatory|obligat\w*|compulsory|payments?|payable|surcharges?|levy|deposits?|minimum|"
-    r"cover charge|due|expected|we expect|asked to|suggested price|we charge|invitation"
+    r"cover charge|due(?! to\b)|expected|we expect|asked to|suggested price|we charge|invitation"
     r"|nobody else|no one "
     r"else)\b"
 )
@@ -357,8 +360,15 @@ _MUST_PAY = re.compile(
 )
 
 
+# "Large crowds are expected": nobody owes that.
+_COMES = re.compile(
+    r"\b(?:crowds?|queues?|lines?|delays?|waits?|traffic|rain|snow|storms?|closures?) "
+    r"(?:is|are|may be|can be|should be) expected\b"
+)
+
+
 def _owes(sentence: str) -> bool:
-    return _OWES.search(_OWES_NOTHING.sub(" ", sentence)) is not None
+    return _OWES.search(_COMES.sub(" ", _OWES_NOTHING.sub(" ", sentence))) is not None
 
 
 # Anywhere on the page: the way in is a tour, or someone pays the usual price.
@@ -386,6 +396,12 @@ _ACTIVITY = re.compile(
     r"(?:[\w'-]+ ){0,3}(?:tours?|films?|planetarium|exhibitions?|workshops?"
     r"|class(?:es)?|rentals?):?"
 )
+# "Parking" above "Cars $15", "Gift shop" above "Postcards $5".
+_EXTRA_HEADING = re.compile(
+    r"(?:[\w'-]+ )?(?:(?P<cars>parking)|gift shop|shop|store|caf[e\u00e9]|restaurant|menu):?"
+)
+_VEHICLES = re.compile(r"\b(?:cars?|motorcycles?|vehicles?|bus(?:es)?|rvs?|vans?)\b")
+_LETS_IN = re.compile(r"\b(?:wristbands?|pass(?:es)?|permits?|badges?|stickers?|cards?|all)\b")
 _RESERVED = re.compile(
     r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
     r"limited|open|applies|applicable) (?:only )?(?:to|for)\b(?! (?:the public|all"
@@ -526,7 +542,7 @@ def admission_priced(field: str, document: str) -> bool:
     # Link addresses are no prices, and long runs of spaces only cost time.
     plain_lines = (" ".join(_URL.sub(" ", line).split()) for line in document.split("\n"))
     lines = [line.lower() for line in plain_lines if line]
-    activity = ""
+    activity = extra = ""
     for n, line in enumerate(lines):
         if line.startswith(("page title:", "page address:")):
             continue
@@ -546,7 +562,11 @@ def admission_priced(field: str, document: str) -> bool:
             activity = "" if n and _ACTIVITY.fullmatch(lines[n - 1]) else line
         elif not (_AMOUNT.search(line) and _only_an_audience(line)):
             activity = ""
-        if not _MONEY.search(line):
+        if _EXTRA_HEADING.fullmatch(line) and not _GETS_IN.search(line):
+            extra = "" if n and _EXTRA_HEADING.fullmatch(lines[n - 1]) else line
+        elif extra and not _is_row_of(extra, line):
+            extra = ""
+        if extra or not _MONEY.search(line):
             continue
         for sentence in _SENTENCE.findall(_MERIDIEM.sub(r"\1m", line)):
             heads = n and _AMOUNT.match(sentence.strip()) and lines[n - 1][-1] not in ".;!?"
@@ -554,6 +574,19 @@ def admission_priced(field: str, document: str) -> bool:
             if prices_admission(sentence, words, label):
                 return True
     return False
+
+
+def _is_row_of(extra: str, line: str) -> bool:
+    """ "Cars $15" under "Parking", and nothing in it that may be the price of getting in."""
+    heading = _EXTRA_HEADING.fullmatch(extra)
+    named = _VEHICLES.sub(" ", line) if heading and heading["cars"] else line
+    return (
+        _MONEY.search(line) is not None
+        and len(_SENTENCE.findall(line)) == 1
+        and not _GETS_IN.search(named)
+        and not _LETS_IN.search(named)
+        and not _people(_tokens(named))
+    )
 
 
 def _usual_price_to_get_in(sentence: str, words: set[str]) -> bool:
