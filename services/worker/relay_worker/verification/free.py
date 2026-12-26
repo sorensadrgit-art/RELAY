@@ -348,7 +348,7 @@ _OWES_NOTHING = re.compile(
     r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)\s*(?=[.!;]|$)"
 )
 _MUST_PAY = re.compile(
-    r"\b(?:mandatory|obligat\w*|compulsory|surcharges?|levy|minimum|cover charge|gifts?)\b"
+    r"\b(?:mandatory|obligat\w*|compulsory|cover charge|gifts?(?! (?:shops?|stores?|cards?)\b))\b"
 )
 
 
@@ -362,8 +362,16 @@ _NOT_SO_FREE = re.compile(
     r"|are )?(?:only )?(?:by|on|with|"
     r"through) (?:an? )?(?:\w+ )?tours?\b|\btours? (?:tickets? )?(?:is |are )?(?:required|needed)\b"
     r"|\b(?:everyone|everybody|all) else pays?\b|\b(?:all )?others pay\b"
-    r"|\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
+)
+_USUAL_PRICE = re.compile(
+    r"\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
     r"(?!\s*(?::|-|\||is|are)?\s*free\s*(?:[.!]|$))"
+)
+# "Guided tours are at standard rates": about the tours, unless it is "on tour days".
+_USUAL_FOR_OTHERS = re.compile(
+    r"\s*(?!(?:on|during|for|when|if|after|before|in|at|outside|except|unless|with|without)\b)"
+    r"(?P<what>(?:[\w'-]+ ){0,2}(?:tours?|films?|planetarium|workshops?|class(?:es)?|rentals?"
+    r"|parking|audio guides?|lockers?|camping))(?::| (?:is|are)\b)"
 )
 _NO_TOUR_NEEDED = re.compile(
     r"\bno (?:guided )?tours? (?:tickets? )?(?:is |are )?(?:required|needed)\s*(?=[.!;]|$)"
@@ -387,7 +395,8 @@ _SOLD = re.compile(
     r"programs?|trips?|events?|encounters?|part(?:y|ies)|membership|dues|become a member"
     r"|join|dinners?|"
     r"tastings?|feed|feeding|climb|laser|clinics?|lessons?|"
-    r"weddings?|cabins?|camping|lockers?|catalog(?:ue)?s?|shop|caf[e\u00e9]|maps?|evenings?)\b"
+    r"weddings?|cabins?|camping|lockers?|catalog(?:ue)?s?|gift cards?|shop|caf[e\u00e9]"
+    r"|maps?|evenings?)\b"
 )
 _GETS_IN = re.compile(
     r"\b(?:combos?|bundles?|charge|admissions?|admittance|entry|entries|entrance|enter"
@@ -520,7 +529,10 @@ def admission_priced(field: str, document: str) -> bool:
             }:
                 return True
             continue
-        if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", _ZERO.sub(" free ", line))):
+        plain = _ZERO.sub(" free ", line)
+        if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", plain)):
+            return True
+        if any(_usual_price_to_get_in(sentence, words) for sentence in _SENTENCE.findall(plain)):
             return True
         if _ACTIVITY.fullmatch(line) and not _GETS_IN.search(line):
             # One of a list of links heads nothing.
@@ -535,6 +547,21 @@ def admission_priced(field: str, document: str) -> bool:
             if prices_admission(sentence, words, label):
                 return True
     return False
+
+
+def _usual_price_to_get_in(sentence: str, words: set[str]) -> bool:
+    """ "Standard rates apply", but not "guided tours are available at standard rates"."""
+    usual = _USUAL_PRICE.search(sentence)
+    if not usual:
+        return False
+    other = _USUAL_FOR_OTHERS.match(sentence)
+    rest = _USUAL_PRICE.sub(" ", sentence).replace("daily", " ")
+    return (
+        other is None
+        or "admission" in usual[0]
+        or bool(set(_tokens(other["what"])) & (words - {"general"}))
+        or _GETS_IN.search(rest) is not None
+    )
 
 
 def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str = "") -> bool:

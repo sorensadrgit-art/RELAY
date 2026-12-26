@@ -2686,3 +2686,29 @@ def test_the_same_words_with_a_limit_still_count(more: str) -> None:
     quote = "Admission is free."
     page = f"{quote}\n{more}\nPage title: {title}"
     assert not quoted_free(field, quote, page, host), page
+
+
+_PRICES_OTHER_THINGS = """Gift shop: $5 postcards.|Guided tours are available at standard rates.
+Gift cards from $25.|Guided tours are offered daily at regular prices.|Workshops: standard rates.
+Boat rentals: $20 minimum.|Parking is at the usual rate.|Audio guides are at full price."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _PRICES_OTHER_THINGS))
+def test_what_other_things_cost_elsewhere_keeps_it_free(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+_PRICES_GETTING_IN = """A gift of $5 is expected.|Standard rates apply.|Suggested gift: $5
+On tour days standard rates apply.|During exhibitions the usual price applies.
+Mansion tours are at standard rates.|Tours are included in the regular admission price.
+Guided tours are free, visitors pay standard rates.|A mandatory tour is $5.|Cover charge $5
+Evenings are at the regular price.|Tours are at standard rates for everyone else."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _PRICES_GETTING_IN))
+def test_what_getting_in_costs_elsewhere_still_counts(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
