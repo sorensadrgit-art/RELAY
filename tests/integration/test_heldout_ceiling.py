@@ -181,17 +181,22 @@ async def test_a_free_admission_scores_when_the_model_names_it_like_a_price(
 
 
 class _Noisy(_Search):
-    """What a real search returns: a guide with other answers first, then the sources, and for a
-    destination one more page of the same site."""
+    """What a real search returns: a guide with other answers first, an old press release of the
+    institution, the sources twice, a PDF, and for a destination one more page of the site."""
 
     def __init__(self, case: dict[str, Any]) -> None:
         self._urls = [GUIDE, *case["sources"][:2]]
         if case["task_type"] == "NAVIGATE":
             source = urlsplit(case["sources"][0])
             self._urls = [GUIDE, case["sources"][0], f"https://{source.hostname}/other-page"]
+        first = self._urls[1]
+        old = f"https://{urlsplit(first).hostname}{OLD_PATH}"
+        self._urls = [GUIDE, old, f"{first}#hours", f"{first}?utm_source=x", *self._urls[2:]]
+        self._urls.insert(0, "https://guide.example/map.pdf")
 
 
 GUIDE = "https://guide.example/"
+OLD_PATH = "/press/2019/new-prices"
 OTHER = {"money": "$987", "phone": "(999) 555-0199", "url": GUIDE, "text": "9 Wrong Road"}
 
 
@@ -212,8 +217,10 @@ def _noisy(case: dict[str, Any]) -> tuple[httpx.MockTransport, httpx.MockTranspo
             }
             return _reply(plan)
         address = sent.split("Page address: ")[1].split()[0]
-        if address == GUIDE:
+        if address == GUIDE or address.endswith(OLD_PATH):
             lines = {f: f"Page address: {GUIDE}" if v == GUIDE else v for f, v in said.items()}
+            if address != GUIDE:
+                lines = {f: q for f, q in lines.items() if said[f] != GUIDE}
             return _reply(
                 {"claims": [{"field": f, "value": said[f], "excerpt": q} for f, q in lines.items()]}
             )
@@ -225,7 +232,8 @@ def _noisy(case: dict[str, Any]) -> tuple[httpx.MockTransport, httpx.MockTranspo
         return model.handler(request)  # type: ignore[return-value]
 
     def serve(request: httpx.Request) -> httpx.Response:
-        if request.headers["host"] != "guide.example":
+        old = request.url.path == OLD_PATH
+        if request.headers["host"] != "guide.example" and not old:
             return site.handler(request)  # type: ignore[return-value]
         body = "".join(f"<p>{v}</p>" for v in said.values())
         filler = "<p>Everything about days out, collected by our readers for you.</p>" * 5

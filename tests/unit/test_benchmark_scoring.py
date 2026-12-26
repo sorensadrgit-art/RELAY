@@ -1596,3 +1596,64 @@ def test_a_checked_page_is_found_in_any_letter_case(answers: bool) -> None:
     page = {"url": "https://museum.example/Tickets", "answers": answers, "quote": "q", "as_of": "d"}
     out = _went("https://museum.example/tickets", page)
     assert not out.to_check and out.correct is answers and out.false_verified is not answers
+
+
+def test_a_vague_word_does_not_make_a_price_the_other_museums() -> None:
+    """Right answers of the second live run (compare-11, compare-18) that counted as wrong."""
+    expect = {"status": ["VERIFIED"], "confirmed": {}}
+    for facts, said in (
+        (
+            {"liberty_museum_adult_fee": "$15", "pafa_adult_fee": "$25.00"},
+            {
+                "pennsylvania_academy_of_the_fine_arts_museum_adult_fee": "$25.00",
+                "national_liberty_museum_adult_fee": "$15",
+            },
+        ),
+        (
+            {
+                "mfa_boston_adult_fee": "$30",
+                "museum_of_the_city_of_new_york_adult_fee": "$23",
+            },
+            {
+                "museum_of_fine_arts_boston_adult_fee": "$30",
+                "museum_of_the_city_of_new_york_adult_fee": "$23",
+            },
+        ),
+    ):
+        case = {"expect": {**expect, "confirmed": facts}}
+        assert score(case, "VERIFIED", said, None).correct
+        first, second = said
+        swapped = {first: said[second], second: said[first]}
+        assert score(case, "VERIFIED", swapped, None).false_verified
+
+
+def test_hours_that_name_the_days_answer_which_days() -> None:
+    case = {
+        "expect": {
+            "status": ["VERIFIED", "PARTIAL"],
+            "confirmed": {"days_open": "Thursday through Monday", "hours": "9:30 AM to 3 PM"},
+        }
+    }
+    right = {"zoo_hours": "Thursday through Monday from 9:30 AM to 3 PM"}
+    assert score(case, "VERIFIED", right, None).correct
+    assert score(case, "VERIFIED", {"hours": right["zoo_hours"]}, None).correct
+    for value in ("Friday through Monday from 9:30 AM to 3 PM", "9:30 AM to 3 PM"):
+        assert not score(case, "VERIFIED", {"zoo_hours": value}, None).correct
+    for name in ("private_tour_hours", "restaurant_hours"):
+        said = {"hours": "9:30 AM to 3 PM", name: "Thursday through Monday"}
+        assert score(case, "VERIFIED", said, None).reason == "missing: days_open"
+
+
+def test_a_rejected_quote_is_shown_in_the_report() -> None:
+    """Two live runs said only "value not in excerpt": the wording is what has to be fixed."""
+    claim = {
+        "field": "zoo_fee",
+        "value": "free",
+        "url": "https://zoo.example/visit",
+        "evidence_id": "e1",
+        "reason": "value not in excerpt",
+    }
+    line = explain(["zoo_fee"], [], [claim], [], {"e1": "Free on\n Sundays " + "x" * 300})
+    assert "value not in excerpt: quoted 'Free on Sundays xxx" in line and "x" * 201 not in line
+    other = {**claim, "reason": "sources disagree"}
+    assert "quoted" not in explain(["zoo_fee"], [], [other], [], {"e1": "Free"})

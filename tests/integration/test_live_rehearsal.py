@@ -222,5 +222,5 @@ async def test_a_failed_case_says_in_the_report_what_was_asked_confirmed_and_rea
         assert "| asked " in line and field in line.split("| asked ")[1]
         assert "confirmed nothing; unconfirmed " in line
         why = "destination not public" if field == "destination_url" else "value not in excerpt"
-        assert "='9 Made Up Lane' (" in line and f"{why})" in line
+        assert "='9 Made Up Lane' (" in line and why in line
         assert f"read {case['sources'][0].split('?')[0]}"[:30] in line

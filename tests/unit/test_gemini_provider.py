@@ -595,3 +595,30 @@ def test_the_instructions_name_nothing_from_the_heldout_set() -> None:
     compared = {f for c in cases if c["task_type"] == "COMPARE" for f in c["expect"]["confirmed"]}
     assert len(values) > 50 and len(hosts) > 40 and len(compared) > 30
     assert [x for x in values | hosts | compared if x in told] == []
+
+
+@pytest.mark.parametrize(
+    "objective,said,task,fields",
+    [
+        ("Where do I find the zoo's hours?", "NAVIGATE", "NAVIGATE", ["destination_url"]),
+        ("Where do I find the zoo's hours?", "FIND", "NAVIGATE", ["destination_url"]),
+        (
+            "Where does the park service list ticket prices?",
+            "FIND",
+            "NAVIGATE",
+            ["destination_url"],
+        ),
+        ("Take me to the ticket page", "NAVIGATE", "NAVIGATE", ["destination_url"]),
+        ("Where does the parade start?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
+        ("What are the zoo's hours?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
+    ],
+)
+async def test_where_do_i_asks_for_a_page(
+    objective: str, said: str, task: str, fields: list[str]
+) -> None:
+    """In the second live run ten of these looked for the fact on the page, not for the page."""
+    plan = {"task_type": said, "success_predicate": ["zoo_hours", "zoo_phone"]}
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(objective, {}, {})
+    assert isinstance(intent, Intent)
+    assert (intent.task_type, intent.success_predicate) == (task, fields)

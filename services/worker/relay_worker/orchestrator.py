@@ -32,6 +32,7 @@ from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fet
 from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import apply_plan, context_and_answers
+from relay_worker.pages import worth_reading
 from relay_worker.policy import (
     TOOL_RESERVE_CENTS,
     PolicyController,
@@ -59,7 +60,8 @@ from relay_worker.verification.verifier import (
 HEARTBEAT_S = 2.0
 POLL_S = 0.5  # revocation check interval while a job runs
 CANCEL_GRACE_S = 5.0  # bounded shutdown: an in-flight fetch gets this long, then is force-closed
-MAX_CANDIDATES = 3
+MAX_PAGES = 3  # read for one task
+MAX_CANDIDATES = 6  # tried for one task: a site may refuse, a page may be gone
 BROWSER_SEQ_OFFSET = (
     1000  # tool_actions is UNIQUE (task_id, seq); browser visits sit above the fetches
 )
@@ -176,7 +178,7 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
                 conn, run.task_id, "task.step", {"text": "No pages found for this request"}
             )
     for seq, url in enumerate(candidates, start=1):
-        if cancel.is_set():
+        if cancel.is_set() or run.completed >= MAX_PAGES:
             break
         attrs = {
             "tool.name": "safe_public_fetch",
@@ -237,16 +239,19 @@ async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
     if intent.task_type == "EXTRACT" and run.context_url:  # the user named the page
         return [run.context_url]
     urls = [run.context_url] if run.context_url else []
+    found: list[str] = []
     if not deps.policy.tool_enabled("public_search"):  # M17 kill switch; a named page still reads
         if not urls:
             run.stop_code = "POLICY_TOOL_DISABLED"
         return urls
     try:
-        urls += await deps.search.candidates(run.objective, intent)
+        found = await deps.search.candidates(run.objective, intent)
     except ProviderLimit:
         if not urls:  # a page the person named can still be read
             run.stop_code = "PROVIDER_LIMIT"
-    return list(dict.fromkeys(urls))[:MAX_CANDIDATES]
+    # The person's own page stays first, whatever its address looks like.
+    ranked = [*urls, *worth_reading(found, deps.clock().year)]
+    return list(dict.fromkeys(ranked))[:MAX_CANDIDATES]
 
 
 async def _step(
@@ -575,7 +580,7 @@ async def _finish(conn: AsyncConnection, job: Job, run: _Run, intent: Intent, de
     blocked_code = None
     if run.completed == 0:
         blocked_code = run.stop_code or (run.denied[0] if run.denied else None)
-    receipt = build_receipt(intent, run.verified, blocked_code)
+    receipt = build_receipt(intent, run.verified, blocked_code, named=run.context_url)
     await write_receipt(conn, run.task_id, receipt)
     target = _TERMINAL_FOR[receipt.status]
     await set_state(conn, run.task_id, TaskState.VERIFYING, task.revision + 1, target)

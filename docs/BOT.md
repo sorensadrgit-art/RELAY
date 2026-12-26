@@ -10,7 +10,7 @@ User-Agent: RELAYBot/0.1 (+https://github.com/sorensadrgit-art/RELAY/blob/main/d
 
 ## What it does
 
-- It opens a page because a person asked something, at most three pages for each question. It does
+- It opens a page because a person asked something, at most three pages for each question (and asks for at most six, when some cannot be read). It does
   not crawl, does not follow the links it finds, and builds no index.
 - It reads text. It does not run scripts, fill in forms or download files. A browser mode exists and
   is switched off; it uses the same name and rules, except that a redirect is checked after it was
