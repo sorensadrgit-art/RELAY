@@ -2396,3 +2396,29 @@ def test_more_ways_to_take_free_back(page: str) -> None:
     field, host, title = _HOUSE
     quote = page.split("\n")[0]
     assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host)
+
+
+@pytest.mark.parametrize(
+    "page,free",
+    [
+        ("Admission is free, but you can enter from 5pm to 8pm.", False),
+        ("Admission is free, but you can only see the lobby.", False),
+        ("Admission is free and you can visit the first week of May.", False),
+        ("Admission is free, you can come once a month.", False),
+        ("Admission is free (tickets allow entry to two rooms).", False),
+        ("Admission is free (for one hour the doors are open).", False),
+        ("Admission is free (on request rooms are open).", False),
+        ("Admission is free, weather permitting.", False),
+        ("Standard admission fee: Free", True),
+        ("Regular admission price: Free", True),
+        ("Admission is free.\nThe regular admission price applies to groups.", False),
+        ("Admission is free.\nRegular admission price: $12", False),
+        ("Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\nVisitor parking\n$15", True),
+        ("Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\nVisitor admission\n$15", False),
+        ("Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\nParking and admission\n$15", False),
+    ],
+)
+def test_free_beside_what_you_can_do_and_usual_prices(page: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    quote = page.split("\n")[0]
+    assert quoted_free(field, quote, f"{page}\nPage title: {title}", host) is free

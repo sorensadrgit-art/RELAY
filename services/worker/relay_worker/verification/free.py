@@ -81,7 +81,7 @@ _PLAIN = _words(
 _PLAIN_PHRASES = re.compile(
     r"\b(?:every day (?:of the year|we(?:['\u2019]re| are) open)|every day|each day|all day"
     r"|all year(?:[ -]round)?|year[ -]round|daily|of charge"
-    r"|open to (?:the public|all|everyone)|(?:to|for) the public|for all ages|weather permitting"
+    r"|open to (?:the public|all|everyone)|(?:to|for) the public|for all ages"
     r"|(?:we|(?:the )?museum) (?:always )?offers?|national military park"
     r"|not (?:just|only) (?:on )?[^,.;!?|]*|at all times|in any season"
     r"|no matter (?:who|where|when|how) (?:you|they) \w+)\b"
@@ -153,10 +153,13 @@ _NOT_NEEDED = re.compile(
 # Beside the statement in one sentence, and harmless: when the place is open, how many come, what
 # timed tickets are good for. Any other remark may be the catch: "but the building is a club".
 _OWN_BUSINESS = re.compile(
-    r"\s*(?:is|are) (?:also )?open\b|\s*[\w' -]{0,80}\b(?:is|are) open\s*$|\s*welcomes \w+|"
-    r"\s*(?:timed |advance |timed-entry )?(?:tickets?|reservations?) (?:helps?|allows?"
-    r"|lets?|makes?)\b|"
-    r"\s*visitors of (?:every|all|any) [\w ]+ (?:is|are) welcome\s*$"
+    r"\s*(?:is|are) (?:also )?open\b"
+    r"|\s*(?:(?!(?:for|on|at|in|one|only|part|half|by|when|if|until|after|before)\b)[\w'-]+ ){0,5}"
+    r"(?:museum|gallery|library|house|mansion|building|garden|park|zoo|cent(?:er|re))s? "
+    r"(?:is|are) open\s*$"
+    r"|\s*welcomes (?:\w+ ){0,3}(?:visitors|guests|people)\b"
+    r"|\s*(?:timed |advance |timed-entry )?(?:tickets?|reservations?) helps?\b"
+    r"|\s*visitors of (?:every|all|any) [\w ]+ (?:is|are) welcome\s*$"
 )
 _ASKS = re.compile(
     r"\b(?:needs?|must|requir\w*|pays?|paid|limited|if|provided|long as|once|when|where|you|your|"
@@ -285,13 +288,14 @@ _EVERY_CHILD = re.compile(
 _DOOR = re.compile(
     r"\b(?:near|at|by|beside|inside|outside|through|from|use|via) (?:the |our )?(?:\w+ )?entrance\b"
 )
-_ASKS_MORE = re.compile(
-    r"\b(?:needs?|must|requir\w*|pays?|paid|limited|provided|until|before|after|during|those|"
-    r"fees?|charges?|costs?|prices?|sold|buy|only|members?|except\w*)\b"
-)
 _SUNLIGHT = (
     r"(?:(?:\d+ minutes|half an hour|an hour) (?:before|after) )?"
     r"(?:sunrise|sunset|dawn|dusk)"
+)
+_OPEN_IN_FAIR_WEATHER = re.compile(
+    r"\b(open(?: daily| every day| year-round)?)(?:,? weather permitting\b"
+    r"| \(weather permitting\))",
+    re.IGNORECASE,
 )
 _OPEN_BY_DAYLIGHT = re.compile(
     rf"\bopen(?: daily| every day)?(?: \(?weather permitting\)?)?(?: from)? {_SUNLIGHT} "
@@ -310,6 +314,7 @@ _NOT_SO_FREE = re.compile(
     r"through) (?:an? )?(?:\w+ )?tours?\b|\btours? (?:tickets? )?(?:is |are )?(?:required|needed)\b"
     r"|\b(?:everyone|everybody|all) else pays?\b|\b(?:all )?others pay\b"
     r"|\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
+    r"(?!\s*(?::|-|\||is|are)?\s*free\s*(?:[.!]|$))"
 )
 _RESERVED = re.compile(
     r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
@@ -376,6 +381,7 @@ def _as_free(text: str) -> str:
         return f"{'Free' if m[0][0].isupper() else 'free'} {entrance}"
 
     text = _OPEN_BY_DAYLIGHT.sub("open", text)
+    text = _OPEN_IN_FAIR_WEATHER.sub(r"\1", text)
     text = _BOTH.sub(lambda m: f"{m['fee']} " if m["fee"] else m["free"], text)
     text = _GETS_IN_FREE.sub(lambda m: free(m, "entrance"), text)
     text = _COSTS_NOTHING.sub(lambda m: free(m, "entrance"), text)
@@ -457,8 +463,8 @@ def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
     if not _AMOUNT.search(sentence):
         return False
-    if set(_tokens(sentence)) & (_EXTRAS | _DONATION):
-        return not _only_for_extras(sentence)
+    if set(_tokens(f"{label} {sentence}")) & (_EXTRAS | _DONATION):
+        return not _only_for_extras(f"{label} {sentence}")
     by_audience = False  # "planetarium: adults $8, children $6" are both for the planetarium
     before = ""
     for cell in re.split(r"[|;/\u00b7\u2022]", f"{label} {sentence}"):
@@ -844,9 +850,6 @@ class _Fee:
     def _harmless(self, clause: str) -> bool:
         if _OWES.search(clause):
             return False
-        if re.match(r"\s*you can (?!.*\b(?:if|with|when)\b)", clause):
-            if not (_CUE.search(clause) or _DAYS.search(clause) or _ASKS_MORE.search(clause)):
-                return not self.priced(clause)
         clause = _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", clause))
         if self._of_its_own(clause):
             return True

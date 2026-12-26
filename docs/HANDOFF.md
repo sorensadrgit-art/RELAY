@@ -412,14 +412,14 @@ price near the statement stopped it. The rule now asks what each price buys:
 
 | invented pages | old rule | new rule |
 |---|---|---|
-| free places, 62 looked at while fixing | 0 | 10 |
+| free places, 62 looked at while fixing | 0 | 9 |
 | free places, 58 never looked at | 0 | 2 |
 | limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
-The free counts take a title that names the place, as real ones mostly do (8 and 1 without). The
-labels are the agent's own. A review then found six ways past the
-rule ("mandatory donation", "after sunset", "tours: $5, adults: $20"), so a grid of limits in every
+The free counts take a title that names the place, as real ones mostly do (7 and 1 without). The
+labels are the agent's own. Two reviews then found seven ways past the
+rule ("mandatory donation", "after sunset", "you can enter from 5pm to 8pm"), so a grid of limits in every
 position is now a test; the rule before missed 24 of its combinations too. Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
 change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge
