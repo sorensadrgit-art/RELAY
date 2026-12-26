@@ -66,17 +66,24 @@ def _destinations(
     """The owner's rule for "where do I ...": another page of the right site is not wrong for
     being another page. One a person found to answer counts as the expected page, one found not
     to stays wrong, and one nobody has read is taken out and returned as open."""
-    want = expect.get("confirmed", {}).get("destination_url")
+    facts: dict[str, str] = expect.get("confirmed", {})
+    want = facts.get("destination_url")
     if want is None:
         return confirmed, []
-    checked = {same_fact_key(p["url"], "url"): p["answers"] for p in expect.get("checked", [])}
+
+    def key(url: str) -> str:
+        return same_fact_key(url, "url").lower()  # as in _matches: /Visit is /visit
+
+    checked = {key(p["url"]): p["answers"] for p in expect.get("checked", [])}
+    named = _same_identity("destination_url", confirmed, facts)  # not a privacy_url beside it
     known, unread = dict(confirmed), []
     for name, value in confirmed.items():
-        if value_kind(name, value) != "url" or not same_site(value, want):
+        about = name in named or _fact_for(name, confirmed, facts) == "destination_url"
+        if not about or value_kind(name, value) != "url" or not same_site(value, want):
             continue
         if _matches(value, want, "url", name):
             continue
-        answers = checked.get(same_fact_key(value, "url"))
+        answers = checked.get(key(value))
         if answers:
             known[name] = want
         elif answers is None:

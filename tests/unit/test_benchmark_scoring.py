@@ -1578,3 +1578,21 @@ def test_the_summary_says_no_gate_is_met_while_pages_wait_for_a_check() -> None:
     md = summarize({"NAVIGATE": outs}, [1.0], 0, target=LIVE_TARGET, note="n")
     assert "to check by hand: 1 destination" in md and "no gate can be read before" in md
     assert "to check by hand" not in summarize({"NAVIGATE": outs[:1]}, [1.0], 0, note="n")
+
+
+def test_a_link_about_something_else_does_not_wait_for_a_check() -> None:
+    expect = {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"destination_url": SITE}}
+    privacy = {"privacy_url": "https://museum.example/privacy"}
+    both = score({"expect": expect}, "VERIFIED", {"destination_url": SITE, **privacy}, None)
+    assert both.correct and not both.to_check
+    alone = score({"expect": expect}, "PARTIAL", privacy, None)
+    assert not alone.to_check and alone.reason == "missing: destination_url"
+    page = {"destination_page_url": "https://museum.example/tickets"}
+    assert score({"expect": expect}, "VERIFIED", page, None).to_check
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_checked_page_is_found_in_any_letter_case(answers: bool) -> None:
+    page = {"url": "https://museum.example/Tickets", "answers": answers, "quote": "q", "as_of": "d"}
+    out = _went("https://museum.example/tickets", page)
+    assert not out.to_check and out.correct is answers and out.false_verified is not answers
