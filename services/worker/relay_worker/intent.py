@@ -32,7 +32,7 @@ async def apply_plan(
             conn,
             task_id,
             "task.blocked",
-            {"code": "MODEL_OUTPUT_INVALID", "message": "The model returned an unusable plan"},
+            {"code": proposed.code, "message": proposed.message},
         )
         return None
     if proposed.clarification is not None:

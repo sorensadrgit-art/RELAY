@@ -79,6 +79,16 @@ def pages(port: int) -> dict[str, bytes]:
             "<p>Public program text that a hidden login dropdown must not hide.</p>"
             "<div style='display:none'><input type=password name=p></div>"
         ),
+        "/asks-for-private": _html(
+            "<p>Public text</p><img src='/private/a.png'><script>"
+            "fetch('/private/data').catch(()=>{});fetch('/open').catch(()=>{});</script>"
+        ),
+        "/goes-to-private": _html("<p>Moved</p><script>location.href='/private/page'</script>"),
+        "/calls-busy": _html("<p>Public text</p><script>fetch('/busy/900')</script>"),
+        "/asks-again": _html(
+            "<p>Public text</p><script>"
+            "fetch('/busy/900').then(() => fetch('/open').catch(()=>{}))</script>"
+        ),
         "/huge": _html(
             "<p id=t>x</p><script>"
             "document.getElementById('t').textContent='a'.repeat(6000000)</script>"
@@ -107,6 +117,16 @@ class Host:
                     self.send_header("Location", "http://other.example/")
                     self.end_headers()
                     return
+                if self.path == "/to-private":
+                    self.send_response(302)
+                    self.send_header("Location", "/private/page")
+                    self.end_headers()
+                    return
+                if self.path.startswith("/busy/"):
+                    self.send_response(429)
+                    self.send_header("Retry-After", self.path.removeprefix("/busy/"))
+                    self.end_headers()
+                    return
                 body = pages(host.port).get(self.path, b"<p>ok</p>")
                 self.send_response(200)
                 self.send_header("content-type", "text/html")
@@ -124,8 +144,8 @@ def host() -> Host:
 
 
 @pytest.fixture
-def run_child(host: Host) -> Callable[[str], dict[str, object]]:
-    def run(path: str) -> dict[str, object]:
+def run_child(host: Host) -> Callable[..., dict[str, object]]:
+    def run(path: str, robots: dict[str, str] | None = None) -> dict[str, object]:
         request = {
             "url": f"http://fixture.example{path}",
             "host": "fixture.example",
@@ -133,6 +153,8 @@ def run_child(host: Host) -> Callable[[str], dict[str, object]]:
             "port": 80,
             "deadline_ms": 15000,
             "executable": EXECUTABLE,
+            "agent": "RELAYBot",
+            "robots": robots,
         }
         proc = subprocess.run(  # noqa: S603  (our own module, fixed argv)
             [sys.executable, "-m", "relay_worker.browser.runner"],

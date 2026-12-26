@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from relay_worker.providers.model import Intent
+from relay_worker.providers.model import Intent, ProviderLimit, Take
 
 ENDPOINT = "https://api.tavily.com/search"
 
@@ -30,10 +30,12 @@ class TavilySearchProvider:
         *,
         max_results: int = 5,
         transport: httpx.AsyncBaseTransport | None = None,
+        take: Take | None = None,
     ) -> None:
         self._headers = {"authorization": f"Bearer {api_key}", "content-type": "application/json"}
         self._max = max_results
         self._transport = transport
+        self._take = take
         self.failures: Counter[str] = Counter()
 
     async def candidates(self, objective: str, intent: Intent) -> list[str]:
@@ -41,6 +43,8 @@ class TavilySearchProvider:
         domains = [d for o in intent.allowed_origins if (d := _domain(o))]
         if domains:
             body["include_domains"] = domains
+        if self._take is not None and not await self._take():
+            raise ProviderLimit("tavily")
         try:
             async with httpx.AsyncClient(transport=self._transport, timeout=20) as client:
                 r = await client.post(ENDPOINT, headers=self._headers, json=body)

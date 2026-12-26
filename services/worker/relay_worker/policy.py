@@ -63,6 +63,11 @@ class ResolvedTarget:
     port: int
     scheme: str
 
+    @property
+    def authority(self) -> str:
+        """The host as a URL or Host header writes it: an IPv6 address goes in brackets."""
+        return f"[{self.host}]" if ":" in self.host else self.host
+
 
 class PolicyController:
     def __init__(self, settings: Settings, flags: FlagSource | None = None) -> None:
@@ -124,6 +129,7 @@ class UrlPolicy:
         literal = _ip_literal(host)
         if literal is not None:
             ips = [literal]
+            host = str(literal)  # one name for every way to write the address, as browsers do
         else:
             try:
                 ips = [ipaddress.ip_address(a) for a in await self._resolve(host)]

@@ -2,10 +2,13 @@ import asyncio
 import os
 from typing import Any
 
+import httpx
 import pytest
 
 import relay_worker.browser as browser_mod
 from relay_api.settings import Settings
+from relay_worker.adapters.fetch import AGENT, USER_AGENT, FetchError
+from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserStop, child_env
 from relay_worker.policy import PolicyDenied, UrlPolicy
 
@@ -51,6 +54,9 @@ async def test_pins_the_policy_checked_address_and_scrubs_the_env() -> None:
         "pinned": "93.184.216.34",
         "deadline_ms": 30000,
         "executable": "C:/chrome.exe",
+        "agent": AGENT,
+        "user_agent": USER_AGENT,
+        "robots": None,
         "port": 443,
     }
     assert seen["env"] == child_env(os.environ)
@@ -60,6 +66,53 @@ async def test_pins_the_policy_checked_address_and_scrubs_the_env() -> None:
         200,
     )
     assert len(result.sha256) == 64
+
+
+async def test_the_browser_gets_the_sites_rules_and_reports_a_pause() -> None:
+    policy, rules, seen = UrlPolicy(resolver=public), SiteRules(), {}
+
+    def site(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="User-agent: RELAYBot/1\nDisallow: /private")
+
+    async def spawn(request: dict[str, Any], *_: Any) -> dict[str, Any]:
+        seen.update(request)
+        return {**OK, "busy": ["", "600"]}
+
+    url = "https://a.example/p"
+    target = await policy.resolve_and_check(url)
+    await rules.check(url, target, policy, httpx.MockTransport(site))
+    settings = Settings(environment="test", browser_enabled=True)
+    browser = BrowserAdapter(settings, policy, spawn=spawn, rules=rules)
+    await browser.visit(url, deadline_s=30, cancel=asyncio.Event())
+    # http was never asked about, so the child may not go there.
+    assert seen["robots"] == {"https": "User-agent: RELAYBot\nDisallow: /private"}
+    with pytest.raises(FetchError, match="FETCH_BACKOFF"):
+        await rules.check(url, target, policy, httpx.MockTransport(site))
+    with pytest.raises(BrowserDenied, match="FETCH_BACKOFF"):
+        await browser.visit(url, deadline_s=30, cancel=asyncio.Event())
+
+
+async def test_every_pause_a_page_was_asked_for_counts() -> None:
+    async def spawn(*_: Any) -> dict[str, Any]:
+        return {**OK, "busy": ["100", "900", "Wed, 01 Jan 2020 00:00:00 GMT"]}
+
+    asked: list[tuple[str, str | None]] = []
+    rules = SiteRules()
+    rules.busy = lambda host, after: asked.append((host, after))  # type: ignore[method-assign]
+    settings = Settings(environment="test", browser_enabled=True)
+    browser = BrowserAdapter(settings, UrlPolicy(resolver=public), spawn=spawn, rules=rules)
+    await browser.visit("https://a.example/p", deadline_s=30, cancel=asyncio.Event())
+    assert [after for _, after in asked] == ["100", "900", "Wed, 01 Jan 2020 00:00:00 GMT"]
+    assert {host for host, _ in asked} == {"a.example"}
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_busy_page_is_not_read_as_content(status: int) -> None:
+    async def spawn(*_: Any) -> dict[str, Any]:
+        return {**OK, "status": status, "busy": [""]}
+
+    with pytest.raises(BrowserDenied, match="FETCH_BACKOFF"):
+        await adapter(spawn).visit("https://a.example/p", deadline_s=30, cancel=asyncio.Event())
 
 
 async def test_browser_time_budget_caps_the_deadline() -> None:

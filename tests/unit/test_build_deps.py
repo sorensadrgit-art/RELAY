@@ -69,3 +69,22 @@ def test_provider_keys_never_appear_in_settings_repr_or_dump() -> None:
     s = Settings(environment="test", gemini_api_key="gm-secret-1", tavily_api_key="tv-secret-2")
     blob = repr(s) + str(s.model_dump()) + s.model_dump_json()
     assert "gm-secret-1" not in blob and "tv-secret-2" not in blob
+
+
+@pytest.mark.parametrize(("environment", "limited"), [("staging", True), ("test", False)])
+def test_the_worker_counts_provider_requests_and_follows_robots_txt(
+    environment: str, limited: bool
+) -> None:
+    from relay_api.db import make_engine
+
+    settings = Settings(
+        environment=environment,  # type: ignore[arg-type]
+        model_provider="gemini",
+        search_provider="tavily",
+        gemini_api_key="k",  # type: ignore[arg-type]
+        tavily_api_key="k",  # type: ignore[arg-type]
+    )
+    deps = build_deps(settings, make_engine("postgresql+asyncpg://nobody@127.0.0.1:1/none"))
+    assert deps.rules is not None
+    for provider in (deps.model, deps.search):
+        assert (vars(provider)["_take"] is not None) == limited

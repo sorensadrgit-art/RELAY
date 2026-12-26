@@ -1,22 +1,30 @@
 """Fetch-only web access. Every hop goes through UrlPolicy, which pins the IP:
 we connect to that IP and send the real host in Host and SNI, so DNS rebinding
 cannot redirect the connection. Redirects are followed manually (each re-checked),
-the body is streamed and cut at max_bytes, and only text types are accepted."""
+the body is streamed and cut at max_bytes, and only text types are accepted.
+With `rules`, each hop is first checked against the site's robots.txt and pauses; with only
+`Pauses`, against those alone, which is how robots.txt itself is read."""
 
 import asyncio
 import hashlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 
 import httpx
 
 from relay_worker.policy import UrlPolicy
 
-USER_AGENT = "RELAY-Reader/0.1 (+https://github.com/sorensadrgit-art/RELAY)"
+if TYPE_CHECKING:
+    from relay_worker.adapters.site_rules import Pauses, SiteRules
+
+AGENT = "RELAYBot"  # the name robots.txt files use; docs/BOT.md
+USER_AGENT = f"{AGENT}/0.1 (+https://github.com/sorensadrgit-art/RELAY/blob/main/docs/BOT.md)"
 ALLOWED_TYPES = frozenset({"text/html", "text/plain", "application/xhtml+xml"})
 _REDIRECTS = {301, 302, 303, 307, 308}
+BUSY = frozenset({429, 503})
 
 
 class FetchError(Exception):
@@ -50,6 +58,8 @@ async def safe_public_fetch(
     timeout_s: float = 15,
     max_bytes: int = 5_000_000,
     max_redirects: int = 5,
+    types: frozenset[str] | None = ALLOWED_TYPES,
+    rules: "SiteRules | Pauses | None" = None,
     cancel: asyncio.Event | None = None,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> FetchResult:
@@ -63,10 +73,12 @@ async def safe_public_fetch(
                 if cancel is not None and cancel.is_set():
                     raise FetchError("FETCH_CANCELLED")
                 target = await policy.resolve_and_check(current)
+                if rules is not None:
+                    await rules.check(current, target, policy, transport)
                 hops.append(current)
                 pinned = httpx.URL(current).copy_with(host=target.ip)
                 headers = {
-                    "Host": target.host,
+                    "Host": target.authority,
                     "User-Agent": USER_AGENT,
                     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
                     "Accept-Language": "en-US",
@@ -83,11 +95,13 @@ async def safe_public_fetch(
                         current = urljoin(current, location)
                         continue
                     if response.status_code >= 400:
+                        if rules is not None and response.status_code in BUSY:
+                            rules.busy(target.host, response.headers.get("retry-after"))
                         raise FetchError("FETCH_HTTP_STATUS", str(response.status_code))
                     content_type = (
                         response.headers.get("content-type", "").split(";")[0].strip().lower()
                     )
-                    if content_type not in ALLOWED_TYPES:
+                    if types is not None and content_type not in types:
                         raise FetchError("FETCH_UNSUPPORTED_TYPE", content_type or "missing")
                     body = bytearray()
                     async for chunk in response.aiter_bytes():

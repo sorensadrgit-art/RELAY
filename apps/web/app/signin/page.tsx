@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { setToken } from "@/lib/auth";
-import { BUTTON, INPUT, PANEL } from "@/lib/ui";
+import { BUTTON, INPUT, PANEL, PRIVACY_URL } from "@/lib/ui";
 
 const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -28,6 +28,13 @@ export default function SignInPage() {
       <p className="text-muted">
         RELAY is in private development. Sign in with a development token issued by the project
         owner; hosted sign-in is not available yet.
+      </p>
+      <p className="text-muted">
+        Your requests go to Google and Tavily to find an answer, so leave out personal or
+        confidential information.{" "}
+        <a href={PRIVACY_URL} className="text-info underline" rel="noreferrer">
+          Privacy notice
+        </a>
       </p>
       <label className="flex flex-col gap-2">
         <span className="font-medium">Development token</span>

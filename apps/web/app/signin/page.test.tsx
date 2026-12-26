@@ -6,12 +6,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const nav = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 
+import { PRIVACY_URL } from "@/lib/ui";
+
 import SignInPage from "./page";
 
 describe("SignInPage", () => {
   afterEach(() => {
     localStorage.clear();
     nav.replace.mockReset();
+  });
+
+  it("says what happens to a request before anyone signs in", () => {
+    render(<SignInPage />);
+    expect(screen.getByText(/go to Google and Tavily/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", PRIVACY_URL);
   });
 
   it("accepts only a JWT-shaped development token and stores it", async () => {

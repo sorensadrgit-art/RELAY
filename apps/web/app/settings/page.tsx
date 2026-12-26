@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/Alert";
 import { exportData, getPreferences, getUsage, patchPreferences, requestDeletion, type UsageRead } from "@/lib/api";
 import { clearToken, getToken, ownerIdFromToken } from "@/lib/auth";
 import { applyPreferences, cachePreferences, type Preferences } from "@/lib/prefs";
-import { BUTTON, BUTTON_SECONDARY, PANEL } from "@/lib/ui";
+import { BUTTON, BUTTON_SECONDARY, PANEL, PRIVACY_URL } from "@/lib/ui";
 
 const REPO = "https://github.com/sorensadrgit-art/RELAY/issues";
 const PREF_ROWS: { key: keyof Preferences; label: string; description: string }[] = [
@@ -195,6 +195,10 @@ export default function SettingsPage() {
           Questions or problems: open an issue on the{" "}
           <a href={REPO} className="text-info underline" rel="noreferrer">
             RELAY repository
+          </a>
+          . What happens to your data:{" "}
+          <a href={PRIVACY_URL} className="text-info underline" rel="noreferrer">
+            Privacy notice
           </a>
           .
         </p>

@@ -29,6 +29,7 @@ from relay_api.settings import Settings
 from relay_api.telemetry import annotate, span
 from relay_worker.adapters.extract import extract_text, model_document, own_words
 from relay_worker.adapters.fetch import FetchError, FetchResult, safe_public_fetch
+from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.browser import BrowserAdapter, BrowserDenied, BrowserResult, BrowserStop
 from relay_worker.intent import apply_plan, context_and_answers
 from relay_worker.policy import (
@@ -39,7 +40,7 @@ from relay_worker.policy import (
     UrlPolicy,
     Usage,
 )
-from relay_worker.providers.model import Intent, ModelProvider
+from relay_worker.providers.model import Intent, MalformedOutput, ModelProvider, ProviderLimit
 from relay_worker.providers.search import SearchProvider
 from relay_worker.queue import Job, heartbeat
 from relay_worker.usage import UsageLedger, UsageTotals
@@ -69,6 +70,7 @@ STOP_CODES = frozenset(
         "POLICY_STEP_LIMIT",
         "NO_CANDIDATES",
         "POLICY_TOOL_DISABLED",
+        "PROVIDER_LIMIT",
     }
 )
 BLOCKED_MESSAGE = (
@@ -79,9 +81,15 @@ STOP_MESSAGES = {
     "POLICY_BUDGET": "The budget ran out before any page was read. Try a narrower request.",
     "POLICY_STEP_LIMIT": "RELAY hit its step limit before reading a page. Try a page address.",
     "POLICY_TOOL_DISABLED": "This capability is switched off right now. Try again later.",
+    "PROVIDER_LIMIT": "RELAY has used up its requests for now. Try again later.",
     "BROWSER_LOGIN": "This page needs a sign-in. RELAY never signs in; open the page yourself.",
     "BROWSER_CAPTCHA": "This page asks for a human check (CAPTCHA). Open it yourself to continue.",
     "BROWSER_PAYMENT": "This page asks for payment details. RELAY never enters payment details.",
+}
+_NOT_READ = "Could not read a page"
+_UNREAD = {
+    "FETCH_ROBOTS": "Skipped a page: its site asks automated readers to stay out",
+    "FETCH_BACKOFF": "Skipped a page: its site asked for a pause",
 }
 ledger = UsageLedger()
 _TERMINAL_FOR = {
@@ -100,6 +108,7 @@ class Deps:
     url_policy: UrlPolicy
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     transport: httpx.AsyncBaseTransport | None = None  # tests only; None means the network
+    rules: SiteRules | None = None  # robots.txt and pauses; build_deps always sets it
     browser: BrowserAdapter | None = None  # RELAY_BROWSER_ENABLED; None keeps the fetch-only flow
 
 
@@ -138,9 +147,15 @@ async def _run(engine: AsyncEngine, job: Job, deps: Deps, cancel: asyncio.Event)
         context, answers = await context_and_answers(conn, job.task_id)
     if intent is None:
         # No transaction is open while the model thinks (up to 20 s): Stop needs the task row.
-        proposed = await _unless_cancelled(
-            deps.model.propose_intent(run.objective, context, answers), cancel
-        )
+        proposed: Intent | MalformedOutput | None
+        try:
+            proposed = await _unless_cancelled(
+                deps.model.propose_intent(run.objective, context, answers), cancel
+            )
+        except ProviderLimit:
+            proposed = MalformedOutput(
+                raw="", code="PROVIDER_LIMIT", message=STOP_MESSAGES["PROVIDER_LIMIT"]
+            )
         async with engine.begin() as conn:
             if await _revoked(conn, job.task_id, cancel) or proposed is None:
                 return  # run_once ends a task that was asked to stop
@@ -226,7 +241,11 @@ async def _candidates(run: _Run, intent: Intent, deps: Deps) -> list[str]:
         if not urls:
             run.stop_code = "POLICY_TOOL_DISABLED"
         return urls
-    urls += await deps.search.candidates(run.objective, intent)
+    try:
+        urls += await deps.search.candidates(run.objective, intent)
+    except ProviderLimit:
+        if not urls:  # a page the person named can still be read
+            run.stop_code = "PROVIDER_LIMIT"
     return list(dict.fromkeys(urls))[:MAX_CANDIDATES]
 
 
@@ -324,7 +343,7 @@ async def _step(
                 conn,
                 run.task_id,
                 "task.step",
-                {"seq": seq, "text": "Could not read a page", "code": exc.code},
+                {"seq": seq, "text": _UNREAD.get(exc.code, _NOT_READ), "code": exc.code},
             )
         return
 
@@ -363,7 +382,14 @@ async def _step(
     document = "\n".join([body, *links])
     quality = classify_source(page.url_final, intent)
     sent = model_document(body, links, deps.settings.model_max_page_chars)
-    drafts = await deps.model.extract_claims(run.objective, intent, sent)
+    try:
+        drafts = await deps.model.extract_claims(run.objective, intent, sent)
+    except ProviderLimit:
+        run.stop_code = "PROVIDER_LIMIT"
+        async with engine.begin() as conn:
+            for unread in {action_id, page_action_id}:
+                await _set_action(conn, unread, "FAILED", {"code": run.stop_code})
+        return
     denied_urls = frozenset(
         {
             normalize(d.value, "url")
@@ -637,7 +663,9 @@ async def _fetch_or_cancel(
     requested; after a request the fetch gets CANCEL_GRACE_S to finish, then is
     force-closed."""
     fetch = asyncio.ensure_future(
-        safe_public_fetch(url, deps.url_policy, cancel=cancel, transport=deps.transport)
+        safe_public_fetch(
+            url, deps.url_policy, rules=deps.rules, cancel=cancel, transport=deps.transport
+        )
     )
     waiter = asyncio.ensure_future(cancel.wait())
     try:

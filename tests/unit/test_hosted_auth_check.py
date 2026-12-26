@@ -53,10 +53,24 @@ def _run(
         return int(exc.code or 0)
 
 
-def _healthy(request: httpx.Request) -> httpx.Response:
+def _jwks(request: httpx.Request) -> httpx.Response | None:
     if request.url.path.endswith("jwks.json"):
-        return httpx.Response(200, json={"keys": [{"kid": "k"}]})
-    return httpx.Response(200, json={"access_token": TOKEN})
+        return httpx.Response(200, json={"keys": [{"kid": "k", "alg": "ES256"}]})
+    return None
+
+
+def _healthy(request: httpx.Request) -> httpx.Response:
+    return _jwks(request) or httpx.Response(200, json={"access_token": TOKEN})
+
+
+def _off(code: str) -> Callable[[httpx.Request], httpx.Response]:
+    return lambda r: _jwks(r) or httpx.Response(422, json={"code": 422, "error_code": code})
+
+
+def _symmetric(request: httpx.Request) -> httpx.Response:
+    if request.url.path.endswith("jwks.json"):
+        return httpx.Response(200, json={"keys": [{"kid": "k", "alg": "HS256"}]})
+    return _off("anonymous_provider_disabled")(request)
 
 
 def _refused(_: httpx.Request) -> httpx.Response:
@@ -68,13 +82,19 @@ def _denied(reason: str) -> ApiError:
 
 
 def _good(token: str) -> Any:
-    if token != TOKEN:
-        raise _denied("InvalidSignatureError")
-    return SimpleNamespace(role="user", owner_id=uuid.uuid4())
+    raise _denied("AnonymousSignIn" if token == TOKEN else "InvalidSignatureError")
 
 
 def _accepts_everything(_: str) -> Any:
     return SimpleNamespace(role="user", owner_id=uuid.uuid4())
+
+
+def _accepts_anonymous(token: str) -> Any:
+    return _accepts_everything(token) if token == TOKEN else _good(token)
+
+
+def _accepts_forgeries(token: str) -> Any:
+    return _good(token) if token == TOKEN else _accepts_everything(token)
 
 
 def _keys_unreachable(_: str) -> Any:
@@ -90,13 +110,22 @@ def _rejects_everything(_: str) -> Any:
     [
         (_healthy, _good, 0),
         (_healthy, _accepts_everything, 1),
+        (_healthy, _accepts_anonymous, 1),
+        (_healthy, _accepts_forgeries, 1),
+        # The owner's setting: nobody can sign in without an invitation. Not a failure.
+        (_off("anonymous_provider_disabled"), _good, 0),
+        (_off("signup_disabled"), _good, 0),
+        (_off("anonymous_provider_disabled"), _accepts_forgeries, 1),
+        (_off("anonymous_provider_disabled"), _keys_unreachable, 75),
+        (_symmetric, _good, 1),
         (_healthy, _rejects_everything, 1),
         (_healthy, _keys_unreachable, 75),
         (_refused, _good, 75),
         (lambda _: httpx.Response(503), _good, 75),
         (lambda _: httpx.Response(540), _good, 75),  # a paused Supabase project
         (lambda _: httpx.Response(429), _good, 75),
-        (lambda _: httpx.Response(422), _good, 1),  # anonymous sign-ins turned off
+        (lambda _: httpx.Response(422), _good, 1),  # refused for a reason we do not know
+        (_off("captcha_failed"), _good, 1),
     ],
 )
 def test_only_an_unreachable_issuer_is_excused(

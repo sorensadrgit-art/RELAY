@@ -31,6 +31,7 @@ WORKER_PASSWORD = "relay_worker_test"
 APP_TABLES = (
     "daily_task_counts",
     "daily_task_totals",
+    "provider_usage",
     "saved_receipts",
     "context_artifacts",
     "usage_ledger",

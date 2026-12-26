@@ -134,6 +134,7 @@ APP_TABLES = (
     "feature_flags",
     "daily_task_counts",
     "daily_task_totals",
+    "provider_usage",
 )
 
 

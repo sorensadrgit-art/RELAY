@@ -65,6 +65,19 @@ def test_unsigned_token_rejected_401(client: TestClient, dev_keys: DevKeys) -> N
     _assert_unauthenticated(_get(client, forged_token(standard_claims(), "none")))
 
 
+@pytest.mark.parametrize("claim", [True, "true", 1])
+def test_an_anonymous_sign_in_401(client: TestClient, mint_token: MintToken, claim: object) -> None:
+    response = _get(client, mint_token(extra={"is_anonymous": claim}))
+    _assert_unauthenticated(response)
+    assert response.json()["details"]["reason"] == "AnonymousSignIn"
+
+
+def test_a_token_that_says_it_is_not_anonymous_is_fine(
+    client: TestClient, mint_token: MintToken
+) -> None:
+    assert _get(client, mint_token(extra={"is_anonymous": False})).status_code == 200
+
+
 def test_garbage_token_401(client: TestClient) -> None:
     _assert_unauthenticated(_get(client, "not.a.jwt"))
 

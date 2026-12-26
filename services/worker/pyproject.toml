@@ -6,6 +6,7 @@ requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28",
     "playwright>=1.66,<2",
+    "protego>=0.7,<1",
     "relay-api",
     "trafilatura>=2.4,<3",
 ]

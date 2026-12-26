@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from relay_api.settings import Settings
+from relay_worker.adapters.fetch import AGENT, BUSY, USER_AGENT
+from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.policy import UrlPolicy
 
 STOP_CODES = ("BROWSER_LOGIN", "BROWSER_CAPTCHA", "BROWSER_PAYMENT")
@@ -102,13 +104,22 @@ async def run_child_process(
 
 
 class BrowserAdapter:
-    def __init__(self, settings: Settings, url_policy: UrlPolicy, spawn: Spawn = run_child_process):
+    def __init__(
+        self,
+        settings: Settings,
+        url_policy: UrlPolicy,
+        spawn: Spawn = run_child_process,
+        rules: SiteRules | None = None,
+    ) -> None:
         self._s = settings
         self._policy = url_policy
         self._spawn = spawn
+        self._rules = rules
 
     async def visit(self, url: str, *, deadline_s: float, cancel: asyncio.Event) -> BrowserResult:
         target = await self._policy.resolve_and_check(url)  # PolicyDenied propagates
+        if self._rules is not None and self._rules.paused(target.host):
+            raise BrowserDenied("FETCH_BACKOFF")
         pinned = f"[{target.ip}]" if ":" in target.ip else target.ip
         budget = max(min(deadline_s, self._s.browser_time_s), 0)
         deadline_ms = int(budget * 1000)
@@ -120,6 +131,10 @@ class BrowserAdapter:
             "pinned": pinned,
             "deadline_ms": deadline_ms,
             "executable": self._s.browser_executable,
+            "agent": AGENT,
+            "user_agent": USER_AGENT,
+            # The fetch before this visit has read them. Every request of the page is checked.
+            "robots": self._rules.texts(target.host) if self._rules is not None else None,
             "port": target.port,
         }
         job = asyncio.ensure_future(
@@ -138,6 +153,11 @@ class BrowserAdapter:
             result = job.result()
         finally:
             waiter.cancel()
+        if self._rules is not None:
+            for retry_after in result.get("busy") or []:
+                self._rules.busy(target.host, str(retry_after))
+        if result.get("status") in BUSY:  # the page itself: an error text, not its content
+            raise BrowserDenied("FETCH_BACKOFF")
         if not result.get("ok"):
             raise BrowserDenied(str(result.get("code") or "BROWSER_FAILED"))
         try:

@@ -4,7 +4,7 @@ import pytest
 
 from .conftest import Host
 
-Run = Callable[[str], dict[str, object]]
+Run = Callable[..., dict[str, object]]
 pytestmark = pytest.mark.browser  # here, not in conftest, so -m "not browser" deselects the suite
 
 
@@ -77,3 +77,41 @@ def test_hidden_password_field_is_not_a_signal(run_child: Run) -> None:
 def test_rendered_text_is_capped(run_child: Run) -> None:
     r = run_child("/huge")
     assert r["ok"] is True and len(str(r["text"])) <= 5_000_000
+
+
+RULES = {"http": "User-agent: *\nDisallow: /private"}
+
+
+def test_page_scripts_and_images_stay_out_of_what_robots_txt_excludes(
+    run_child: Run, host: Host
+) -> None:
+    r = run_child("/asks-for-private", RULES)
+    assert r["ok"] is True and "Public text" in str(r["text"])
+    assert {path for _, _, path in host.log} == {"/asks-for-private", "/open"}
+
+
+def test_a_page_cannot_lead_the_browser_into_an_excluded_page(run_child: Run, host: Host) -> None:
+    r = run_child("/goes-to-private", RULES)
+    assert "/private/page" not in {path for _, _, path in host.log}
+    assert "/private" not in str(r.get("url_final"))
+
+
+def test_a_redirect_into_an_excluded_page_is_not_read(run_child: Run) -> None:
+    r = run_child("/to-private", RULES)
+    assert r == {"ok": False, "code": "BROWSER_ROBOTS", "busy": []}
+
+
+def test_a_scheme_without_known_rules_is_not_opened(run_child: Run, host: Host) -> None:
+    r = run_child("/plain", {"https": "User-agent: *\nAllow: /"})
+    assert (r["ok"], r["code"], host.log) == (False, "BROWSER_ROBOTS", [])
+
+
+def test_a_busy_answer_to_any_request_is_reported(run_child: Run) -> None:
+    assert run_child("/calls-busy")["busy"] == ["900"]
+    assert run_child("/plain")["busy"] == []
+
+
+def test_nothing_more_is_asked_of_a_host_that_said_it_is_busy(run_child: Run, host: Host) -> None:
+    r = run_child("/asks-again")
+    assert "Public text" in str(r["text"])
+    assert [path for _, _, path in host.log] == ["/asks-again", "/busy/900"]

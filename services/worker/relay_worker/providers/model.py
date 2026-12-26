@@ -4,6 +4,7 @@ hash fallback, so tests and demos never call a live model."""
 
 import hashlib
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -37,6 +38,15 @@ class ClaimDraft(BaseModel):
 @dataclass(frozen=True)
 class MalformedOutput:
     raw: str  # kept for diagnostics only; never written to events or logs
+    code: str = "MODEL_OUTPUT_INVALID"  # this and the message are what the person sees
+    message: str = "The model returned an unusable plan"
+
+
+class ProviderLimit(Exception):
+    """RELAY's own limit for a provider is reached (relay_worker/quota.py): nothing was sent."""
+
+
+Take = Callable[[], Awaitable[bool]]  # counts one request; False means the limit is reached
 
 
 class ModelProvider(Protocol):

@@ -43,7 +43,7 @@ alike). What some of them carry inside is in the next table.
 | next | `@vercel/og`: MPL-2.0; many smaller libraries, each with its LICENSE file | web app |
 | playwright | a Node.js binary with its own list of licences | worker (browser off) |
 
-## Python: API and worker (52)
+## Python: API and worker (53)
 
 | package | version | declared licence |
 |---|---|---|
@@ -79,6 +79,7 @@ alike). What some of them carry inside is in the next table.
 | [opentelemetry-sdk](https://pypi.org/project/opentelemetry-sdk/1.46.2/) | 1.46.2 | Apache-2.0 |
 | [opentelemetry-semantic-conventions](https://pypi.org/project/opentelemetry-semantic-conventions/0.67b2/) | 0.67b2 | Apache-2.0 |
 | [playwright](https://pypi.org/project/playwright/1.66.1/) | 1.66.1 | Apache-2.0 |
+| [protego](https://pypi.org/project/protego/0.7.0/) | 0.7.0 | BSD-3-Clause |
 | [protobuf](https://pypi.org/project/protobuf/7.37.1/) | 7.37.1 | BSD-3-Clause |
 | [pycparser](https://pypi.org/project/pycparser/3.12/) | 3.12 | BSD-3-Clause |
 | [pydantic](https://pypi.org/project/pydantic/2.14.4/) | 2.14.4 | MIT |

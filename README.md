@@ -44,7 +44,7 @@ RELAY_DATABASE_URL=postgresql+asyncpg://user:pw@localhost:5432/relay_dev scripts
 
 Integration tests **skip** when `RELAY_DATABASE_URL` is unset. A skipped integration suite is not a pass; the CI job `integration` fails on any skip. The required status check is the `tests-ok` job, which aggregates every job explicitly.
 
-All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). The two daily task limits (`RELAY_DAILY_TASKS_PER_PERSON`, `RELAY_DAILY_TASKS_TOTAL`) are off until the owner sets a number. Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls. Live free-tier providers exist behind `RELAY_MODEL_PROVIDER=gemini` (+ `RELAY_GEMINI_API_KEY`) and `RELAY_SEARCH_PROVIDER=tavily` (+ `RELAY_TAVILY_API_KEY`); the worker refuses to start with a live provider and no key.
+All runtime flags are `RELAY_*` environment variables (see `services/api/relay_api/settings.py`). In `staging` and `prod` the owner's limits apply (5 tasks a day per person, 25 for everyone, 400 Gemini requests a day, 900 Tavily credits a month; [docs/RUNBOOK.md](docs/RUNBOOK.md), "Limits"). RELAY reads pages as `RELAYBot` and follows `robots.txt` ([docs/BOT.md](docs/BOT.md)); what happens to people's data is in [docs/PRIVACY.md](docs/PRIVACY.md). Defaults are offline: mock model, fixture search, browser disabled, no live providers, no paid calls. Live free-tier providers exist behind `RELAY_MODEL_PROVIDER=gemini` (+ `RELAY_GEMINI_API_KEY`) and `RELAY_SEARCH_PROVIDER=tavily` (+ `RELAY_TAVILY_API_KEY`); the worker refuses to start with a live provider and no key.
 
 ### Operations (Plan 5)
 
