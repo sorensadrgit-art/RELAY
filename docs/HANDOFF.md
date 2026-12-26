@@ -345,14 +345,27 @@ This report names the claims, so most causes are read off it. What was fixed, te
 4. **Pages wasted**: one page read twice, PDFs, no replacement for a page that refused. Ten results
    instead of five (the same one credit), each page once, up to six tried for three read.
 5. **The model guessed the site wrong**: a site named after the institution (woodmeremuseum.org)
-   counts as its own when nothing on the guessed one answers. Known limit: a lookalike domain made
+   counts as its own when nothing on the guessed one answers, if it carries every distinctive word. Known limit: a lookalike domain made
    only of the institution's words would pass.
 6. Phone numbers in letters (1-855-411-CFPB) and addresses with an added comma.
 7. **The scorer** rejected right answers: `compare-11`, `compare-18` ("museum" made a price the other
    museum's), `find-4` (hours that name the days) and `extract-6` (its fact is now named after the
    self-guided tour the question asks for; the value is unchanged). The reported scores stay.
 
-**Open:** the five NAVIGATE pages (`navigate-2`, `-4`, `-13`, `-23`, `-24`) wait for someone to read them.
+**The five NAVIGATE pages were read** on 2026-12-26 on the owner's go, and recorded under `checked`:
+
+| case | page given | answers? | why |
+|---|---|---|---|
+| `navigate-2` | pleasetouchmuseum.org/pricing-tickets | no | prices, but hours only for today, in the banner; the question asks for both. A close call the owner may overrule |
+| `navigate-4` | nps.gov/vafo | no | the park's front page: no hours |
+| `navigate-13` | archives.gov/dc-metro/washington, now archives.gov/dc | no | the research room's hours; for the museum it points to the museum's site |
+| `navigate-23` | cdph.ca.gov/chsi/vital-records-... | **yes** | form, payment ($31.00) and postal address |
+| `navigate-24` | supremecourt.gov/visiting/hoursanddirections.aspx | **yes** | "Monday - Friday 9 a.m. - 3 p.m." |
+
+By the owner's rule the second run therefore reads **45/100 and 8 false VERIFIED**; as reported by
+its own scorer it stays 43 and 10.
+
+**Open:**
 Own current pages that disagree still confirm nothing (a guess from the log: up to 15 cases had
 this, some now settled by 3). Sites that refuse stay unread. The set has now been looked at twice.
 

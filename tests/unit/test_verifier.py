@@ -2002,6 +2002,11 @@ def test_plain_free_wordings_keep_every_limit(where: tuple[str, str, str], quote
         ("An annual pass is required.", False),
         ("Free with an annual pass.", False),
         ("Buy a pass at the desk.", False),
+        ("Access is restricted to annual pass owners.", False),
+        ("Entry is limited to annual pass owners, and annual passes are sold here.", False),
+        ("Annual passes are available to members.", False),
+        ("Buy an annual pass to enter.", False),
+        ("The annual pass is for sale online.", True),
     ],
 )
 def test_a_pass_on_sale_is_not_a_condition(after: str, expected: bool) -> None:
@@ -2095,6 +2100,24 @@ def test_a_phone_number_spelled_with_letters(value: str, page: str, expected: bo
     ev = evidence(page)
     [v] = verify([claim("cfpb_phone", value, ev)], ev, docs={DOC_SHA: page})
     assert v.supported is expected
+
+
+def test_a_number_given_twice_with_and_without_the_country_code() -> None:
+    page = "Call (855) 411-CFPB (1-855-411-2372)"
+    ev = evidence(page)
+    [v] = verify([claim("cfpb_phone", page[5:], ev)], ev, docs={DOC_SHA: page})
+    assert v.supported
+    assert same_fact_key(page[5:], "phone") == same_fact_key("855-411-2372", "phone")
+
+
+@pytest.mark.parametrize("site", ["newmuseum.org", "yorkmuseum.org", "cityofnewmuseum.org"])
+def test_a_site_with_part_of_the_name_is_another_institution(site: str) -> None:
+    confirmed, _ = _receipt(
+        [(f"https://{site}/visit", "$25", "Adults $25")],
+        field="museum_of_the_city_of_new_york_adult_fee",
+        origins=("https://www.mcny.org",),
+    )
+    assert confirmed == []
 
 
 def test_one_phone_number_in_letters_and_digits_is_one_answer() -> None:

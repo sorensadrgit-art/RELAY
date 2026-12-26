@@ -141,11 +141,14 @@ def _score(
                 if k not in facts and _matches(v, want, kind, field) and not _other_line(k, field)
             }
         if kind == "text" and (due := _opening(want)) and due.days and not due.times:
-            # "Which days is it open?" is answered by hours that name the days.
+            # "Which days is it open?" is answered by hours that name the days, when they are the
+            # hours asked for: not a tour's or the restaurant's.
             near |= {
                 k: v
-                for k, v in confirmed.items()
-                if k not in facts and "hours" in _identity(k) and _matches(v, want, kind, field)
+                for f, hours in facts.items()
+                if "hours" in _identity(f)
+                for k, v in _same_identity(f, confirmed, facts).items()
+                if _matches(v, hours, "text", f) and _matches(v, want, kind, field)
             }
         # A street address is often called the location. A vaguer one ("Center City") is no
         # answer and no contradiction.

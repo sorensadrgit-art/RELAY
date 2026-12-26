@@ -182,7 +182,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.pleasetouchmuseum.org/visit/"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.pleasetouchmuseum.org/pricing-tickets/",
+          "answers": false,
+          "quote": "General Admission Adult/Child $24; \"Please Touch Museum is open today from 9 AM to 4:30 PM.\" (prices, but hours for the day of the visit only)",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -218,7 +226,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.nps.gov/vafo/planyourvisit/hours.htm"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.nps.gov/vafo/",
+          "answers": false,
+          "quote": "No hours on the page; it describes the park: \"Refuge. Resolve. Renewal.\"",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -926,7 +942,15 @@
       ],
       "confirmed": {
         "destination_url": "https://museum.archives.gov/visit"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.archives.gov/dc-metro/washington/",
+          "answers": false,
+          "quote": "Museum and Rotunda Hours: \"Please see the National Archives Museum website for the latest information.\" (hours of the research room only)",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -1692,7 +1716,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.cdph.ca.gov/Programs/CHSI/Pages/Vital-Records-Obtaining-Certified-Copies-of-Birth-Records.aspx"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://cdph.ca.gov/chsi/vital-records-obtaining-certified-copies-of-birth-records/",
+          "answers": true,
+          "quote": "Please submit the following for a mail in request: Application for Certified Copy of Birth Record (VS 111) form; Check/Money Order for $31.00 per copy, payable to \"CDPH-VR\"",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {
@@ -1710,7 +1742,15 @@
       ],
       "confirmed": {
         "destination_url": "https://www.supremecourt.gov/visiting/visiting.aspx"
-      }
+      },
+      "checked": [
+        {
+          "url": "https://www.supremecourt.gov/visiting/hoursanddirections.aspx",
+          "answers": true,
+          "quote": "Monday – Friday 9 a.m. – 3 p.m. Closed on Saturday, Sunday, and Federal Holidays",
+          "as_of": "2026-12-26"
+        }
+      ]
     }
   },
   {

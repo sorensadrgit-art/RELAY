@@ -1636,8 +1636,12 @@ def test_hours_that_name_the_days_answer_which_days() -> None:
     }
     right = {"zoo_hours": "Thursday through Monday from 9:30 AM to 3 PM"}
     assert score(case, "VERIFIED", right, None).correct
+    assert score(case, "VERIFIED", {"hours": right["zoo_hours"]}, None).correct
     for value in ("Friday through Monday from 9:30 AM to 3 PM", "9:30 AM to 3 PM"):
         assert not score(case, "VERIFIED", {"zoo_hours": value}, None).correct
+    for name in ("private_tour_hours", "restaurant_hours"):
+        said = {"hours": "9:30 AM to 3 PM", name: "Thursday through Monday"}
+        assert score(case, "VERIFIED", said, None).reason == "missing: days_open"
 
 
 def test_a_rejected_quote_is_shown_in_the_report() -> None:

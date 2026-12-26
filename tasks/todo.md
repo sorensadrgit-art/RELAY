@@ -251,7 +251,7 @@ Next, in this order:
 - [x] What the second run showed, fixed offline and test-first: plain wordings of "free", "where do I" asking for the fact, old and group pages, pages read twice, a wrongly guessed site, phone numbers in letters, four right answers the scorer rejected. Details in docs/HANDOFF.md, "Second live score"
 - [ ] Owner: go for a third live run, after these fixes are merged
 - [x] Owner (2026-12-26): another page of the right site is right if it answers. In the scorer: open until a person has read it
-- [ ] Read the pages that wait for a check and record them under `checked`
+- [x] The five NAVIGATE pages of the second run read on the owner's go (2026-12-26): `navigate-23` and `-24` answer, `-2`, `-4` and `-13` do not. By the owner's rule that run reads 45/100 and 8 false VERIFIED
 - [ ] New held-out cases nobody has tuned on, before the gate is closed (reading real pages needs the owner's go)
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 

@@ -48,3 +48,8 @@ def test_each_page_once_documents_never_and_old_pages_last() -> None:
         "https://fi.edu/en/groups",
         "https://fi.edu/press/prices",
     ]
+
+
+def test_paths_that_differ_in_case_are_different_pages() -> None:
+    urls = ["https://museum.example/visit", "https://Museum.example/Visit"]
+    assert worth_reading(urls, 2026) == urls

@@ -134,6 +134,11 @@ class Receipt(BaseModel):
     blocked_code: str | None = None
 
 
+def _national(phone: str) -> str:
+    digits = re.sub(r"\D", "", phone)
+    return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits
+
+
 def normalize(value: str, kind: Kind) -> str:
     text = re.sub(r"\s+", " ", value).strip().lower().replace("–", "-").replace("—", "-")
     if kind == "date":
@@ -162,9 +167,9 @@ def normalize(value: str, kind: Kind) -> str:
     if kind == "phone":
         text = _dialled(value)
         phones = _PHONE_RE.findall(text)  # "717-412-5300 ext. 5" is that number
-        numbers = {re.sub(r"\D", "", p) for p in phones or [text]}  # once in digits, once spelled
-        digits = numbers.pop() if len(numbers) == 1 else re.sub(r"\D", "", text)
-        return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits
+        # Given twice, in digits and spelled, or with and without the 1, it is one number.
+        numbers = {_national(p) for p in phones or [text]}
+        return numbers.pop() if len(numbers) == 1 else _national(text)
     return text
 
 
@@ -476,10 +481,14 @@ def _named_after(url: str, field: str) -> bool:
     """The site's name is made of the institution's own words: woodmeremuseum.org for
     woodmere_art_museum_adult_fee. Then it is their site, whatever address the model knew."""
     label = ((urlsplit(url).hostname or "").lower().split(".")[-2:] or [""])[0].replace("-", "")
-    own = [w for w in names_in(field) if len(w) > 2]
-    words = [*own, *(w for w in field.lower().split("_") if w in _KINDS_OF_PLACE)]
+    own = names_in(field)
+    words = [
+        *(w for w in own if len(w) > 2),
+        *(w for w in field.lower().split("_") if w in _KINDS_OF_PLACE),
+    ]
     made = re.fullmatch(rf"(?:the)?(?:{'|'.join(map(re.escape, words))}){{2,}}", label)
-    return bool(own) and made is not None and any(w in label for w in own)
+    # Every one of them: newmuseum.org is not the Museum of the City of New York.
+    return bool(own) and made is not None and all(w in label for w in own)
 
 
 _KINDS_OF_PLACE = frozenset("museum museums art arts center institute national park zoo".split())

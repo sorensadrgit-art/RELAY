@@ -117,13 +117,12 @@ _AGE_IN_WORDS = re.compile(
     r"(?= (?:(?:and|or|&) (?:under|younger|over|older|up)|years?)\b)",
     re.IGNORECASE,
 )
-# A pass that is on sale says nothing about who pays; one that is needed does.
+# The whole sentence says that a pass is on sale, and nothing about who pays without one.
 _PASS_ON_SALE = re.compile(
-    r"\b(?:america the beautiful|national parks?|interagency|annual|senior|access|military)\b"
-    r"[^.;!?]{0,60}?\bpass(?:es)?\b(?! ?holder)"
-)
-_PASS_NEEDED = re.compile(
-    r"\b(?:requir\w*|need\w*|with|must|show|present|valid|only|holders?|free|if|unless)\b"
+    r"\s*(?:the |an? |our )?(?:(?:america the beautiful|national parks?|interagency|annual|senior|"
+    r"access|military)(?:,? (?:and |or )?)?){1,4} ?pass(?:es)? (?:is|are|can be|may be) "
+    r"(?:also )?(?:sold|bought|purchased|available|for sale)"
+    r"(?: (?:here|online|at|in|the|our|visitors?|center|desk|store|shop|gate|entrance))*\s*[.!]?"
 )
 # Harmless in another clause of the same sentence: "donations welcome", "tickets not required".
 _ASIDE = _words(
@@ -476,8 +475,8 @@ class _Fee:
         if _is_hours(sentence) or _MONEY.search(sentence):
             return False
         plain = _PLAIN_PHRASES.sub(" ", sentence)
-        if not _PASS_NEEDED.search(plain):
-            plain = _PASS_ON_SALE.sub(" ", plain)
+        if _PASS_ON_SALE.fullmatch(plain):
+            return False
         # "For seniors." may head the statement; "bring the children" in a longer one does not.
         tokens = _tokens(plain)
         foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))

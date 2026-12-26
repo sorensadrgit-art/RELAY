@@ -41,7 +41,7 @@ def _key(url: str) -> str:
     parts = urlsplit(url)
     host = (parts.hostname or "").removeprefix("www.")
     query = "&".join(p for p in parts.query.split("&") if p and not TRACKING.match(p))
-    return f"{host}{parts.path.rstrip('/').lower()}?{query}"
+    return f"{host}{parts.path.rstrip('/')}?{query}"
 
 
 def worth_reading(urls: Iterable[str], year: int) -> list[str]:
