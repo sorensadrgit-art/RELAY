@@ -7,20 +7,15 @@ malformed body yields no candidates; `failures` counts why, so an outage or a us
 logged. Free tier: 1,000 credits a month, one credit per basic search."""
 
 from collections import Counter
-from urllib.parse import urlsplit
+from itertools import zip_longest
 
 import httpx
 
-from relay_worker.providers.model import Intent, ProviderLimit, Take
+from relay_worker.providers.model import Intent, ProviderLimit, Take, origin_host
 
 ENDPOINT = "https://api.tavily.com/search"
-
-
-def _domain(origin: str) -> str | None:
-    try:
-        return urlsplit(origin).hostname or origin
-    except ValueError:  # the model made it up: "http://[your-site]"
-        return None
+MAX_SEARCHES = 2  # credits a comparison may spend
+MAX_QUERY_CHARS = 200
 
 
 class TavilySearchProvider:
@@ -39,8 +34,27 @@ class TavilySearchProvider:
         self.failures: Counter[str] = Counter()
 
     async def candidates(self, objective: str, intent: Intent) -> list[str]:
-        body: dict[str, object] = {"query": objective, "max_results": self._max}
-        domains = [d for o in intent.allowed_origins if (d := _domain(o))]
+        """One search, or one for each side of a comparison, taking turns: a single search for
+        two institutions often returns pages of only one. When the official sites have nothing,
+        the model may have guessed them wrong, so the whole web is asked once."""
+        sides = [s.strip()[:MAX_QUERY_CHARS] for s in intent.searches if s.strip()][:MAX_SEARCHES]
+        queries = sides if intent.task_type == "COMPARE" and len(sides) > 1 else [objective]
+        domains = [d for o in intent.allowed_origins if (d := origin_host(o))]
+        found: list[list[str]] = []
+        failed = self.failures.total()
+        try:
+            for query in queries:
+                found.append(await self._search(query, domains))
+            if domains and not any(found) and self.failures.total() == failed:
+                found.append(await self._search(objective, []))
+        except ProviderLimit:
+            if not any(found):
+                raise
+        turns = (url for turn in zip_longest(*found) for url in turn if url)
+        return list(dict.fromkeys(turns))[: self._max]
+
+    async def _search(self, query: str, domains: list[str]) -> list[str]:
+        body: dict[str, object] = {"query": query, "max_results": self._max}
         if domains:
             body["include_domains"] = domains
         if self._take is not None and not await self._take():

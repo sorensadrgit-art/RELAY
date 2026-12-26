@@ -191,3 +191,36 @@ async def test_pages_that_could_not_be_read_are_reported_and_each_case_is_listed
     listed = [line.strip() for line in report.split("## Cases")[1].splitlines() if line.strip()]
     assert [line.split(":")[0] for line in listed] == [c["id"] for c in SAMPLE]
     assert "http 403" in listed[2] and listed[2].split(": ")[1].startswith("FAIL")
+
+
+async def test_a_failed_case_says_in_the_report_what_was_asked_confirmed_and_read(
+    monkeypatch: pytest.MonkeyPatch, admin_url: str, tmp_path: Path
+) -> None:
+    """The first live run said only "missing: ...", so its causes had to be guessed."""
+
+    def gemini(case: dict[str, Any]) -> Handler:
+        answer = _perfect(case)
+
+        def reply(request: httpx.Request) -> httpx.Response:
+            sent = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+            if "<<<PAGE\n" not in sent:
+                return answer(request)
+            claims = [
+                {"field": f, "value": "9 Made Up Lane", "excerpt": "Plan ahead"}
+                for f in case["expect"]["confirmed"]
+            ]
+            part = {"text": json.dumps({"claims": claims})}
+            return httpx.Response(200, json={"candidates": [{"content": {"parts": [part]}}]})
+
+        return reply
+
+    report = await _rehearse(monkeypatch, admin_url, tmp_path / "heldout.md", gemini)
+    lines = [line for line in report.splitlines() if ": FAIL (" in line]
+    assert len(lines) == len(SAMPLE)
+    for case, line in zip(SAMPLE, lines, strict=True):
+        field = next(iter(case["expect"]["confirmed"]))
+        assert "| asked " in line and field in line.split("| asked ")[1]
+        assert "confirmed nothing; unconfirmed " in line
+        why = "destination not public" if field == "destination_url" else "value not in excerpt"
+        assert "='9 Made Up Lane' (" in line and f"{why})" in line
+        assert f"read {case['sources'][0].split('?')[0]}"[:30] in line

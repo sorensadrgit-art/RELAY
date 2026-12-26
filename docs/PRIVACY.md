@@ -13,7 +13,7 @@ information into a request.**
 | service | what it gets | why |
 |---|---|---|
 | Google, Gemini API | your request, a page address you add, your answers to RELAY's questions, and the text of the public pages RELAY reads for you | to understand the request and find the facts on the page |
-| Tavily | your request, and the names of websites to search in | to find pages |
+| Tavily | your request, or searches made from it, and the names of websites to search in | to find pages |
 | Supabase | your sign-in: email address and account id | to know who you are |
 | the websites RELAY reads | the address of the page and RELAY's name ([BOT.md](BOT.md)); nothing about you, unless your request names it and it ends up in a page address | to read the page |
 

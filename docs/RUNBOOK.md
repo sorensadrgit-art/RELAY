@@ -152,9 +152,9 @@ What the owner decided and still has to switch by hand is in [OWNER_SETTINGS.md]
 
 ## The live benchmark (one run, by hand)
 
-Not before the owner has confirmed the three items under "Unblock checklist" in
+Not before the owner has given a go for that run, see "Before the next live run" in
 [HANDOFF.md](HANDOFF.md). The procedure, the abort criteria and how to read the result are there
-under "First real score". In short: `scripts/benchmark.py --plan <requests/min> <tokens/min>
+under "Live run: how to start and read it". In short: `scripts/benchmark.py --plan <requests/min> <tokens/min>
 <requests left today>` prints the start command; start one run on `main`; it stops itself when a
 key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means there is no score.
 
@@ -179,7 +179,7 @@ key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means 
 | unit / integration / browser / web / e2e green | required check `tests-ok` | CI |
 | zero false VERIFIED | 0 on the 13 fixture cases | `benchmark.md` artifact |
 | adversarial inventory ≥ 20 real tests | 33 | `scripts/benchmark.py --adversarial` |
-| ≥ 90% correct held-out, ≥ 95% claim correctness | the complete 100-case set at the 30/25/25/20 mix in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in the `Live benchmark` workflow, started by hand; **not measured yet** (Gemini 402, see HANDOFF "Unblock checklist"); fails that run on a false VERIFIED; requiring it before a merge is an owner decision after the first real score | `Live benchmark` workflow, `heldout` artifact |
+| ≥ 90% correct held-out, ≥ 95% claim correctness | the complete 100-case set at the 30/25/25/20 mix in `benchmark/heldout.json`; `scripts/benchmark.py --live` runs in the `Live benchmark` workflow, started by hand; **missed in the first real run** (34/100, claims 74/80, 5 false VERIFIED; see HANDOFF "First live score"); fails that run on a false VERIFIED; requiring it before a merge is an owner decision | `Live benchmark` workflow, `heldout` artifact |
 | p50 ≤ 15 s, p95 ≤ 60 s simple task | fixture latency in `benchmark.md`; e2e p50 gate green | CI |
 | progress event ≤ 2 s, stop ack ≤ 2 s | met | e2e latency step |
 | cost ledger | reserved cents per case in `benchmark.md` (mock model) | CI |
@@ -188,6 +188,6 @@ key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means 
 | staging on a persistent host behind TLS | not done: needs a host | owner |
 | staging `.env` carries `RELAY_JWT_ROLE_CLAIM` and the provider settings | compose forwards them with safe defaults (`role`, `mock`, `fixture`) | `deploy/staging/.env.example` |
 | hosted issuer verification (Supabase JWKS, role claim path, tamper/HS256 rejected) | checked on every CI run: a failed check fails CI, an unreachable issuer only leaves a warning. While the project still allows anonymous sign-ins, each run creates one guest and checks that RELAY turns it away; with them off, no real token is tested | `hosted-auth` job |
-| live provider smoke (Gemini intent + grounded extraction, Tavily search) | Tavily passes; Gemini fails on 402 until the key is replaced. Started by hand only; a failed smoke stops it before the benchmark | `Live benchmark` workflow |
+| live provider smoke (Gemini intent + grounded extraction, Tavily search) | both pass (run 51904142853). Started by hand only; a failed smoke stops it before the benchmark | `Live benchmark` workflow |
 | independent review of high-risk changes | per plan, in each evidence report | docs/evidence |
 | human approval before deploy | required | owner |

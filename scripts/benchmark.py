@@ -43,6 +43,7 @@ from relay_worker.benchmark import (
     Ran,
     check_inventory,
     drive,
+    explain,
     live_plan,
     score,
     summarize,
@@ -187,7 +188,7 @@ async def run(
         async with admin.connect() as conn:
             receipt = (
                 await conn.execute(
-                    text("SELECT status, confirmed FROM receipts WHERE task_id = :t"),
+                    text("SELECT status, confirmed, uncertain FROM receipts WHERE task_id = :t"),
                     {"t": tid},
                 )
             ).one_or_none()
@@ -221,6 +222,17 @@ async def run(
                     {"t": tid},
                 )
             )
+            asked = await conn.scalar(
+                text("SELECT intent -> 'success_predicate' FROM tasks WHERE id = :t"), {"t": tid}
+            )
+            read = await conn.scalars(
+                text(
+                    "SELECT result ->> 'url_final' FROM tool_actions WHERE task_id = :t "
+                    "AND state = 'COMPLETED' ORDER BY seq"
+                ),
+                {"t": tid},
+            )
+            pages = [str(url) for url in read]
             if receipt is None:  # BLOCKED / NEEDS_INPUT write no receipt: read the task
                 state = await conn.scalar(text("SELECT state FROM tasks WHERE id = :t"), {"t": tid})
         status = receipt.status if receipt else "CRASHED" if crash else str(state)
@@ -242,6 +254,9 @@ async def run(
         why += f"; {cut} page(s) cut to fit the model" if cut else ""
         why += f"; not read: {', '.join(not_read)}" if not_read else ""
         case_lines.append(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})")
+        if live and receipt and not outcome.correct:
+            found = explain(asked or [], receipt.confirmed, receipt.uncertain, pages)
+            case_lines[-1] += f" | {found}"
         # flushed per case: a killed run must not take its log lines with it
         print(case_lines[-1], flush=True)
         return Ran(int(getattr(deps.model, "calls", 0)), input_tokens[-1], tuple(failed))

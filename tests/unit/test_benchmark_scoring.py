@@ -14,6 +14,7 @@ from relay_worker.benchmark import (
     Ran,
     check_inventory,
     drive,
+    explain,
     live_plan,
     pace_delay,
     score,
@@ -1471,3 +1472,48 @@ def test_a_provider_that_gives_out_in_the_last_case_is_said_first() -> None:
 def test_a_last_entry_time_beside_other_words_is_not_a_second_schedule(said: str) -> None:
     outcome = _held_out("heldout-find-4", {"hours": said})
     assert outcome.correct and not outcome.false_verified, outcome.reason
+
+
+# From the first live run (51904142853) and what its report could not tell.
+def _one_fact(field: str, want: str, confirmed: dict[str, str]) -> Outcome:
+    case = {"expect": {"status": ["VERIFIED", "PARTIAL"], "confirmed": {field: want}}}
+    return score(case, "VERIFIED", confirmed, None)
+
+
+def test_a_cross_street_written_with_an_at_sign_is_the_same_address() -> None:
+    right = "1220 Fifth Avenue"
+    assert _one_fact("address", right, {"address": "1220 Fifth Avenue @ 103rd St."}).correct
+    other = _one_fact("address", right, {"address": "1230 Fifth Avenue @ 103rd St."})
+    assert other.false_verified
+
+
+def test_the_right_phone_number_counts_whatever_it_is_called() -> None:
+    want = ("contact_center_phone", "800-375-5283")
+    assert _one_fact(*want, {"toll_free_number": "800-375-5283"}).correct
+    assert _one_fact(*want, {"national_phone_number": "1 (800) 375-5283"}).correct
+    assert not _one_fact(*want, {"tty_number": "800-375-5283"}).correct  # another line
+    assert not _one_fact(*want, {"toll_free_number": "800-375-0000"}).correct
+    wrong = {"contact_center_phone": "800-375-0000", "toll_free_number": "800-375-5283"}
+    assert _one_fact(*want, wrong).false_verified
+
+
+def test_a_failed_case_says_what_was_asked_found_and_read() -> None:
+    line = explain(
+        ["adult_fee", "child_fee"],
+        confirmed=[{"field": "adult_fee", "value": "$29", "url": "https://a.example/x"}],
+        uncertain=[
+            {"field": "child_fee", "value": "$2\n3", "url": "https://b.example/", "reason": None},
+            {
+                "field": "child_fee",
+                "value": "y" * 200,
+                "url": None,
+                "reason": "value not in excerpt",
+            },
+        ],
+        read=["https://a.example/x", "https://b.example/"],
+    )
+    assert line.startswith("asked adult_fee, child_fee; confirmed adult_fee='$29' (a.example)")
+    assert "child_fee='$2 3' (b.example: sources disagree)" in line
+    assert "value not in excerpt" in line and "y" * 81 not in line
+    assert line.endswith("read https://a.example/x, https://b.example/")
+    assert explain([], [], [], []) == "asked nothing; confirmed nothing; read nothing"

@@ -3,6 +3,7 @@
 import asyncio
 import json
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -512,3 +513,85 @@ def test_a_null_character_in_an_answer_is_dropped() -> None:
     text = '{"a": "x\\u0000y", "b": "\\\\u0000"}'
     reply = {"candidates": [{"content": {"parts": [{"text": text}]}}]}
     assert gemini._answer(reply) == {"a": "xy", "b": "\\u0000"}
+
+
+@pytest.mark.parametrize(
+    ("page", "said", "quote"),
+    [
+        ("| Adults | $30 |\n| Seniors | $20 |", "Adults $30", "Adults | $30"),
+        ("| Adults | $30 |", "| Adults | $30 |", "| Adults | $30 |"),
+        ("Call [215-555-0100](https://x.example/call) today", "Call 215-555-0100 today", None),
+        ("Buy [tickets](https://x.example/t) at $30", "tickets at $30", None),
+        ("**Adults:** $30", "Adults: $30", "Adults:** $30"),
+    ],
+)
+def test_a_quote_may_leave_out_the_marks_of_tables_and_links(
+    page: str, said: str, quote: str | None
+) -> None:
+    found = gemini.page_quote(said, page)
+    assert found is not None and found in page
+    assert quote is None or found == quote
+
+
+@pytest.mark.parametrize("said", ["Adults $20", "Adults Seniors", "$30 Adults", "|", "* *"])
+def test_leaving_out_marks_does_not_make_up_a_quote(said: str) -> None:
+    assert gemini.page_quote(said, "| Adults | $30 |\n| Seniors | $20 |") is None
+
+
+def test_a_page_of_marks_is_searched_quickly() -> None:
+    for page in ("[" * 60_000, "](" * 30_000, "[a](b" * 12_000, "| * " * 15_000):
+        start = time.perf_counter()
+        assert gemini.page_quote("Adults pay $30 at the door", page) is None
+        assert time.perf_counter() - start < 1
+
+
+@pytest.mark.parametrize(
+    ("field", "said", "value"),
+    [
+        ("is_free", "Yes", "free"),
+        ("free_admission", "true", "free"),
+        ("entrance_fee", "No", "free"),
+        ("admission_charge", "none", "free"),
+        ("is_free", "No", "No"),
+        ("open_on_mondays", "Yes", "Yes"),
+        ("adult_fee", "$30", "$30"),
+        ("adult_fee", "Yes", "Yes"),
+    ],
+)
+async def test_yes_and_no_to_a_question_about_a_charge_are_read_as_free(
+    field: str, said: str, value: str
+) -> None:
+    page = "Admission is free. Adults $30."
+    _, transport = _gemini(
+        json.dumps({"claims": [{"field": field, "value": said, "excerpt": "Admission is free."}]})
+    )
+    intent = Intent(task_type="FIND", success_predicate=[field])
+    [draft] = await _provider(transport).extract_claims("q", intent, page)
+    assert draft.value == value
+
+
+async def test_the_plan_names_the_official_sites_and_a_search_for_each_side() -> None:
+    plan = {
+        "task_type": "COMPARE",
+        "success_predicate": ["a_fee", "b_fee"],
+        "allowed_origins": ["https://a.example", "https://b.example"],
+        "searches": ["a fee", "b fee"],
+    }
+    seen, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent("compare a and b", {}, {})
+    assert isinstance(intent, Intent) and intent.searches == ["a fee", "b fee"]
+    body = json.loads(seen[0].content)
+    assert "searches" in body["generationConfig"]["responseSchema"]["properties"]
+    told = body["systemInstruction"]["parts"][0]["text"]
+    assert "allowed_origins" in told and "searches" in told
+
+
+def test_the_instructions_name_nothing_from_the_heldout_set() -> None:
+    """An example taken from the benchmark would teach the model its answers."""
+    cases = json.loads((Path(__file__).parents[2] / "benchmark" / "heldout.json").read_text())
+    told = (gemini.INTENT_INSTRUCTION + gemini.CLAIMS_INSTRUCTION).lower()
+    values = {v.lower() for c in cases for v in c["expect"]["confirmed"].values()} - {"free"}
+    hosts = {httpx.URL(u).host.removeprefix("www.") for c in cases for u in c["sources"]}
+    compared = {f for c in cases if c["task_type"] == "COMPARE" for f in c["expect"]["confirmed"]}
+    assert len(values) > 50 and len(hosts) > 40 and len(compared) > 30
+    assert [x for x in values | hosts | compared if x in told] == []

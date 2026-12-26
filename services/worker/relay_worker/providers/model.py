@@ -8,6 +8,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
@@ -19,7 +20,18 @@ class Intent(BaseModel):
     success_predicate: list[str] = Field(min_length=1)
     constraints: dict[str, str] = Field(default_factory=dict)
     allowed_origins: list[str] = Field(default_factory=list)
+    searches: list[str] = Field(default_factory=list)  # COMPARE: one web search for each side
     clarification: str | None = None
+
+
+def origin_host(origin: str) -> str | None:
+    """The host of a site the model named, without "www."; None when it is not a site."""
+    try:
+        host = urlsplit(origin if "://" in origin else f"//{origin}").hostname or ""
+    except ValueError:  # the model made it up: "http://[your-site]"
+        return None
+    host = host.rstrip(".").removeprefix("www.")
+    return host if "." in host else None
 
 
 MAX_EXCERPT_CHARS = 500
