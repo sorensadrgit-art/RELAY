@@ -8,10 +8,11 @@ import re
 import statistics
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import urlsplit
 
 from relay_worker.verification.free import AUDIENCE as _AUDIENCE
 from relay_worker.verification.free import means_free
@@ -69,6 +70,12 @@ def score(
         # A live model names its own fields: a fact may sit under another name that
         # shares an identity word (adult_fee ~ adult_ticket_price), never under any name.
         near = {field: got} if got is not None else _same_identity(field, confirmed, facts)
+        if kind == "phone":  # a number is its own proof: "toll_free_number" may well be the one
+            near |= {
+                k: v
+                for k, v in confirmed.items()
+                if k not in facts and _matches(v, want, kind, field) and not _other_line(k, field)
+            }
         # A street address is often called the location. A vaguer one ("Center City") is no
         # answer and no contradiction.
         places = _places(field, confirmed, facts)
@@ -216,6 +223,10 @@ def _places(field: str, confirmed: dict[str, str], facts: dict[str, str]) -> lis
     ]
 
 
+def _other_line(name: str, fact: str) -> bool:
+    return bool((_identity(name) - _identity(fact)) & {"tty", "tdd", "fax", "text", "sms"})
+
+
 def _something_else(name: str, fact: str) -> bool:
     ident, other = _identity(name), _identity(fact)
     groups = set(_AUDIENCE.values())
@@ -292,7 +303,7 @@ _RELATIVE = frozenset(
 
 
 _CROSS_AND_SUITE = re.compile(
-    r"(?:\s+(?:at|and|&)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?:street|st|avenue|ave)\b\.?)?)?"
+    r"(?:\s+(?:at|and|&|@)\s+\d+(?:st|nd|rd|th)\b(?:\s+(?:street|st|avenue|ave)\b\.?)?)?"
     r"(?:,?\s*(?:(?:suite|ste\.?|floor|room|unit)\s*#?\w+|#\s*\w+|\d+(?:st|nd|rd|th)\s+floor\b))?",
     re.I,
 )
@@ -640,6 +651,32 @@ def live_plan(rpm_limit: int, tpm_limit: int, rpd_left: int) -> LivePlan:
         warnings.append(f"pages are cut to {cap} characters, which can cost facts")
     inputs = f"-f rpm={rpm} -f tpm={tpm} -f max_page_chars={cap}"
     return LivePlan(f"gh workflow run live.yml --ref main {inputs}", warnings)
+
+
+def explain(
+    asked: Sequence[str],
+    confirmed: Sequence[Mapping[str, Any]],
+    uncertain: Sequence[Mapping[str, Any]],
+    read: Sequence[str],
+) -> str:
+    """Why a live case failed, for the report: without it the only way to find out is another
+    live run. Public pages only; a value may be page text, so it is cut and kept on one line."""
+
+    def said(claims: Sequence[Mapping[str, Any]], default: str | None = None) -> str:
+        shown = []
+        for c in claims:
+            where = [urlsplit(c.get("url") or "").hostname or "no source"]
+            doubt = c.get("reason") or default
+            value = " ".join(str(c["value"]).split())[:80]
+            shown.append(
+                f"{c['field']}={value!r} ({': '.join(where + ([doubt] if doubt else []))})"
+            )
+        return ", ".join(shown) or "nothing"
+
+    parts = [f"asked {', '.join(asked) or 'nothing'}", f"confirmed {said(confirmed)}"]
+    if uncertain:
+        parts.append(f"unconfirmed {said(uncertain, 'sources disagree')}")
+    return "; ".join([*parts, f"read {', '.join(read) or 'nothing'}"])
 
 
 def _claim_correctness(total: list[Outcome]) -> str:

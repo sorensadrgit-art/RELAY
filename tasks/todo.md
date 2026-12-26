@@ -216,7 +216,7 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Decided 2026-12-25, reversible: several parking rates in one sentence and newsletter text below "free" still withdraw it. Codex broke both exceptions three times ("Parking $15 per car, $25 per ticket"); a missed "free" costs one answer, a wrong one is a false VERIFIED
 - [x] Pull request 30 merged as `949f91d` (2026-12-25); `main` CI 12 of 12 (run 51772414979); live benchmark runs started so far: 0
 - [x] Offline readiness, second pass (2026-12-25): the run stops itself when a key, credit or daily quota is gone (it used to score the outage as wrong answers); search failures are visible; why the model gave no answer is named; `temperature` removed as Google asks; inputs and keys checked before anything is sent; time budget 60 minutes instead of 35, so a worst-case run fits; `--plan` turns the owner's limits into the start command; rehearsed end to end with fake Gemini and Tavily servers
-- [x] Procedure for the one run, abort criteria and readout: docs/HANDOFF.md, "First real score"
+- [x] Procedure for the one run, abort criteria and readout: docs/HANDOFF.md, "Live run: how to start and read it"
 
 - [x] Offline readiness, third pass (2026-12-25): a value cut out of a longer one ("$29" from "$29.50") was confirmed, a false VERIFIED; a quote with other spacing or punctuation lost its fact. Both fixed test-first. Pull requests 33 (`16a3b68`) and 34 (`50572c8`) merged, `main` CI 12 of 12; live benchmark runs started so far: 0
 - [x] Offline readiness, fourth pass (2026-12-25): a claim lost to a field name written differently is kept, every other dropped claim is counted in the report. Pull request 35 (third pass) merged as `822204c`, `main` CI 12 of 12 (run 51817912288)
@@ -237,15 +237,15 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [ ] Owner: the switches in docs/OWNER_SETTINGS.md (Supabase, Tavily, GitHub, commit email)
 - [ ] Code, before the first tester: a real sign-in page for invited people; then backups and alerts once there is a host
 
-The only gate before the first real score, in this order:
+  - Pull request 44 merged as `6c07f00` (2026-12-26), `main` CI 12 of 12 (run 51886976674)
+- [x] Owner: Gemini key replaced (2026-12-25) and go for exactly one live run (2026-12-26, used)
+- [x] First real held-out score (run 51904142853): **34/100, 5 false VERIFIED**, claims 74/80, p50 5.08 s, p95 10.52 s. Both quality gates missed
+- [x] What it showed, fixed offline and test-first: one disagreeing page undid every other; a guide alone was enough; own pages cancelled out; "yes" to "is it free?"; quotes from tables and links; one search for two sides; two scorer gaps; a report that did not say why. Details in docs/HANDOFF.md, "First live score"
 
-- [ ] **HELD 1** Owner: no-billing Gemini key saved as `RELAY_GEMINI_API_KEY` (GitHub Actions secret)
-- [ ] **HELD 2** Owner: AI Studio limits for `gemini-3.5-flash-lite` (requests/min, tokens/min, requests/day and how many are left today)
-- [ ] **HELD 3** Owner: explicit go for one live run
+Next, in this order:
 
-After it:
-
-- [ ] First real held-out score read out per the plan (eleven live runs so far, none measured quality)
-- [ ] Fix what it shows, test-first
+- [ ] **HELD** Owner: go for one more live run, once the fixes are on `main`
+- [ ] Owner: is another page of the right body (`/tickets` instead of `/visit`) a wrong answer? Decides `navigate-8`, `-9`, `-20`
+- [ ] New held-out cases nobody has tuned on, before the gate is closed (reading real pages needs the owner's go)
 - [ ] Owner decisions: hard 90 % gate, claim-correctness definition, closure
 

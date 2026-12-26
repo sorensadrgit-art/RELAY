@@ -2,6 +2,7 @@ import re
 import time
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import pytest
 
@@ -9,6 +10,7 @@ from relay_worker.providers.model import Intent
 from relay_worker.verification.verifier import (
     Claim,
     EvidenceRecord,
+    Receipt,
     VerifiedClaim,
     _amounts_in,
     build_receipt,
@@ -1748,3 +1750,130 @@ def test_a_claim_from_the_other_institutions_page_does_not_block_the_right_one()
     assert receipt.status == "VERIFIED" and [c.value for c in receipt.confirmed] == ["$29"]
     alone = build_receipt(intent, verified[1:], None)
     assert alone.status == "PARTIAL" and not alone.confirmed
+
+
+# How several pages settle one field. The first live run read up to three pages per task and any
+# disagreement, even a guide site's, left the field unconfirmed.
+def _settled(
+    pages: list[tuple[str, str, str]],
+    *,
+    field: str = "adult_fee",
+    task: Literal["FIND", "NAVIGATE", "EXTRACT"] = "FIND",
+    origins: tuple[str, ...] = ("https://museum.example",),
+) -> Receipt:
+    """pages: (address, text, the value the model read there); the whole text is the quote."""
+    intent = Intent(task_type=task, success_predicate=[field], allowed_origins=list(origins))
+    evs, docs, claims = {}, {}, []
+    for n, (url, doc, value) in enumerate(pages):
+        ev = evidence(doc, url=url, sha=f"{n:064d}")
+        evs[ev.id], docs[ev.doc_sha256] = ev, doc
+        claims.append(claim(field, value, ev))
+    return build_receipt(intent, verify_claims(claims, evs, docs, now=NOW), None)
+
+
+OWN, GUIDE = "https://www.museum.example/visit", "https://guide.example/museum"
+
+
+@pytest.mark.parametrize("own_first", [True, False])
+def test_the_organizations_own_page_outranks_a_guide(own_first: bool) -> None:
+    pages = [(OWN, "Adults $29", "$29"), (GUIDE, "Adults $25", "$25")]
+    receipt = _settled(pages if own_first else pages[::-1])
+    assert receipt.status == "VERIFIED"
+    assert [c.value for c in receipt.confirmed] == ["$29"]
+    assert [(c.value, c.reason) for c in receipt.uncertain] == [
+        ("$25", "the official page says otherwise")
+    ]
+
+
+def test_two_own_pages_that_disagree_confirm_nothing() -> None:
+    receipt = _settled(
+        [(OWN, "Adults $29", "$29"), ("https://museum.example/faq", "Adults $25", "$25")]
+    )
+    assert receipt.status == "PARTIAL" and receipt.confirmed == []
+
+
+def test_a_guide_alone_does_not_confirm_when_the_own_site_is_known() -> None:
+    receipt = _settled([(GUIDE, "Adults $25", "$25")])
+    assert receipt.status == "PARTIAL" and receipt.confirmed == []
+    assert receipt.uncertain[0].reason == "not on the organization's own site"
+    assert _settled([(GUIDE, "Adults $25", "$25")], origins=()).status == "VERIFIED"
+    assert _settled([(GUIDE, "Adults $25", "$25")], task="EXTRACT").status == "VERIFIED"
+
+
+def test_the_own_site_is_matched_by_whole_host_names() -> None:
+    def status(url: str, origin: str) -> str:
+        return _settled([(url, "Adults $29", "$29")], origins=(origin,)).status
+
+    assert status("https://tickets.museum.example/", "museum.example/visit") == "VERIFIED"
+    assert status("https://museum.example/", "https://www.museum.example/") == "VERIFIED"
+    assert status("https://notmuseum.example/", "https://museum.example") == "PARTIAL"
+    assert status("https://museum.example.guide.test/", "https://museum.example") == "PARTIAL"
+    assert status("https://museum.example/", "example") == "VERIFIED"  # not a site: ignored
+
+
+def test_an_unproven_repeat_of_the_value_does_not_undo_it() -> None:
+    receipt = _settled(
+        [
+            (OWN, "Admission is free.", "free"),
+            ("https://museum.example/b", "Free parking.", "free"),
+        ],
+        field="admission",
+    )
+    assert receipt.status == "VERIFIED" and len(receipt.confirmed) == 1
+    assert receipt.uncertain == []
+
+
+def test_an_unproven_other_value_of_the_own_site_still_blocks() -> None:
+    receipt = _settled([(OWN, "Ask at the desk", "$35"), (GUIDE, "Adults $25", "$25")])
+    assert receipt.status == "PARTIAL" and receipt.confirmed == []
+
+
+def test_two_own_pages_that_both_answer_give_the_first_but_not_verified() -> None:
+    first, second = "https://museum.example/visit", "https://museum.example/tickets"
+    receipt = _settled(
+        [(first, f"Page address: {first}", first), (second, f"Page address: {second}", second)],
+        field="destination_url",
+        task="NAVIGATE",
+    )
+    assert receipt.status == "PARTIAL"
+    assert [c.value for c in receipt.confirmed] == [first]
+    assert [(c.value, c.reason) for c in receipt.uncertain] == [
+        (second, "another page may answer this too")
+    ]
+    assert receipt.next_action == {"label": "Open destination", "url": first}
+
+
+def test_a_page_that_was_read_comes_before_a_link_to_one_that_was_not() -> None:
+    portal, page = "https://portal.example/", "https://museum.example/tickets"
+    home = "https://museum.example/"
+    receipt = _settled(
+        [(home, f"{portal}", portal), (page, f"Page address: {page}", page)],
+        field="destination_url",
+        task="NAVIGATE",
+    )
+    assert [c.value for c in receipt.confirmed] == [page] and receipt.status == "PARTIAL"
+    links = _settled(
+        [(home, portal, portal), (page, f"{home}x", f"{home}x")],
+        field="destination_url",
+        task="NAVIGATE",
+    )
+    assert links.confirmed == []  # two links, neither opened: no reason to prefer one
+
+
+def test_unknown_sites_that_disagree_on_a_destination_confirm_nothing() -> None:
+    a, b = "https://a.example/", "https://b.example/"
+    receipt = _settled(
+        [(a, f"Page address: {a}", a), (b, f"Page address: {b}", b)],
+        field="destination_url",
+        task="NAVIGATE",
+        origins=(),
+    )
+    assert receipt.confirmed == []
+
+
+def test_an_official_page_outranks_a_guide_only_when_the_own_site_is_unknown() -> None:
+    gov = "https://parks.example.gov/fees"
+    pages = [(gov, "Adults $29", "$29"), (GUIDE, "Adults $25", "$25")]
+    assert _settled(pages, origins=()).status == "VERIFIED"
+    assert _settled(pages).confirmed == []  # another body's page about the museum
+    assert _settled(pages[:1]).status == "VERIFIED"

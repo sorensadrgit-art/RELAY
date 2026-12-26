@@ -20,7 +20,8 @@ secrets); its summary is the `heldout` artifact. `--rpm` spreads model calls bet
 it below the key's own limit), `--tpm` does the same for input tokens, `--max-minutes` stops
 starting cases; the report is rewritten after every case and starts with `INCOMPLETE` when
 cases were not run. A false VERIFIED fails that run; it blocks no merge. Whether a score must
-pass before a merge is an owner decision after the first real one.
+pass before a merge is an owner decision. A failed live case ends with the fields asked, the claims
+confirmed and unconfirmed (host, reason) and the pages read.
 
 ## Held-out case format
 
@@ -71,10 +72,10 @@ unordered bag of values. Name expected fields with the identity words the object
 after normalization; a multi-word phrase matches inside un-negated model text. A street address
 is compared by its street line (house number to street type, "St" as "Street"), without city and
 ZIP, when the answer is an address and nothing more: a name before it, a suite, cross street, city,
-state, ZIP and country after it. Under `location` or `venue` it answers for the same institution only, and a
+state, ZIP and country after it ("@ 103rd St." is a cross street too). Under `location` or `venue` it answers for the same institution only, and a
 second street address contradicts the right one. A range, a limit or a discount
 ("$29-34", "from $29") is not the price it mentions, "no entrance fee" is free, a phone number may
-come with an extension, and a link is the same in any letter case. Opening hours are compared by their days and times,
+come with an extension and counts under any name except another line's (`tty_number`), and a link is the same in any letter case. Opening hours are compared by their days and times,
 with the day a field name gives (`wednesday_hours`), when the answer holds nothing else; more than
 one time range is wrong, and closing on other days is fine ("closed Thanksgiving"), as is a last-entry
 time. More clock times than the expected answer has (a summer and a winter schedule) are wrong too. Right hours without the expected days are

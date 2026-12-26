@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from relay_api.settings import Settings
-from relay_worker.benchmark import Outcome, score
+from relay_worker.benchmark import Outcome, _fact_kind, score
 from relay_worker.main import build_deps, run_once
 from relay_worker.policy import UrlPolicy
 from relay_worker.providers.gemini import GeminiModelProvider
@@ -178,3 +178,94 @@ async def test_a_free_admission_scores_when_the_model_names_it_like_a_price(
         if not outcome.correct:
             failed[case["id"]] = outcome.reason
     assert ran == 17 and failed == {}
+
+
+class _Noisy(_Search):
+    """What a real search returns: a guide with other answers first, then the sources, and for a
+    destination one more page of the same site."""
+
+    def __init__(self, case: dict[str, Any]) -> None:
+        self._urls = [GUIDE, *case["sources"][:2]]
+        if case["task_type"] == "NAVIGATE":
+            source = urlsplit(case["sources"][0])
+            self._urls = [GUIDE, case["sources"][0], f"https://{source.hostname}/other-page"]
+
+
+GUIDE = "https://guide.example/"
+OTHER = {"money": "$987", "phone": "(999) 555-0199", "url": GUIDE, "text": "9 Wrong Road"}
+
+
+def _noisy(case: dict[str, Any]) -> tuple[httpx.MockTransport, httpx.MockTransport]:
+    """The perfect model and the sources, plus the guide: it states a wrong value for every fact
+    and the model reads it out faithfully. Every page of a site calls itself the destination."""
+    model, site = _oracle(case), _site(case)
+    facts: dict[str, str] = case["expect"]["confirmed"]
+    said = {f: OTHER[_fact_kind(f, v)] for f, v in facts.items()}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        if "<<<PAGE\n" not in sent:
+            plan = {
+                "task_type": case["task_type"],
+                "success_predicate": [*facts],
+                "allowed_origins": [f"https://{urlsplit(u).hostname}" for u in case["sources"]],
+            }
+            return _reply(plan)
+        address = sent.split("Page address: ")[1].split()[0]
+        if address == GUIDE:
+            lines = {f: f"Page address: {GUIDE}" if v == GUIDE else v for f, v in said.items()}
+            return _reply(
+                {"claims": [{"field": f, "value": said[f], "excerpt": q} for f, q in lines.items()]}
+            )
+        if "destination_url" in facts:
+            quote = f"Page address: {address}"
+            return _reply(
+                {"claims": [{"field": "destination_url", "value": address, "excerpt": quote}]}
+            )
+        return model.handler(request)  # type: ignore[return-value]
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        if request.headers["host"] != "guide.example":
+            return site.handler(request)  # type: ignore[return-value]
+        body = "".join(f"<p>{v}</p>" for v in said.values())
+        filler = "<p>Everything about days out, collected by our readers for you.</p>" * 5
+        page = f"<html><body><main><h1>Guide</h1>{filler}{body}</main></body></html>"
+        return httpx.Response(200, headers={"content-type": "text/html"}, text=page)
+
+    return httpx.MockTransport(answer), httpx.MockTransport(serve)
+
+
+def _reply(answer: dict[str, Any]) -> httpx.Response:
+    part = {"text": json.dumps(answer)}
+    return httpx.Response(200, json={"candidates": [{"content": {"parts": [part]}}]})
+
+
+async def test_a_guide_with_other_answers_does_not_hide_the_right_ones(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The first live run lost most facts here: any disagreement left a field unconfirmed."""
+    from scripts.benchmark import seed
+
+    failed: dict[str, str] = {}
+    for case in CASES:
+        async with admin_engine.begin() as conn:
+            tid = await seed(conn, case)
+        model, site = _noisy(case)
+        deps = dataclasses.replace(
+            build_deps(Settings(environment="test"), worker_engine),
+            model=GeminiModelProvider("k", "m", transport=model),
+            search=_Noisy(case),
+            url_policy=UrlPolicy(resolver=_public),
+            transport=site,
+        )
+        assert await run_once(worker_engine, deps, f"noisy:{case['id']}")
+        receipt = await _one(
+            admin_engine, "SELECT status, confirmed FROM receipts WHERE task_id = :t", tid
+        )
+        outcome = score(
+            case, receipt.status, {c["field"]: c["value"] for c in receipt.confirmed}, None
+        )
+        if not outcome.correct or outcome.false_verified:
+            failed[case["id"]] = outcome.reason
+    print(f"noisy web: {len(CASES) - len(failed)} of {len(CASES)} right")
+    assert failed == {}

@@ -123,3 +123,75 @@ async def test_a_malformed_origin_does_not_break_the_search() -> None:
     )
     assert await provider.candidates("q", intent) == ["https://a.example/"]
     assert seen[0]["include_domains"] == ["a.example"]
+
+
+def _by_query(answers: dict[str, list[str]]) -> tuple[list[dict[str, Any]], TavilySearchProvider]:
+    seen: list[dict[str, Any]] = []
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        seen.append(body)
+        key = body["query"] + (" @" if "include_domains" in body else "")
+        return httpx.Response(200, json={"results": [{"url": u} for u in answers.get(key, [])]})
+
+    return seen, TavilySearchProvider("k", transport=httpx.MockTransport(reply))
+
+
+async def test_a_comparison_searches_for_each_side_and_takes_turns() -> None:
+    a, b = (
+        [f"https://a.example/{n}" for n in range(3)],
+        [f"https://b.example/{n}" for n in range(3)],
+    )
+    seen, search = _by_query({"camp a fee": a, "camp b fee": b})
+    intent = Intent(
+        task_type="COMPARE", success_predicate=["x"], searches=["camp a fee", "camp b fee", "third"]
+    )
+    assert (await search.candidates("compare", intent))[:4] == [a[0], b[0], a[1], b[1]]
+    assert len(seen) == 2  # each search costs a credit
+
+
+async def test_only_a_comparison_uses_the_planned_searches() -> None:
+    seen, search = _by_query({"the question": ["https://a.example/"]})
+    intent = Intent(task_type="FIND", success_predicate=["x"], searches=["p", "q"])
+    assert await search.candidates("the question", intent) == ["https://a.example/"]
+    assert [b["query"] for b in seen] == ["the question"]
+
+
+async def test_a_wrong_site_guess_falls_back_to_the_whole_web_once() -> None:
+    seen, search = _by_query({"q": ["https://right.example/"]})
+    intent = Intent(
+        task_type="FIND", success_predicate=["x"], allowed_origins=["www.wrong.example"]
+    )
+    assert await search.candidates("q", intent) == ["https://right.example/"]
+    assert seen[0]["include_domains"] == ["wrong.example"] and len(seen) == 2
+
+
+async def test_a_failed_search_is_not_repeated_without_the_sites() -> None:
+    seen, transport = _tavily([], status=500)
+    search = TavilySearchProvider("k", transport=transport)
+    intent = Intent(
+        task_type="FIND", success_predicate=["x"], allowed_origins=["https://a.example"]
+    )
+    assert await search.candidates("q", intent) == [] and len(seen) == 1
+
+
+async def test_a_limit_reached_at_the_second_search_keeps_the_first_result() -> None:
+    left = iter([True, False])
+
+    async def take() -> bool:
+        return next(left)
+
+    transport = httpx.MockTransport(
+        lambda _r: httpx.Response(200, json={"results": [{"url": "https://a.example/"}]})
+    )
+    search = TavilySearchProvider("k", transport=transport, take=take)
+    intent = Intent(task_type="COMPARE", success_predicate=["x"], searches=["a", "b"])
+    assert await search.candidates("q", intent) == ["https://a.example/"]
+
+
+async def test_an_earlier_failure_does_not_switch_off_the_fallback() -> None:
+    """One provider serves every task of a worker."""
+    seen, search = _by_query({"q": ["https://right.example/"]})
+    search.failures["search http 500"] = 1
+    intent = Intent(task_type="FIND", success_predicate=["x"], allowed_origins=["wrong.example"])
+    assert await search.candidates("q", intent) == ["https://right.example/"]

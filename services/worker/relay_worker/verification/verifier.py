@@ -9,13 +9,13 @@ import re
 from collections.abc import Collection, Iterator, Sequence
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Literal, NamedTuple
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from relay_worker.providers.model import Intent
+from relay_worker.providers.model import Intent, origin_host
 from relay_worker.verification.free import (
     FREE_EXTRA,
     FREE_VALUE,
@@ -30,6 +30,9 @@ Kind = Literal["text", "date", "money", "url", "phone"]
 MAX_EVIDENCE_AGE = timedelta(hours=24)
 NOT_PUBLISHED = "Not published"
 OTHER_INSTITUTION = "page is about another institution"
+OUTRANKED = "the official page says otherwise"
+NOT_OWN_SITE = "not on the organization's own site"
+ALTERNATIVE = "another page may answer this too"
 _REGISTRY = json.loads((Path(__file__).parent / "official_hosts.json").read_text(encoding="utf-8"))
 _MONTHS = {
     m: i
@@ -107,13 +110,14 @@ class ReceiptClaim(Claim):
     reason: str | None = None  # why the claim is uncertain; None when confirmed
 
 
-def _receipt_claim(v: VerifiedClaim) -> ReceiptClaim:
+def _receipt_claim(v: VerifiedClaim, doubt: str | None = None) -> ReceiptClaim:
+    """doubt: why a claim its page supports is still not confirmed."""
     ev = v.evidence
     return ReceiptClaim(
         **v.claim.model_dump(),
         url=ev.url if ev else None,
         retrieved_at=ev.retrieved_at if ev else None,
-        reason=None if v.supported else v.reason,
+        reason=doubt if v.supported else v.reason,
     )
 
 
@@ -439,28 +443,95 @@ def verify_claims(
     return out
 
 
+def _on_site(url: str, sites: Collection[str]) -> bool:
+    host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    return any(host == site or host.endswith(f".{site}") for site in sites)
+
+
+def _own_sites(intent: Intent) -> set[str]:
+    return {host for o in intent.allowed_origins if (host := origin_host(o))}
+
+
+def _answer_key(claim: Claim) -> str:
+    """ "free", "$0" and "Admission is free" are one answer."""
+    free = means_free(claim.field, claim.value)
+    return "0.00" if free else same_fact_key(claim.value, claim.kind)
+
+
+class _Settled(NamedTuple):
+    confirmed: list[ReceiptClaim]
+    uncertain: list[ReceiptClaim]
+    open: bool = False  # the first of several pages that may answer: not a verified answer
+
+
+def _settle(intent: Intent, items: list[VerifiedClaim]) -> _Settled:
+    """What the pages together say about one field. The organization's own site comes before any
+    other, or an official one when the own site is not known: a guide cannot overrule the museum.
+    Among pages of the same standing, one that disagrees leaves the field unconfirmed."""
+    sites = _own_sites(intent)
+
+    def official(v: VerifiedClaim) -> bool:
+        return v.evidence is not None and classify_source(v.evidence.url, intent) == "OFFICIAL"
+
+    def standing(v: VerifiedClaim) -> bool:
+        own = v.evidence is not None and _on_site(v.evidence.url, sites)
+        return own if sites else official(v)
+
+    supported = [v for v in items if v.supported]
+    best = any(map(standing, supported))
+    if not supported:
+        return _Settled([], [_receipt_claim(v) for v in items])
+    elsewhere = bool(sites) and not best and not any(map(official, supported))
+    if elsewhere and intent.task_type != "EXTRACT":  # there the person named the page
+        return _Settled([], [_receipt_claim(v, NOT_OWN_SITE) for v in items])
+    top = [v for v in items if standing(v) >= best]
+    answers = {_answer_key(v.claim) for v in top}
+    is_open = False
+    if len(answers) == 1:
+        [answer] = answers
+        doubt = OUTRANKED
+    elif own := _page_that_answers(intent, top) if best else None:
+        answer, doubt, is_open = own, ALTERNATIVE, True
+    else:
+        return _Settled([], [_receipt_claim(v) for v in items])
+    # An unproven repeat of the answer is neither proof nor doubt.
+    return _Settled(
+        [_receipt_claim(v) for v in supported if _answer_key(v.claim) == answer],
+        [_receipt_claim(v, doubt) for v in items if _answer_key(v.claim) != answer],
+        is_open,
+    )
+
+
+def _page_that_answers(intent: Intent, claims: list[VerifiedClaim]) -> str | None:
+    """Several pages of one site can answer "where do I ...". The first one that was read and
+    says so of itself; a link is only a page nobody has opened yet."""
+    if intent.task_type != "NAVIGATE":
+        return None
+    for v in claims:
+        if v.supported and v.claim.kind == "url" and v.evidence is not None:
+            answer = _answer_key(v.claim)
+            if answer == same_fact_key(v.evidence.url, "url"):
+                return answer
+    return None
+
+
 def build_receipt(
     intent: Intent, verified: list[VerifiedClaim], blocked_code: str | None
 ) -> Receipt:
     confirmed: list[ReceiptClaim] = []
     uncertain: list[ReceiptClaim] = []
+    open_fields: set[str] = set()
     by_field: dict[str, list[VerifiedClaim]] = {}
     for v in verified:
         by_field.setdefault(v.claim.field, []).append(v)
-    for made in by_field.values():
+    for field, made in by_field.items():
         # A page about another institution says nothing about this field, for or against.
         items = [v for v in made if v.reason != OTHER_INSTITUTION] or made
-        supported = [v for v in items if v.supported]
-        values = {
-            "0.00"  # "free", "$0" and "Admission is free" are one answer
-            if means_free(v.claim.field, v.claim.value)
-            else same_fact_key(v.claim.value, v.claim.kind)
-            for v in supported
-        }
-        if len(values) == 1 and len(supported) == len(items):
-            confirmed.extend(_receipt_claim(v) for v in items)
-        else:  # conflicting sources, or any unsupported claim: nothing on this field is confirmed
-            uncertain.extend(_receipt_claim(v) for v in items)
+        settled = _settle(intent, items)
+        confirmed += settled.confirmed
+        uncertain += settled.uncertain
+        if settled.open:
+            open_fields.add(field)
     confirmed_fields = {c.field for c in confirmed}
     claimed_fields = confirmed_fields | {c.field for c in uncertain}
     # A field with an uncertain claim is listed under uncertain, not as "Not published".
@@ -471,7 +542,7 @@ def build_receipt(
     ]
     if blocked_code is not None:
         status: Literal["VERIFIED", "PARTIAL", "BLOCKED"] = "BLOCKED"
-    elif all(f in confirmed_fields for f in intent.success_predicate):
+    elif all(f in confirmed_fields - open_fields for f in intent.success_predicate):
         status = "VERIFIED"
     else:
         status = "PARTIAL"
@@ -514,7 +585,6 @@ def classify_source(url: str, intent: Intent) -> SourceQuality:
         or any(host.endswith(s) for s in _REGISTRY["suffixes"])
     ):
         return "OFFICIAL"
-    origins = {(urlsplit(o).hostname or "").lower() for o in intent.allowed_origins}
-    if host in origins:
+    if _on_site(url, _own_sites(intent)):
         return "ORGANIZATION"
     return "THIRD_PARTY"

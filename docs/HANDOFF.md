@@ -23,8 +23,8 @@ operator's view in `docs/RUNBOOK.md`.
 `main` carries Plans 1–6, the deferred-minors batches, the live-benchmark fixes and pull requests
 28 to 33 (2026-12-25): the page-size cap, token pacing, a worker deadlock fix, the NAVIGATE
 destination fixes, "free" as a price, the scorer fixes, live runs that only a person can
-start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: held for the
-owner**, see "Unblock checklist". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
+start, pinned CI downloads, an SBOM and a rehearsed staging recovery. **Status: first live score
+in, both quality gates missed**, see "First live score and what it showed". Pushes and merges no longer call Gemini or Tavily. Pull request 29 merged by auto-merge before the owner had approved it; the owner
 kept it, and approved merging 28, which fixes the two P1s Codex found in 29, then 30 and 31; the owner's monitor merged 32 and 33. Pull requests 34 to 39 (dependency register, whole-value
 quotes, field names, how prices, phones, addresses and hours are read and scored, and "there is no
 entrance fee" as free) are merged too; the owner approved 38 and 39 by name. So is 40 (`c94e868`), the
@@ -39,7 +39,8 @@ audit rows removed after 90 days, a privacy notice. Settings only the owner can 
 docs/OWNER_SETTINGS.md.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
-Live run 51763349806 (on `48408be`) scored 0/100: Gemini returned 402 in all 100 cases.
+**First real score: 34 of 100, 5 false VERIFIED** (live run 51904142853 on `6c07f00`,
+2026-12-26): both quality gates are missed. See "First live score and what it showed".
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -50,17 +51,13 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 |---|---|---|
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, a guest token verified through the JWKS and then turned away (since 2026-12-26), forged and changed tokens rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
-| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **blocked** by `402 RESOURCE_EXHAUSTED` in all ten live runs on `gemini-3.5-flash-lite` (latest: 51763349806). One intent call did succeed in run 51690036711 (`heldout-find-5`), so the model accepts our intent `responseSchema`; the three extraction calls after it got 402, so extraction has never answered live | `Live benchmark` workflow; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; all eleven live runs scored **0/100**: the first on a retired model, the other ten stopped by the Gemini 402 (100 BLOCKED each, except 99 BLOCKED and 1 PARTIAL in 51690036711). That measures the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
+| Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **verified live** on `gemini-3.5-flash-lite` (run 51904142853: intent and extraction, no 402 or 429 in 100 cases) with the key the owner replaced on 2026-12-25; the ten runs before it met 402 | `Live benchmark` workflow; `scripts/provider_smoke.py` |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; first real score **34/100** (run 51904142853). The eleven runs before it scored 0/100 because of the model or the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
-1. **A Gemini key that is not under a billing account.** The current one sits under a prepay
-   account with a depleted balance: nearly every call fails with `402 RESOURCE_EXHAUSTED` (one benchmark
-   call of 103 in run 51690036711 got through; why is unknown). Either
-   create a key in an AI Studio project with **no billing account linked** and update the
-   `RELAY_GEMINI_API_KEY` secret, or unlink billing from the current project (Google's billing
-   page says that returns it to the free tier; it affects everything else in that project).
+1. **A go for each further live run.** The owner replaced the Gemini key on 2026-12-25 and it
+   works. Whether its project has no billing account linked was not confirmed to this session.
    On the free tier Google may use prompts to improve its products.
 2. **The free-tier limits of that project**, read from <https://aistudio.google.com/rate-limit>
    for `gemini-3.5-flash-lite` (the public docs we could read give no numbers): requests per
@@ -79,13 +76,12 @@ repository secrets. For staging, set `RELAY_JWT_ISSUER=https://<ref>.supabase.co
 
 ## What one live run costs (estimates, not measurements)
 
-Only one case has ever got past the first model call, so these are derived from the code and
-the set.
-The older "21 Tavily credits, 60 to 90 Gemini calls" was for the first 21-case tranche.
+Derived from the code and the set. Measured in run 51904142853: 1,180,133 input tokens, at most
+40,153 in one case, 34 minutes at 10 requests a minute; it did not count its requests or credits.
 
 | provider | estimate per run | assumptions |
 |---|---|---|
-| Tavily | ~81 credits | one basic search (1 credit) for each of the 80 cases without a `context_url`, plus one in the smoke. Up to 101 if the model classifies every EXTRACT case as another type. About 12 runs in the 1,000 monthly credits |
+| Tavily | ~106 credits | one basic search (1 credit) for each of the 55 FIND and NAVIGATE cases, two for each of the 25 COMPARE cases, one in the smoke. At most 226: a search limited to the official sites that finds nothing is repeated once without the limit, and the model could classify every EXTRACT case as another type. About 9 runs in the 1,000 monthly credits; prod stops itself at 900 |
 | Gemini | ~100 to 360 requests | one intent call per case is the floor (100). Ceiling: 80 searched cases x (1 intent + 3 pages) + 20 EXTRACT x (1 + 1) = 360, if every page is fetched (400 if EXTRACT cases are misclassified). Excludes 2 smoke calls and retries (a 429 or 5xx adds up to 2 requests to a call) |
 
 Only a person starts a live run: the `Live benchmark` workflow (`live.yml`) has no other
@@ -240,9 +236,9 @@ only an unreachable Supabase is excused.
 | gate | now |
 |---|---|
 | unit / integration / browser / web / e2e / staging green | `tests-ok` required check, green on every push |
-| zero false VERIFIED | fixture set 0/13, hard gate; held-out: 0 on live runs where no case confirmed a single claim, which proves nothing. Needs a working Gemini key (a live false VERIFIED fails the `Live benchmark` run; making it a condition for merging is an owner decision after the first real score) |
-| ≥ 90 % correct held-out, ≥ 95 % claim correctness | **neither is measured yet.** Set complete at 100 cases; both are reported with denominators once Gemini answers (see "How a live run behaves" for what the claim figure covers) |
-| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live latency not measured (the 0.13 s p50 in the last report is the 402 coming back) |
+| zero false VERIFIED | fixture set 0/13, hard gate; held-out: **5 in the first real run, gate missed** (a live false VERIFIED fails the `Live benchmark` run; making it a condition for merging is an owner decision) |
+| ≥ 90 % correct held-out, ≥ 95 % claim correctness | **both missed in the first real run:** 34/100 correct, 74/80 judged claims (92 %), 17 claims not judged (see "How a live run behaves" for what the claim figure covers) |
+| latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live p50 5.08 s, p95 10.52 s (run 51904142853) |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |
 | backup/restore drill | green every push, into the same server; recovery into a new server is rehearsed in `staging` (`deploy/staging/recover.sh`) |
@@ -267,21 +263,63 @@ only an unreachable Supabase is excused.
 - Per-plan execution ledger (rulings, deferred minors) is git-ignored under
   `.superpowers/sdd/<plan>/progress.md`; the evidence report copies every ruling.
 
-## Unblock checklist (held since 2026-12-24)
+## First live score and what it showed
 
-These three, in this order, are all that stands before the first real score. Until the owner
-has confirmed all three: no live run. `live.yml` is on `main` and has never
-been started; pushes, pull requests and merges do not start it.
+Run 51904142853 (`6c07f00`, `rpm=10`, `tpm=125000`, page cap 60,000), started once by hand on the
+owner's go of 2026-12-26. That go is used up.
 
-- [ ] **Key.** `RELAY_GEMINI_API_KEY` (repository Actions secret) replaced with a key from an
-      AI Studio project that has no billing account linked. The value goes only into GitHub.
-      Changing a secret starts nothing.
-- [ ] **Limits** for `gemini-3.5-flash-lite` in that project, from
-      <https://aistudio.google.com/rate-limit>: requests per minute, tokens per minute,
-      requests per day, and how much of today's quota is already used.
-- [ ] **Go** for one live run, given after the first two.
+| | |
+|---|---|
+| correct | 34/100: EXTRACT 14/20, FIND 9/30, NAVIGATE 7/25, COMPARE 4/25 |
+| false VERIFIED | 5: NAVIGATE 3 (`navigate-8`, `-9`, `-20`), COMPARE 1 (`compare-1` or `compare-5`), EXTRACT 1 (`extract-13`) |
+| claims | 74/80 judged right, 17 not judged |
+| latency | p50 5.08 s, p95 10.52 s |
+| pages not read | 25, in 21 cases: http 403 13, `robots.txt` 5, unsupported type 5, DNS policy 1, 404 1 |
 
-## First real score: readout plan
+The report did not name the claims behind a miss, so the causes below were found by reproducing
+them on the code, not read off the run. How many cases each one cost is not known.
+
+1. **One page that disagreed undid every other.** Up to three pages are read per task, and a guide
+   with another price left the museum's own price unconfirmed. With a perfect model and one such
+   guide in the results the held-out set scores **20/100: every searched case is lost, every
+   EXTRACT case is right** (`test_a_guide_with_other_answers_does_not_hide_the_right_ones`), the
+   shape of the live result. Now the organization's own site, which the plan names in
+   `allowed_origins`, comes first; on that test the score is 100/100. Own pages that disagree still
+   confirm nothing.
+2. **A guide alone was enough for VERIFIED.** A fact found only on other sites is now unconfirmed
+   when the organization's own site is known.
+3. **Two own pages that both answer "where do I ..." cancelled out.** The first one that was read
+   is now given, with the other listed, as PARTIAL and never VERIFIED.
+4. **"Is it free?" answered "Yes" was dropped** (cases with a "free" fact: 0 of 17). Yes and no are
+   now read as free where the field asks that; the page must still say so under the same rule.
+5. **Quotes from tables and links did not match**, because the page text carries `|` and
+   `[..](..)`. They may now be left out; the words and their order may not.
+6. **A comparison was one search**, often with pages of one side only. Now one per side, in turns.
+7. **The scorer** did not know "1220 Fifth Avenue @ 103rd St." and missed a right phone number
+   under a name such as `toll_free_number`. By the corrected rule `extract-13` is right, so this run
+   would read 35/100 and 4 false VERIFIED; the phone cases cannot be re-scored. The reported score
+   stays 34 and 5.
+
+**Not fixed, or not known:**
+
+- `navigate-8`, `-9` and `-20` named other pages of the right body (`/tickets` for the museum's
+  prices, the ordering portal for a certificate). The official-page ranking may change them, and a
+  lone wrong page is still VERIFIED. Whether such an answer is wrong is for the owner to say, from
+  the page, before any expectation changes.
+- Sites that refuse the runner (403) or `RELAYBot` (`robots.txt`) stay unread: a ceiling under 100.
+- **The set is no longer unseen.** These fixes were made after looking at its failures. None names a
+  case, a site or a value from it (a test checks the prompts), but a second score on it is weaker
+  evidence than a first. Before closing the gate, score cases nobody has tuned on.
+- The next report names, for every failed case, the fields asked, the claims confirmed and
+  unconfirmed with host and reason, and the pages read.
+
+## Before the next live run
+
+- [ ] **Go** from the owner for one more run, after the fixes above are on `main`.
+- [ ] **Quota left that day**: 402 Gemini requests and about 106 Tavily credits (226 at most).
+- [ ] After 1 January: "Facts that age" below first.
+
+## Live run: how to start and read it
 
 **1. Before the run: do the limits fit?** Let the script decide; it prints the start command or
 says why these limits cannot finish a run (example: 15 requests and 250,000 tokens a minute, 500
@@ -303,7 +341,7 @@ it needs about as many tokens as the page cap has characters.
 
 **2. Start exactly one run** on `main`, with the command from step 1. Just before: `main`'s
 latest CI is green, `gh run list --workflow live.yml` shows no run queued or in progress, and
-Tavily has about 101 credits left this month (81 expected, 101 at most; both estimates). The
+Tavily has about 226 credits left this month (106 expected, 226 at most; both estimates). The
 expected facts were read on 2026-12-24; for a run after 1 January, first do "Facts that age" below.
 
 Do not re-run an older CI run instead: its commit lacks the page cap and the fixes above. The
@@ -355,7 +393,7 @@ green run means only that there was no false VERIFIED, not that a gate is met.
 | `pages not read:` | absent or few | sites refused the runner or were down: a fact missing in such a case is not the model's miss. Name the cases |
 | `statuses:` | no `CRASHED` | a bug of ours, named as `worker ...` under `provider failures:`; the other cases are not affected |
 | false VERIFIED | 0 | open every such case: compare its values with the live page (facts are as of 2026-12-24 and prices change) and decide product bug, stale fact, or scorer flagging a narrower price |
-| correct | 90 or more of 100 | bucket the failures by reason and by task type; first look for `missing: destination_url` (conflicting pages), which is ours, not the model's |
+| correct | 90 or more of 100 | bucket the failures by reason and by task type; each failed line ends with what was asked, confirmed, left unconfirmed and read |
 | `pages cut` | absent or few | check whether a missing fact was past the cut before blaming the model; raise the cap if the token limit allows |
 | `model input tokens` | well under the limit | use the real figures to set the cap and `--tpm` for the next run |
 | claim correctness | 95 % or more | give x/y and the unjudged count; a small y is weak evidence |
