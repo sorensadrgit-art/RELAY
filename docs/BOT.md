@@ -23,7 +23,7 @@ User-Agent: RELAYBot/0.1 (+https://github.com/sorensadrgit-art/RELAY/blob/main/d
 
 - **`robots.txt`**, before every page and every redirect, under the name `RELAYBot` or `*`
   (RFC 9309). It is read again after an hour. If your server answers it with an error (5xx) or not at
-  all, RELAYBot stays away. `Crawl-delay` is not part of that standard and is not read.
+  all, RELAYBot stays away and asks again after a minute or more. `Crawl-delay` is not part of that standard and is not read.
 - **429 and 503:** it leaves your whole host alone for as long as `Retry-After` says, at least one
   minute and at most a day.
 - **Sign-ins, paywalls and CAPTCHAs:** it never tries to get past one. It stops and tells the person

@@ -1,5 +1,7 @@
 """robots.txt and back-off: asked before every hop, remembered per site."""
 
+import time
+
 import httpx
 import pytest
 
@@ -68,12 +70,18 @@ def test_the_user_agent_names_the_bot_and_a_page_that_explains_it() -> None:
         (_txt("User-agent: *\nDisallow: /", kind="application/octet-stream"), "FETCH_ROBOTS"),
         (_txt("User-agent: *\nDisallow: /\n\nUser-agent: RELAYBot\nAllow: /"), "ok"),
         (_txt("User-agent: GPTBot\nDisallow: /"), "ok"),
+        (_txt("User-agent: RELAYBot/0.1\nDisallow: /"), "FETCH_ROBOTS"),  # copied from a log
+        (
+            _txt("User-agent: *\nAllow: /\n\nuser-agent : relaybot/9 (x)\nDisallow: /"),
+            "FETCH_ROBOTS",
+        ),
         (_txt("User-agent: *\nDisallow: /private"), "ok"),
         (_txt("<html>not found</html>", kind="text/html"), "ok"),
         (_txt("", 404), "ok"),
         (_txt("", 403), "ok"),  # RFC 9309: "unavailable" means no rules
         (_txt("", 500), "FETCH_ROBOTS"),  # RFC 9309: "unreachable" means keep out
         (_txt("", 429), "FETCH_BACKOFF"),
+        (_txt("", 503), "FETCH_BACKOFF"),
         (httpx.ConnectError("refused"), "FETCH_ROBOTS"),
     ],
 )
@@ -88,6 +96,52 @@ async def test_the_query_is_part_of_what_robots_txt_decides_on() -> None:
     site = Site(a=_txt("User-agent: *\nDisallow: /*?s="))
     assert await _code(site, SiteRules(), "https://a.example/page?s=1") == "FETCH_ROBOTS"
     assert await _code(site, SiteRules(), "https://a.example/page") == "ok"
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_pause_asked_for_by_robots_txt_itself_is_kept(
+    monkeypatch: pytest.MonkeyPatch, status: int
+) -> None:
+    now = 1000.0
+    monkeypatch.setattr(site_rules, "_now", lambda: now)
+    site, rules = Site(a=httpx.Response(status, headers={"retry-after": "3600"})), SiteRules()
+    assert await _code(site, rules) == "FETCH_BACKOFF"
+    now += 3599
+    assert await _code(site, rules) == "FETCH_BACKOFF"
+    assert site.asked == ["a.example/robots.txt"]
+    site.robots = {}
+    now += 2
+    assert await _code(site, rules) == "ok"
+
+
+@pytest.mark.parametrize(
+    ("robots", "path", "said"),
+    [
+        ("User-agent: *\nDisallow: /private\nAllow: /private/public", "/private/public/x", "ok"),
+        ("User-agent: *\nAllow: /\nDisallow: /private", "/private/x", "FETCH_ROBOTS"),
+        ("User-agent: *\nDisallow: /*.php$", "/a.php", "FETCH_ROBOTS"),
+        ("User-agent: *\nDisallow: /*.php$", "/a.php5", "ok"),
+        ("User-agent: *\nAllow: /page\nDisallow: /page", "/page", "ok"),  # a tie: allowed
+        ("User-agent: *\nDisallow: /caf%C3%A9", "/caf\u00e9", "FETCH_ROBOTS"),
+        ("User-agent: GPTBot\nUser-agent: *\nDisallow: /", "/x", "FETCH_ROBOTS"),
+        (
+            "User-agent: RELAYBot\nDisallow: /a\n\nUser-agent: RELAYBot\nDisallow: /b",
+            "/b",
+            "FETCH_ROBOTS",
+        ),
+        ("User-agent: *\nDisallow:", "/x", "ok"),
+    ],
+)
+async def test_patterns_and_precedence_follow_rfc_9309(robots: str, path: str, said: str) -> None:
+    assert await _code(Site(a=_txt(robots)), SiteRules(), f"https://a.example{path}") == said
+
+
+@pytest.mark.parametrize("filler", ["\n", " ", "user-agent:", "a"])
+async def test_a_hostile_robots_txt_cannot_hold_up_the_worker(filler: str) -> None:
+    body = filler * (400_000 // len(filler)) + "\nUser-agent: *\nDisallow: /"
+    started = time.perf_counter()
+    assert await _code(Site(a=_txt(body)), SiteRules()) == "FETCH_ROBOTS"
+    assert time.perf_counter() - started < 2
 
 
 async def test_each_hop_of_a_redirect_is_asked_about() -> None:
