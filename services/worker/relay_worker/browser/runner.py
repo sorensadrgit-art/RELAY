@@ -71,13 +71,8 @@ class _SiteRules:
         return rules is not None and rules.can_fetch(url, self._agent)
 
 
-async def visit(req: dict[str, Any]) -> dict[str, Any]:
-    """`busy`: Retry-After of a 429 or 503 the host gave to any request ("" without one)."""
-    busy: list[str] = []
-    return {**await _visit(req, busy), "busy": max(busy, key=len) if busy else None}
-
-
-async def _visit(req: dict[str, Any], busy: list[str]) -> dict[str, Any]:
+async def visit(req: dict[str, Any], busy: set[str]) -> dict[str, Any]:
+    """Puts into `busy` the Retry-After of every 429 or 503 from the host ("" without one)."""
     host: str = req["host"]
     robots = _SiteRules(req.get("robots"), req.get("agent", ""))
     port: int = req["port"]
@@ -107,7 +102,7 @@ async def _visit(req: dict[str, Any], busy: list[str]) -> dict[str, Any]:
 
     def note(response: Response) -> None:
         if response.status in (429, 503) and urlsplit(response.url).hostname == host:
-            busy.append(response.headers.get("retry-after", ""))
+            busy.add(response.headers.get("retry-after", ""))
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(
@@ -171,11 +166,12 @@ async def _visit(req: dict[str, Any], busy: list[str]) -> dict[str, Any]:
 
 def main() -> None:
     req = json.loads(sys.stdin.read())
+    busy: set[str] = set()  # filled even when the visit fails halfway
     try:
-        result = asyncio.run(visit(req))
+        result = asyncio.run(visit(req, busy))
     except Exception as exc:  # noqa: BLE001  the parent needs a code, not a traceback
         result = {"ok": False, "code": "BROWSER_FAILED", "detail": type(exc).__name__}
-    sys.stdout.write(json.dumps(result))
+    sys.stdout.write(json.dumps({**result, "busy": sorted(busy)}))
 
 
 if __name__ == "__main__":

@@ -65,7 +65,8 @@ class SiteRules:
         self._paused: dict[str, float] = {}  # by host
 
     def busy(self, host: str, retry_after: str | None) -> None:
-        _remember(self._paused, host, _now() + _pause_s(retry_after))
+        until = _now() + _pause_s(retry_after)
+        _remember(self._paused, host, max(until, self._paused.get(host, 0)))
 
     def paused(self, host: str) -> bool:
         return _now() < self._paused.get(host, 0)
@@ -84,14 +85,15 @@ class SiteRules:
     ) -> None:
         if self.paused(target.host):
             raise FetchError("FETCH_BACKOFF")
-        origin = f"{target.scheme}://{target.host}"  # UrlPolicy allows the usual ports only
-        known = self._rules.get(origin)
+        site = f"{target.scheme}://{target.host}"  # UrlPolicy allows the usual ports only
+        known = self._rules.get(site)
         if known is None or _now() >= known.until:
-            ttl, text = await self._read(f"{origin}/robots.txt", target.host, policy, transport)
+            robots_txt = f"{target.scheme}://{target.authority}/robots.txt"
+            ttl, text = await self._read(robots_txt, target.host, policy, transport)
             if self.paused(target.host):  # robots.txt itself answered 429 or 503
                 raise FetchError("FETCH_BACKOFF")
             known = _Known(_now() + ttl, text, Protego.parse(text))
-            _remember(self._rules, origin, known)
+            _remember(self._rules, site, known)
         if not known.rules.can_fetch(url, AGENT):
             raise FetchError("FETCH_ROBOTS")
 

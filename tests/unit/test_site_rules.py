@@ -224,6 +224,45 @@ async def test_another_spelling_of_the_site_does_not_get_round_a_pause(same_site
     assert len(site.asked) == asked
 
 
+V6 = "https://[2606:4700:4700::1111]"
+
+
+async def test_a_site_at_an_ipv6_address_is_asked_for_its_rules() -> None:
+    site, rules = Site(), SiteRules()
+    site.robots["["] = _txt("User-agent: *\nDisallow: /private")
+    assert await _code(site, rules, f"{V6}/page") == "ok"
+    assert await _code(site, rules, f"{V6}/private") == "FETCH_ROBOTS"
+    assert site.asked == ["[2606:4700:4700::1111]/robots.txt", "[2606:4700:4700::1111]/page"]
+
+
+@pytest.mark.parametrize(
+    ("busy", "same_site"),
+    [
+        (f"{V6}/page", "https://[2606:4700:4700:0:0:0:0:1111]/other"),
+        ("https://93.184.216.34/page", "https://0x5db8d822/other"),
+        ("https://93.184.216.34/page", "https://1572395042/other"),
+    ],
+)
+async def test_another_spelling_of_an_address_does_not_get_round_a_pause(
+    busy: str, same_site: str
+) -> None:
+    site, rules = Site(), SiteRules()
+    site.pages[busy.removeprefix("https://")] = httpx.Response(503, headers={"retry-after": "600"})
+    assert await _code(site, rules, busy) == "FETCH_HTTP_STATUS"
+    assert await _code(site, rules, same_site) == "FETCH_BACKOFF"
+
+
+def test_a_shorter_pause_does_not_cut_a_longer_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    now, rules = [1000.0], SiteRules()
+    monkeypatch.setattr(site_rules, "_now", lambda: now[0])
+    for asked in ("100", "900", None):
+        rules.busy("a.example", asked)
+    now[0] += 899
+    assert rules.paused("a.example")
+    now[0] += 2
+    assert not rules.paused("a.example")
+
+
 async def test_what_is_remembered_is_bounded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(site_rules, "MAX_SITES", 2)
     rules = SiteRules()

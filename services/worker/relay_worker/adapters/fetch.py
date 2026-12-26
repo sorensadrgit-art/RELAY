@@ -78,7 +78,7 @@ async def safe_public_fetch(
                 hops.append(current)
                 pinned = httpx.URL(current).copy_with(host=target.ip)
                 headers = {
-                    "Host": target.host,
+                    "Host": target.authority,
                     "User-Agent": USER_AGENT,
                     "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
                     "Accept-Language": "en-US",

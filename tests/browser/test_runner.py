@@ -98,7 +98,7 @@ def test_a_page_cannot_lead_the_browser_into_an_excluded_page(run_child: Run, ho
 
 def test_a_redirect_into_an_excluded_page_is_not_read(run_child: Run) -> None:
     r = run_child("/to-private", RULES)
-    assert r == {"ok": False, "code": "BROWSER_ROBOTS"} | {"busy": None}
+    assert r == {"ok": False, "code": "BROWSER_ROBOTS", "busy": []}
 
 
 def test_a_scheme_without_known_rules_is_not_opened(run_child: Run, host: Host) -> None:
@@ -107,5 +107,5 @@ def test_a_scheme_without_known_rules_is_not_opened(run_child: Run, host: Host) 
 
 
 def test_a_busy_answer_to_any_request_is_reported(run_child: Run) -> None:
-    assert run_child("/calls-busy")["busy"] == "600"
-    assert run_child("/plain")["busy"] is None
+    assert run_child("/calls-busy")["busy"] == ["100", "900"]
+    assert run_child("/plain")["busy"] == []

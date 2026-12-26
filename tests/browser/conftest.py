@@ -84,7 +84,9 @@ def pages(port: int) -> dict[str, bytes]:
             "fetch('/private/data').catch(()=>{});fetch('/open').catch(()=>{});</script>"
         ),
         "/goes-to-private": _html("<p>Moved</p><script>location.href='/private/page'</script>"),
-        "/calls-busy": _html("<p>Public text</p><script>fetch('/busy')</script>"),
+        "/calls-busy": _html(
+            "<p>Public text</p><script>fetch('/busy/900');fetch('/busy/100')</script>"
+        ),
         "/huge": _html(
             "<p id=t>x</p><script>"
             "document.getElementById('t').textContent='a'.repeat(6000000)</script>"
@@ -118,9 +120,9 @@ class Host:
                     self.send_header("Location", "/private/page")
                     self.end_headers()
                     return
-                if self.path == "/busy":
+                if self.path.startswith("/busy/"):
                     self.send_response(429)
-                    self.send_header("Retry-After", "600")
+                    self.send_header("Retry-After", self.path.removeprefix("/busy/"))
                     self.end_headers()
                     return
                 body = pages(host.port).get(self.path, b"<p>ok</p>")

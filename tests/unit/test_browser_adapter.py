@@ -76,7 +76,7 @@ async def test_the_browser_gets_the_sites_rules_and_reports_a_pause() -> None:
 
     async def spawn(request: dict[str, Any], *_: Any) -> dict[str, Any]:
         seen.update(request)
-        return {**OK, "busy": "600"}
+        return {**OK, "busy": ["", "600"]}
 
     url = "https://a.example/p"
     target = await policy.resolve_and_check(url)
@@ -90,6 +90,29 @@ async def test_the_browser_gets_the_sites_rules_and_reports_a_pause() -> None:
         await rules.check(url, target, policy, httpx.MockTransport(site))
     with pytest.raises(BrowserDenied, match="FETCH_BACKOFF"):
         await browser.visit(url, deadline_s=30, cancel=asyncio.Event())
+
+
+async def test_every_pause_a_page_was_asked_for_counts() -> None:
+    async def spawn(*_: Any) -> dict[str, Any]:
+        return {**OK, "busy": ["100", "900", "Wed, 01 Jan 2020 00:00:00 GMT"]}
+
+    asked: list[tuple[str, str | None]] = []
+    rules = SiteRules()
+    rules.busy = lambda host, after: asked.append((host, after))  # type: ignore[method-assign]
+    settings = Settings(environment="test", browser_enabled=True)
+    browser = BrowserAdapter(settings, UrlPolicy(resolver=public), spawn=spawn, rules=rules)
+    await browser.visit("https://a.example/p", deadline_s=30, cancel=asyncio.Event())
+    assert [after for _, after in asked] == ["100", "900", "Wed, 01 Jan 2020 00:00:00 GMT"]
+    assert {host for host, _ in asked} == {"a.example"}
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_a_busy_page_is_not_read_as_content(status: int) -> None:
+    async def spawn(*_: Any) -> dict[str, Any]:
+        return {**OK, "status": status, "busy": [""]}
+
+    with pytest.raises(BrowserDenied, match="FETCH_BACKOFF"):
+        await adapter(spawn).visit("https://a.example/p", deadline_s=30, cancel=asyncio.Event())
 
 
 async def test_browser_time_budget_caps_the_deadline() -> None:

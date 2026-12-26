@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from relay_api.settings import Settings
-from relay_worker.adapters.fetch import AGENT, USER_AGENT
+from relay_worker.adapters.fetch import AGENT, BUSY, USER_AGENT
 from relay_worker.adapters.site_rules import SiteRules
 from relay_worker.policy import UrlPolicy
 
@@ -153,8 +153,11 @@ class BrowserAdapter:
             result = job.result()
         finally:
             waiter.cancel()
-        if self._rules is not None and result.get("busy") is not None:
-            self._rules.busy(target.host, str(result["busy"]))
+        if self._rules is not None:
+            for retry_after in result.get("busy") or []:
+                self._rules.busy(target.host, str(retry_after))
+        if result.get("status") in BUSY:  # the page itself: an error text, not its content
+            raise BrowserDenied("FETCH_BACKOFF")
         if not result.get("ok"):
             raise BrowserDenied(str(result.get("code") or "BROWSER_FAILED"))
         try:
