@@ -463,6 +463,12 @@ _TIME_TO_ALLOW = re.compile(
     r"(?: (?:for (?:your|a|the) (?:visit|tour)|to (?:see|explore) (?:everything|the \w+)))?"
     r"\s*[.!]?\s*"
 )
+_WHERE_TO_ASK = re.compile(
+    r"\s*for (?:(?:more|further|additional) (?:information|info|details)|information|details"
+    r"|directions|questions),? (?:please )?(?:contact|call|email|see|visit|check)(?: us)?"
+    r"(?: at| on)?(?: (?:weblink|(?:our|the) (?:map|website|site|calendar)|[\d().\u2013 -]{7,20}))?"
+    r"\s*[.!]?\s*"
+)
 _BOOK_A_TOUR = re.compile(
     r"\s*(?:(?:you|visitors|guests) (?:can|may) (?:also )?)?book a (?:guided )?tour"
     r"(?: (?:online|here|in advance|by phone))?\s*[.!]?\s*"
@@ -1043,6 +1049,8 @@ class _Fee:
         if _TO_THE_SHOP.fullmatch(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
             return False
         if _PAID_EXTRA.fullmatch(sentence) or _TIME_TO_ALLOW.fullmatch(sentence):
+            return False
+        if _WHERE_TO_ASK.fullmatch(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True

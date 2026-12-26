@@ -3402,3 +3402,27 @@ def test_parking_for_a_tour_is_not_the_tour(more: str, free: bool) -> None:
     quote = "Tour tickets are free."
     page = f"{quote}\nPicnics.\nRoses.\nOaks.\nElms.\n{more}\nPage title: {title}"
     assert quoted_free("tour_ticket_price", quote, page, host) is free, page
+
+
+_WHERE_TO_ASK = """For more information, contact us.|For directions, see our map.
+For more information, please call 555-0100.|For questions, email us.|For details, visit our website.
+For more information, visit www.greermansion.org.|For further details see the calendar.
+For more information, contact info@greermansion.org."""
+_NOT_JUST_WHERE = """For more information on Sundays, contact us.|For members, see our map.
+For free entry, contact us.|For free tickets, visit our website.|For admission, call 555-0100.
+For more information, contact us to pay.|For students.|For more.|For directions, pay us.
+For more information, see our prices.|For discounts, visit our website.|For a visit, contact us."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _WHERE_TO_ASK))
+def test_where_to_ask_is_no_condition(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOT_JUST_WHERE))
+def test_any_other_for_may_be_a_condition(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
