@@ -2370,3 +2370,29 @@ def test_the_next_sentence_can_take_it_back(after: str) -> None:
 def test_free_belongs_to_what_it_stands_with(quote: str, free: bool) -> None:
     field, host, title = _HOUSE
     assert quoted_free(field, quote, f"{quote}\nPage title: {title}", host) is free
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        "Admission is free, but the grounds are for hotel guests.",
+        "Admission is free, but the building is a private club.",
+        "Admission is free, but capacity is by lottery.",
+        "Admission is free thanks to the Smith Foundation for students.",
+        "Admission is free thanks to a grant for local schools.",
+        "Admission is free.\nFrom May we will charge $10.",
+        "Admission is free.\nGeneral admission: ten dollars",
+        "Admission is free.\nAdults 10,- EUR",
+        "Admission is free.\nTour + admission: $15",
+        "Admission is free.\nGuided tour required.",
+        "Admission is free.\nVisits are by guided tour ($12).",
+        "Admission is free.\nA tour ticket is needed to enter.",
+        "Admission is free.\nOutside those hours the usual price applies.",
+        "Admission is free.\nPicnics are welcome.\nRoses.\nOaks.\nOaks.\nEveryone else pays.",
+        "Admission is free.\nPicnics welcome.\nRoses.\nOaks.\nElms.\nEntry by guided tour only.",
+    ],
+)
+def test_more_ways_to_take_free_back(page: str) -> None:
+    field, host, title = _HOUSE
+    quote = page.split("\n")[0]
+    assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host)

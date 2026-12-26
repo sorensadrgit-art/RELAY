@@ -86,7 +86,8 @@ _PLAIN_PHRASES = re.compile(
     r"|not (?:just|only) (?:on )?[^,.;!?|]*|at all times|in any season"
     r"|no matter (?:who|where|when|how) (?:you|they) \w+)\b"
     r"|(?:^|(?<=[ ,]))(?:thanks to|courtesy of) (?:an?|the) (?![^.;!?|]*\b(?:your?|members?|"
-    r"membership|card|pass|only|on|until|during|through|this|today)\b)[^.,;!?|]*\b(?:endowment|"
+    r"membership|card|pass|only|on|until|during|through|this|today|for|who|which|with"
+    r"|in)\b)[^.,;!?|]*\b(?:endowment|"
     r"grant|gift|levy|foundation|trust|fund)\b[^.,;!?|]*"
 )
 _FREE_TO_VISIT = re.compile(
@@ -149,11 +150,13 @@ _NOT_NEEDED = re.compile(
     r"(?:needed|required)(?: to \w+(?: in)?)?|"
     r"\bno (?:pass(?:es)?|tickets?|reservations?) (?:is |are )?(?:required|needed|necessary)\b"
 )
-# A clause with a verb of its own is about something else, unless it asks something of a visitor,
-# sells something or starts a condition: "free, but timed tickets help the museum".
-_VERB = re.compile(
-    r"\b(?:is|are|has|have|welcomes?|offers?|features?|helps?|allows?|keeps?|includes?|attracts?|"
-    r"contains?|covers?|provides?|lets?|makes?)\b"
+# Beside the statement in one sentence, and harmless: when the place is open, how many come, what
+# timed tickets are good for. Any other remark may be the catch: "but the building is a club".
+_OWN_BUSINESS = re.compile(
+    r"\s*(?:is|are) (?:also )?open\b|\s*[\w' -]{0,80}\b(?:is|are) open\s*$|\s*welcomes \w+|"
+    r"\s*(?:timed |advance |timed-entry )?(?:tickets?|reservations?) (?:helps?|allows?"
+    r"|lets?|makes?)\b|"
+    r"\s*visitors of (?:every|all|any) [\w ]+ (?:is|are) welcome\s*$"
 )
 _ASKS = re.compile(
     r"\b(?:needs?|must|requir\w*|pays?|paid|limited|if|provided|long as|once|when|where|you|your|"
@@ -218,7 +221,10 @@ _TITLES = _words("home homepage fees faqs frequently asked questions official ho
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
-    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*\s?(?:usd|dollars?|euros?|pounds)\b", re.IGNORECASE
+    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*-?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b"
+    r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty)(?:-\w+)? "
+    r"(?:dollars|euros|pounds)\b",
+    re.IGNORECASE,
 )
 _AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
 _DONATION = _words("donation donations gift gifts")
@@ -297,9 +303,18 @@ _OWES = re.compile(
     r"cover charge|due|expect\w*|asked to|suggested price|we charge|invitation|nobody else|no one "
     r"else)\b"
 )
+# Anywhere on the page: the way in is a tour, or someone pays the usual price.
+_NOT_SO_FREE = re.compile(
+    r"\b(?:entry|entrance|admission|visits?|access|visited|seen) (?:is "
+    r"|are )?(?:only )?(?:by|on|with|"
+    r"through) (?:an? )?(?:\w+ )?tours?\b|\btours? (?:tickets? )?(?:is |are )?(?:required|needed)\b"
+    r"|\b(?:everyone|everybody|all) else pays?\b|\b(?:all )?others pay\b"
+    r"|\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
+)
 _RESERVED = re.compile(
     r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
-    r"limited|open|applies|applicable) (?:only )?(?:to|for)\b(?! (?:the public|all|everyone[.!]?$|everybody[.!]?$))"
+    r"limited|open|applies|applicable) (?:only )?(?:to|for)\b(?! (?:the public|all"
+    r"|everyone[.!]?$|everybody[.!]?$))"
 )
 # What an amount buys, when it is not getting in: an item sold beside free admission.
 _SOLD = re.compile(
@@ -312,7 +327,8 @@ _SOLD = re.compile(
     r"weddings?|cabins?|camping|lockers?|catalog(?:ue)?s?|shop|caf[e\u00e9]|maps?|evenings?)\b"
 )
 _GETS_IN = re.compile(
-    r"\b(?:admissions?|admittance|entry|entries|entrance|enter|tickets?|general|public|visitors?|"
+    r"\b(?:charge|admissions?|admittance|entry|entries|entrance|enter|tickets?|general"
+    r"|public|visitors?|"
     r"everyone|everybody|else|others?|tourists?|locals?|persons?|people|head|each|vehicles?"
     r"|cars?|motorcycles?|gate|"
     r"fares?|price[sd]?|standard|normal\w*|regular|daily|day|non-?\w+|out-of-\w+|\w*residen\w*|"
@@ -422,7 +438,11 @@ def admission_priced(field: str, document: str) -> bool:
         return False
     lines = [line.strip().lower() for line in document.split("\n") if line.strip()]
     for n, line in enumerate(lines):
-        if line.startswith(("page title:", "page address:")) or not _MONEY.search(line):
+        if line.startswith(("page title:", "page address:")):
+            continue
+        if _NOT_SO_FREE.search(line):
+            return True
+        if not _MONEY.search(line):
             continue
         for sentence in _SENTENCE.findall(_MERIDIEM.sub(r"\1m", line)):
             heads = n and _AMOUNT.match(sentence.strip()) and lines[n - 1][-1] not in ".;!?"
@@ -460,6 +480,8 @@ def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
     """The amount in this piece buys something other than getting in."""
     text = _TICKET_TO.sub(lambda m: m["what"], _COUNTED.sub(" person ", item))
     # A tour of the place itself is the way in: "mansion tours: $18" at the Greer Mansion.
+    if re.search(r"(?:\+|&|\b(?:and|with|plus|includ\w+)) ?(?:\w+ )?(?:admission|entry)\b", text):
+        return False
     itself = {m[1] for m in re.finditer(r"\b(\w+) tours?\b", text)} | {
         m[1] for m in re.finditer(r"\btours? of the (\w+)", text)
     }
@@ -809,7 +831,7 @@ class _Fee:
 
     def _of_its_own(self, clause: str) -> bool:
         """It has its own verb and says nothing about who gets in, when or for how much."""
-        if not _VERB.search(clause) or _ASKS.search(clause) or _MONEY.search(clause):
+        if not _OWN_BUSINESS.match(clause) or _ASKS.search(clause) or _MONEY.search(clause):
             return False
         if set(_tokens(clause)) & (_DONATION | _EXTRAS):
             return False

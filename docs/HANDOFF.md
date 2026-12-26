@@ -402,7 +402,8 @@ price near the statement stopped it. The rule now asks what each price buys:
 - **A price of getting in, anywhere on the page, blocks "free"**: it is then for some people or
   days. Prices of parking, tours, films or an unknown thing do not. A tour of the place itself
   ("mansion tours: $18") is the way in.
-- A clause with a verb of its own that asks nothing of a visitor may stand beside the statement.
+- A side remark counts as harmless only if it is about being open, how many come or timed tickets.
+- A place seen only on a tour, or where "everyone else pays", is not free.
 - A cue word ("group", "first") in a full sentence beside it counts only if that sentence is tied
   to getting in or starts with a time or a condition. Short headings still limit.
 - A statement that does not name the place is about what its page is about: an event nearby, a
@@ -411,12 +412,12 @@ price near the statement stopped it. The rule now asks what each price buys:
 
 | invented pages | old rule | new rule |
 |---|---|---|
-| free places, 62 looked at while fixing | 0 | 11 |
+| free places, 62 looked at while fixing | 0 | 10 |
 | free places, 58 never looked at | 0 | 2 |
 | limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
-The free counts take a title that names the place, as real ones mostly do (9 and 1 without). The
+The free counts take a title that names the place, as real ones mostly do (8 and 1 without). The
 labels are the agent's own. A review then found six ways past the
 rule ("mandatory donation", "after sunset", "tours: $5, adults: $20"), so a grid of limits in every
 position is now a test; the rule before missed 24 of its combinations too. Of the 14 live cases, 9 would have every quote accepted; the rest of
