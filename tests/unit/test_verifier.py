@@ -2617,7 +2617,8 @@ Tickets are not needed|No library card is needed|You do not need a pass|No payme
 No surcharge applies|The first floor is accessible to wheelchairs"""
 _THEN = """and all guests must arrive on Sundays|and visitors pay at the gate|on Sundays|for members
 but adults pay|when you live here|if you are a member|and entry is for students|before noon
-until June|while you hold a card|and everyone else pays"""
+until June|while you hold a card|and everyone else pays|before your membership runs out
+once you have joined|as long as your pass is valid"""
 
 
 @pytest.mark.parametrize("then", re.split(r"[|\n]", _THEN))
@@ -2662,7 +2663,7 @@ def test_nothing_owed_and_other_peoples_deposits_keep_it_free(quote: str, more: 
 _SAYS_NO_LIMIT = """Know before you go|Before you come|Admission Rates
 Expect crowds. Lines form early.
 You will not pay an entrance fee.|You never pay to come in.|Visitors pay nothing.
-You won't pay again for a whole year.|Walk in without paying, seven days a week.|From the Director
+You won't pay again for a whole year.|Walk in without paying.|From the Director
 In the area|Each tour lasts about 45 minutes."""
 
 
@@ -2712,3 +2713,34 @@ def test_what_getting_in_costs_elsewhere_still_counts(more: str) -> None:
     field, host, title = _HOUSE
     page = f"{_FAR_OFF}{more}\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_NOT_PLAIN_ADVICE = """Visit before your membership runs out.|Arrive before your pass runs out.
+You never pay once you have joined.|You will not pay an entrance fee if you walk.
+Nobody pays until the summer.|Come before your card expires.|Know before you go: members only.
+Walk in without paying once your card is stamped.|Visitors pay nothing with a voucher."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOT_PLAIN_ADVICE))
+def test_advice_with_a_condition_in_it_still_counts(more: str) -> None:
+    field, host, title = _HOUSE
+    for page in (f"Admission is free.\n{more}", f"{more}\nAdmission is free."):
+        page = f"{page}\nPage title: {title}"
+        assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+def test_an_amount_in_a_link_is_not_a_price() -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}https://greermansion.org/donate?amount=$25\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host)
+    page = f"{_FAR_OFF}Adults $25 https://greermansion.org/tickets\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host)
+
+
+@pytest.mark.parametrize("lead", ["Regular price", "Admission:", "Tours", "$5", "Visits by", "No"])
+def test_long_runs_of_spaces_take_no_time(lead: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{lead}{' ' * 60_000}unknown\nPage title: {title}"
+    started = time.perf_counter()
+    quoted_free(field, "Admission is free.", page, host)
+    assert time.perf_counter() - started < 1

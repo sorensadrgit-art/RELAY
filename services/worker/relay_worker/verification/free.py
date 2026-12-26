@@ -197,17 +197,22 @@ _OPENS_ONCE = re.compile(
     r"|\b(?:our|the) (?:standard|usual|regular|normal|full)\b[^.;]{0,20}\brates?\b"
     r"|\brates? (?:apply|begin)\b"
 )
-# "You never pay", "before you go": only these words are set aside, not what comes with them.
+# "You pay" is a price; "you never pay" and "before you go" are not.
+_DENIES = re.compile(r"\b(?:not|never|\w+n['\u2019]t|nobody|no one|nothing|without|before)\b")
+# Whole sentences only: anything more in one of these may be the condition.
 _NO_LIMIT = re.compile(
-    r"\b(?:not|never|\w+n['\u2019]t|nobody|no one)(?: (?:ever|have to|need to))? pays?\b"
-    r"|\bpays? nothing\b"
-    r"|\bwithout paying\b|\b(?:know )?before you(?:r)? \w+\b"
+    r"\s*(?:(?:you|visitors?|guests?|everyone|nobody|no one) (?:(?:do|will|does) not|never"
+    r"|\w+n['\u2019]t)?"
+    r" ?(?:ever |have to |need to )?pays?(?: nothing)?(?: an? (?:entrance|entry|admission) fee)?"
+    r"(?: to (?:come in|get in|enter))?(?: again for a whole year)?"
+    r"|(?:walk|come) in without paying"
+    r"|(?:know |plan )?before you (?:go|visit|come|arrive|travel))\s*[.!]?\s*"
 )
 _YOU_NEED = re.compile(
     r"\b(?:visitors?|guests?|everyone|everybody|people|you)(?: (?:will|also|all))? needs? "
     r"(?:\w+ ){0,3}(?:permit|pass|ticket|card|wristband|sticker|invitation|reservation"
     r"|membership)\b"
-    r"|\b(?:when|if|while|unless|provided) you\b|\b(?:is|are) for "
+    r"|\b(?:when|if|while|unless|provided|once|after|until|as long as) you\b|\b(?:is|are) for "
     r"(?!all\b|everyone\b|sale\b)"
     r"|\b(?:buys?|pays?|paid|wristbands?|with a guide|books? a (?:tour|visit))\b"
 )
@@ -518,7 +523,9 @@ def admission_priced(field: str, document: str) -> bool:
     named = {w.rstrip("s") for w in words if _SOLD.fullmatch(w)}
     if words & {"admission", "entrance", "entry"}:
         named = set()
-    lines = [line.strip().lower() for line in document.split("\n") if line.strip()]
+    # Link addresses are no prices, and long runs of spaces only cost time.
+    plain_lines = (" ".join(_URL.sub(" ", line).split()) for line in document.split("\n"))
+    lines = [line.lower() for line in plain_lines if line]
     activity = ""
     for n, line in enumerate(lines):
         if line.startswith(("page title:", "page address:")):
@@ -868,8 +875,7 @@ class _Fee:
 
     def limited_by(self, sentence: str, named: int = 0, before: bool = False) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
-        sentence = _NO_LIMIT.sub(" ", sentence)
-        if not sentence.strip(" .!"):
+        if _NO_LIMIT.fullmatch(sentence) and _DENIES.search(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True
