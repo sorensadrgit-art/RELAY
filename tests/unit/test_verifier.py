@@ -2253,15 +2253,16 @@ def test_free_as_real_pages_limit_it(
 
 
 _HOUSE = ("greer_mansion_admission_fee", "www.greermansion.org", "Visit | Greer Mansion")
+_FAR_OFF = "Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\n"
 
 
 @pytest.mark.parametrize(
     "page,free",
     [
-        # Prices of other things, anywhere on the page, say nothing about getting in.
-        ("Admission is free.\nGuided tours: $5 per person\nPhotography permit $150", True),
-        ("Admission is free.\nHarbor film (22 min) | $6\nSpecial exhibitions: adults $12", True),
-        ("Admission is free.\nCar park: $4 all day", True),
+        # Prices of other things, elsewhere on the page, say nothing about getting in.
+        (_FAR_OFF + "Guided tours: $5 per person\nPhotography permit $150", True),
+        (_FAR_OFF + "Harbor film (22 min) | $6\nSpecial exhibitions: adults $12", True),
+        (_FAR_OFF + "Car park: $4 all day", True),
         # A price of getting in, however far away, means that "free" is for some people or days.
         ("Admission is free.\nPicnics are welcome.\nWe have a shop.\nRoses.\nOaks.\n$12", False),
         ("Admission is free.\nPicnics are welcome.\nWe have a shop.\nRoses.\nTickets $12", False),
@@ -2424,7 +2425,6 @@ def test_free_beside_what_you_can_do_and_usual_prices(page: str, free: bool) -> 
     assert quoted_free(field, quote, f"{page}\nPage title: {title}", host) is free
 
 
-_FAR = "Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\n"
 _PARK = ("smith_park_admission_fee", "smithpark.org", "Visit | Smith Park")
 _VALLEY = (
     "valley_forge_national_historical_park_entrance_fee",
@@ -2436,15 +2436,15 @@ _VALLEY = (
 @pytest.mark.parametrize(
     "where,quote,page,free",
     [
-        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nAdults $5\nChildren $3", True),
-        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nOaks\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Tours and admission\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Admission and tours\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Tickets, tours\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Tours\nExhibitions\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Mansion tours\nAdults $5", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nAdults $5\nAdmission $9", False),
-        (_HOUSE, "Admission is free.", f"{_FAR}Visit\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Guided tours\nAdults $5\nChildren $3", True),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Guided tours\nOaks\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Tours and admission\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Admission and tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Tickets, tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Tours\nExhibitions\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Mansion tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Guided tours\nAdults $5\nAdmission $9", False),
+        (_HOUSE, "Admission is free.", f"{_FAR_OFF}Visit\nAdults $5", False),
         (_HOUSE, "Admission is free.", "Admission is free.\nNo tours are required.", True),
         (_HOUSE, "Admission is free.", "Admission is free.\nNo tour tickets are needed.", True),
         (_HOUSE, "Admission is free.", "Admission is free.\nTours are not required.", True),
@@ -2496,7 +2496,7 @@ Timed pass $4|Booking fee $2"""
 def test_a_price_nobody_explains_may_be_the_price_of_getting_in(more: str) -> None:
     field, host, title = _HOUSE
     quote = "Admission is free."
-    for page in (f"{quote}\n{more}", f"{more}\n{quote}", f"{_FAR}{more}"):
+    for page in (f"{quote}\n{more}", f"{more}\n{quote}", f"{_FAR_OFF}{more}"):
         assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
 
 
@@ -2583,3 +2583,29 @@ def test_open_is_not_always_about_opening_hours(more: str) -> None:
     quote = "Admission is free."
     for page in (f"{quote}\n{more}", f"{more}\n{quote}"):
         assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+
+
+_WITH_OPEN = """You must buy a tour to visit while the mansion is open.
+Visitors buy a wristband while we are open.|The mansion opens for those who book a tour.
+When open, the mansion is seen with a guide.|We open the doors once your tour is paid.
+Tours: 5 USD, adults: 20 USD|Tours 5 euros, adults 20 euros|Tour 5 pounds and entry 20 pounds
+Film: 6 dollars; adults: 20 dollars"""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _WITH_OPEN))
+def test_a_requirement_or_price_in_other_words_still_counts(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    for page in (f"{quote}\n{more}", f"{more}\n{quote}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+    if re.search(r"\d", more):
+        assert not quoted_free(field, quote, f"{_FAR_OFF}{more}\nPage title: {title}", host), more
+
+
+@pytest.mark.parametrize("dash", ["\u2014", " \u2014 ", " - ", ": ", " \u2013 ", " "])
+@pytest.mark.parametrize("rest", ["provided you have a membership card", "if you live here"])
+def test_not_only_on_sundays_hides_nothing(dash: str, rest: str) -> None:
+    field, host, title = _HOUSE
+    for start in ("not only on Sundays", "not just at weekends", "no matter when you come"):
+        quote = f"Admission is free, {start}{dash}{rest}."
+        assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote

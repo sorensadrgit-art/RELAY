@@ -397,30 +397,33 @@ answer, so by the owner's rule this run reads **67/100 and 1 false VERIFIED**; r
 **"Free", reworked.** The report now quotes what was rejected. Of the 27 quotes, 21 failed on their
 wording and 6 passed alone. To see why, an agent that knew neither the rule nor the set wrote 280
 realistic pages: the old rule confirmed none of the 120 places that are free, mostly because any
-price near the statement stopped it. The rule now asks what each price buys:
+price or cue word near the statement stopped it. What changed:
 
-- **A price of getting in, anywhere on the page, blocks "free"**: it is then for some people or
-  days. Prices of parking, tours, films or an unknown thing do not. A tour of the place itself
-  ("mansion tours: $18") is the way in.
-- A side remark counts as harmless only if it is about being open, how many come or timed tickets.
-- A place seen only on a tour, or where "everyone else pays", is not free.
-- A cue word ("group", "first") in a full sentence beside it counts only if that sentence is tied
-  to getting in or starts with a time or a condition. Short headings still limit.
+- More plain wordings of "free" count, and a side remark in the same sentence only if it is one of
+  a few whole phrases (being open, how many come, timed tickets that help with crowds).
+- **Beside the statement the rule is as strict as before**, except for house rules about things
+  ("backpacks must be left"), large groups booking ahead, "become a member today" and "no pass is
+  needed". A first version was looser there, and that is where most of the false ones came from.
+- **New: a price of getting in, or one nobody explains, blocks "free" anywhere on the page.** It is
+  then for some people or days. Farther away, parking, tours and films do not. A tour of the place
+  itself ("mansion tours: $18") is the way in, and so is a place seen only on a tour.
 - A statement that does not name the place is about what its page is about: an event nearby, a
   heading for one part, or a title such as "Film Series" blocks it.
 - "Has no entrance fees", "at no charge", initials (BMA on artbma.org), "children (12 and under)".
 
 | invented pages | old rule | new rule |
 |---|---|---|
-| free places, 62 looked at while fixing | 0 | 5 |
+| free places, 62 looked at while fixing | 0 | 2 |
 | free places, 58 never looked at | 0 | 0 |
 | limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
-The free counts take a title that names the place, as real ones mostly do (3 and 0 without). The
-labels are the agent's own. Five reviews then found eleven ways past the
-rule ("mandatory donation", "after sunset", "you can enter from 5pm to 8pm"), so a grid of limits in every
-position is now a test; the rule before missed 24 of its combinations too. Of the 14 live cases, 9 would have every quote accepted; the rest of
+The free counts take a title that names the place, as real ones mostly do (1 and 0 without). The
+labels are the agent's own. Six reviews then found fourteen ways past the rule ("mandatory
+donation", "after sunset", "you must buy a tour while the mansion is open"). So a grid of limits in
+every position is now a test, and the rule was compared with the one before on every line of those
+pages: placed beside the statement, 18 of 4,374 are treated more loosely, none of them a limit.
+Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
 change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge
 "free". A missed "free" is an unconfirmed answer, not a wrong one. Still not accepted: "most park sites", "included with your ticket", an entrance

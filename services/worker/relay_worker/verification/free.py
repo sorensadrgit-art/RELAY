@@ -83,8 +83,7 @@ _PLAIN_PHRASES = re.compile(
     r"|all year(?:[ -]round)?|year[ -]round|daily|of charge"
     r"|open to (?:the public|all|everyone)|(?:to|for) the public|for all ages"
     r"|(?:we|(?:the )?museum) (?:always )?offers?|national military park"
-    r"|not (?:just|only) (?:on )?[^,.;!?|]*|at all times|in any season"
-    r"|no matter (?:who|where|when|how) (?:you|they) \w+)\b"
+    r"|at all times|in any season)\b"
 )
 _FREE_TO_VISIT = re.compile(
     r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone)"
@@ -188,12 +187,6 @@ _CUE = re.compile(
     r"everyone else|others|otherwise|regular price|full price|free days?|"
     r"(?:community|family|open|opening|special) days?|event|events|win|purchase|pass|passes)\b"
 )
-# "Hours", or a time for each of several days; "Thursdays and Fridays, 5-9" may be when it is free.
-_HOURS_WORD = re.compile(
-    r"\bhours\b|\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W{1,3}\d[^a-z]*(?:[ap]m\b)?[^a-z]*"
-    r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W{1,3}\d"
-)
-_OPENS = re.compile(r"\b(?:re)?(?:open(?! house)|clos)(?:s|e|es|ed)?\b")
 # It says "open", but on one day of the month, for an occasion, or for money.
 _OPENS_ONCE = re.compile(
     r"\b(?:first|second|third|fourth|last|other|this|next) (?:mon|tue|wed|thu|fri|sat|sun)"
@@ -204,6 +197,7 @@ _YOU_NEED = re.compile(
     r"\b(?:visitors?|guests?|everyone|everybody|people|you)(?: (?:will|also|all))? needs? "
     r"(?:\w+ ){0,3}(?:permit|pass|ticket|card|wristband|sticker|invitation|reservation"
     r"|membership)\b"
+    r"|\b(?:buys?|paid|wristbands?|with a guide|books? a (?:tour|visit))\b"
 )
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
 # "Open to the public" says when; "open to cardholders" says who.
@@ -374,7 +368,9 @@ _GETS_IN = re.compile(
 _GETS_IN_BY_NAME = re.compile(r"\b(?:admission|entry|entrance|tickets?|general|museum)\b")
 # Where the next priced thing starts: after a comma that follows an amount, or "and $5", "or $5".
 _ITEM_END = re.compile(
-    r"(?<=[\d)a-z]),(?!\d)(?=[^,]*[$\u20ac\u00a3])|\b(?:and|or|plus)\b(?=[^,]*[$\u20ac\u00a3])"
+    rf"(?<=[\d)a-z$\u20ac\u00a3]),(?!\d)(?=[^,]{{0,80}}(?:{_MONEY.pattern}))"
+    rf"|\b(?:and|or|plus)\b(?=[^,]{{0,80}}(?:{_MONEY.pattern}))",
+    re.IGNORECASE,
 )
 _TICKET_TO = re.compile(
     rf"\b(?:tickets?|admission|entry|entrance|prices?) (?:to|for) (?:the |our |all |an? )?"
@@ -645,13 +641,6 @@ def _is_hours(sentence: str) -> bool:
         return False
     if _HOURS.match(sentence):
         return True
-    clock = re.search(r"\d ?[ap]m\b|\b\d{1,2}(?::\d\d)? ?(?:-|\u2013|to) ?\d|\bnoon\b", sentence)
-    if clock and _HOURS_WORD.search(sentence):
-        return True
-    if _OPENS_ONCE.search(sentence):
-        return False
-    if _OPENS.search(sentence) and not (_TIED.search(sentence) or _LEADS.match(sentence)):
-        return True
     return _DAY_RANGE.search(sentence) is not None and re.search(r"\d", sentence) is not None
 
 
@@ -807,8 +796,6 @@ class _Fee:
         words = {t for t in _tokens(sentence) if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
             return False
-        if not self.audience and not self.ages:
-            return prices_admission(sentence, self.named)
         people = _people(_tokens(sentence))
         other_age = bool(self.ages) and not self.ages & set(_tokens(sentence))
         return not (self.audience and people and not people & self.audience) and not other_age

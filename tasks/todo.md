@@ -252,7 +252,7 @@ Next, in this order:
 - [x] Pull request 47 merged as `972dac4`, `main` CI 12 of 12 (run 51920601030)
 - [x] Owner: go for a third live run (2026-12-26): run 51931304217 on `972dac4`: **64/100, 1 false VERIFIED**, claims 101/103
 - [x] The three pages that waited for a check read on the owner's go: all answer, so 67/100 by the owner's rule
-- [x] The "free" rule asks what each price on the page buys; checked on 430 pages written blind by an agent, no limited "free" confirmed
+- [x] The "free" rule knows more plain wordings and reads every price on the page; checked on 430 pages written blind by an agent, no limited "free" confirmed
 - [x] Owner (2026-12-26): word rules only for "free", no second model call. The rule still misses most unusual wordings
 - [ ] Follow-up option for the owner, not planned: a second model call to judge "free". It would cost extra requests on every task that claims it
 - [x] Owner (2026-12-26): `navigate-2` stays wrong; a partial answer does not count
