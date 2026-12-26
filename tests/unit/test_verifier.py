@@ -2903,3 +2903,37 @@ def test_no_ticket_to_buy_keeps_it_free(more: str) -> None:
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert quoted_free(field, "Admission is free.", page, host), page
+
+
+_GROUPS = [
+    ("greer_mansion_child_admission_fee", "Children (12 and under) are free"),
+    ("greer_mansion_child_admission_fee", "Children are free"),
+    ("greer_mansion_senior_admission_fee", "Seniors are free"),
+    ("greer_mansion_member_admission_fee", "Members are free"),
+    ("greer_mansion_student_admission_fee", "Admission is free for students"),
+]
+
+
+@pytest.mark.parametrize(
+    "limit", ["5pm-8pm", "5pm\u20138pm", "10:00-12:00", "12/25", "10-12", "2027"]
+)
+@pytest.mark.parametrize("form", [", ({})", " ({})", ", {}", "; {}", " - {}"])
+@pytest.mark.parametrize("field,said", _GROUPS)
+def test_a_time_limits_what_is_free_for_a_group_too(
+    field: str, said: str, form: str, limit: str
+) -> None:
+    _, host, title = _HOUSE
+    quote = f"{said}{form.format(limit)}."
+    assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+@pytest.mark.parametrize(
+    "field,quote",
+    [
+        ("greer_mansion_child_admission_fee", "Children (12 and under) are free."),
+        ("greer_mansion_child_under_5_admission_fee", "Children under 5 are free."),
+    ],
+)
+def test_the_age_of_a_group_is_no_limit_on_it(field: str, quote: str) -> None:
+    _, host, title = _HOUSE
+    assert quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote

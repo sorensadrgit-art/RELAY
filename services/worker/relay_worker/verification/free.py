@@ -1054,8 +1054,8 @@ class _Fee:
         words = {t for t in tokens if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if not words <= self.allowed | _ASIDE | _EXTRAS | AUDIENCE.keys():
             return False
-        # "(5pm-8pm)", "(18+)": when or for whom. An age says that only of a fee without one.
-        if not _MONEY.search(clause) and not self.audience and re.search(r"\d", clause):
+        # "(5pm-8pm)", "(18+)": when or for whom, unless it is the age the field names.
+        if not _MONEY.search(clause) and not set(re.findall(r"\d+", clause)) <= self.ages:
             return False
         if _MONEY.search(clause):
             return not self.priced(clause)
