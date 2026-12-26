@@ -419,10 +419,10 @@ price or cue word near the statement stopped it. What changed:
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
 The free counts take a title that names the place, as real ones mostly do (none without). The
-labels are the agent's own. Eighteen reviews then found twenty-two ways past the rule ("mandatory
+labels are the agent's own. Nineteen reviews then found twenty-three ways past the rule ("mandatory
 donation", "after sunset", "you must buy a tour while the mansion is open"). So a grid of limits in
 every position is now a test, and the rule was compared with the one before on every line of those
-pages: placed beside the statement, 15 of 4,374 are treated more loosely, none of them a limit.
+pages: placed beside the statement, 16 of 4,374 are treated more loosely, none of them a limit.
 Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
 change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge

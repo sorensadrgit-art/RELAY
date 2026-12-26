@@ -3204,3 +3204,45 @@ def test_a_price_said_to_be_for_a_tour_is_for_the_tour(more: str, free: bool) ->
     field, host, title = _HOUSE
     page = f"{_FAR_OFF}{more}\nPage title: {title}"
     assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+_LONG = "which is on the far side of the wide old lawn behind the tall yew hedge and the long low "
+_LONG += "brick wall by the small round pond where ducks swim "
+_WITH_ADMISSION = """$5 parking + {}admission.|$5 parking {}and admission.
+Parking $5 {}with admission.|$5 for parking {}and entry.
+$5 parking {}for children to enter.|Parking $5 {}and entry.
+$5 for parking {}plus a ticket.|$8 audio guide {}and admission.|Tours $5 and {}entry $10.
+Tours $5, {}entry $10.|Films $5, {}adults $20.|Adults {}USD 5.|Admission {}USD 12."""
+
+
+@pytest.mark.parametrize("gap", ["", " " * 130, _LONG])
+@pytest.mark.parametrize("line", re.split(r"[|\n]", _WITH_ADMISSION))
+def test_a_price_that_also_lets_you_in_counts_however_far_apart(line: str, gap: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free for children."
+    if "dults" not in line:  # what adults pay says nothing about children
+        page = f"{quote}\n{line.format(gap)}\nPage title: {title}"
+        assert not quoted_free("greer_mansion_child_admission_fee", quote, page, host), page
+    for start in ("Admission is free.\n", _FAR_OFF):
+        page = f"{start}{line.format(gap)}\nPage title: {title}"
+        assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_PARKING_ONLY = """$5 parking.|Parking is $5.|Parking $5 and admission is free.
+$5 for parking per car.|Parking $5 for visitors.|Audio guide $5.|Parking USD 5."""
+_NOTHING_TO_PAY = """Adults: 0 USD.|Admission: 0 dollars.|Admission: $0.00|Adults 0 EUR
+Admission 0.00 pounds."""
+
+
+@pytest.mark.parametrize("line", re.split(r"[|\n]", f"{_PARKING_ONLY}\n{_NOTHING_TO_PAY}"))
+def test_a_parking_or_zero_price_still_does_not(line: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{line}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize("line", ["Adults: 10 USD.", "Admission: 20 dollars.", "Adults 1.0 EUR"])
+def test_ten_is_not_zero(line: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{line}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page

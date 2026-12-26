@@ -7,6 +7,7 @@ words that restrict instead would miss the next phrasing nobody thought of. A mi
 costs one answer; a wrong one is a false VERIFIED."""
 
 import re
+from itertools import pairwise
 
 
 def _words(text: str) -> frozenset[str]:
@@ -258,7 +259,7 @@ _TITLES = _words(
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
-    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]{0,14}-?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b"
+    r"[$\u20ac\u00a3]\s?\d|\b(?:usd|eur|gbp)\s?\d|\b\d[\d.,]{0,14}-?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b"
     r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty)(?:-\w+)? "
     r"(?:dollars|euros|pounds)\b",
     re.IGNORECASE,
@@ -283,7 +284,11 @@ _NOT_JUST = _words(
 )
 _MERIDIEM = re.compile(r"\b([ap])\.\s?m\b\.?", re.IGNORECASE)
 _TITLE = re.compile(r"^Page title: (.*)$", re.MULTILINE)
-_ZERO = re.compile(r"[$\u20ac\u00a3]\s?0(?:\.00?)?(?![.,]?\d)")
+_ZERO = re.compile(
+    r"(?:[$\u20ac\u00a3]|\b(?:usd|eur|gbp))\s?0(?:\.00?)?(?![.,]?\d)"
+    r"|(?<![\d.,])0(?:\.00?)?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b",
+    re.IGNORECASE,
+)
 # No digits before the "@": "$25@door" is a price.
 _URL = re.compile(r"(?:https?://|www\.)\S+|(?<![\w$.@+-])[A-Za-z][A-Za-z._+-]*@[\w-]+(?:\.[\w-]+)+")
 _SENTENCE = re.compile(r"(?:[^.;!?\n]|\.(?=\w))+[.;!?]?")  # keeps its end mark
@@ -704,7 +709,11 @@ def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
     }
     if itself & (words - {"general"}):
         return False
-    amount = _AMOUNT.search(text)
+    # Two prices that far apart in one piece are not both the first thing's.
+    amounts = list(_AMOUNT.finditer(text))
+    if any(b.start() - a.end() > 80 for a, b in pairwise(amounts)):
+        return False
+    amount = amounts[0] if amounts else None
     if amount and _FOR_A_TOUR.fullmatch(text, amount.end()):
         whose = _tokens(text[: amount.start()])
         if whose and all(t in AUDIENCE for t in whose):
@@ -774,10 +783,16 @@ def _only_for_extras(sentence: str) -> bool:
     sentence = _ITS_AUDIENCE.sub(lambda m: m["extra"] or "", _COUNTED.sub(" ", sentence))
     extras = _EXTRAS if set(_tokens(sentence)) & _NEEDED else _EXTRAS | _DONATION
     start = 0
-    for amount in _AMOUNT.finditer(sentence):
+    amounts = list(_AMOUNT.finditer(sentence))
+    for n, amount in enumerate(amounts):
         parts = [part for part in sentence[start : amount.start()].split(",") if part.strip(" :")]
         before = _tokens(parts[-1]) if parts else []
-        after = _tokens(re.split(r"[,.;]", sentence[amount.end() : amount.end() + 120])[0])
+        # Up to the next amount, which has its own words: "parking $5 and entry $10".
+        end = amounts[n + 1].start() if n + 1 < len(amounts) else len(sentence)
+        after = _tokens(re.split(r"[,.;]", sentence[amount.end() : end])[0])
+        if end == len(sentence) and "free" not in after:
+            if set(_tokens(_DOOR.sub(" ", " ".join(after)))) & (_ADMISSION | {"enter"}):
+                return False  # "$5 parking and admission", however far apart
         start = amount.end()
         near = next((i for i, token in enumerate(after[:3]) if token in extras), None)
         follows = (
@@ -817,6 +832,7 @@ def says_free(field: str, excerpt: str, site: str = "", title: str = "") -> bool
         return False
     fee = _Fee(words, site.lower(), _initials(field))
     text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
+    text = "\n".join(" ".join(line.split()) for line in text.split("\n"))
     text = _ONLY_NUMBERS.sub(",", text)
     text = _AGE_IN_WORDS.sub(lambda m: _NUMBERS[m[0].lower()], text)
     # Again once joined: the words may be spread over two lines.
@@ -932,8 +948,10 @@ class _Fee:
             # "Free, while tickets are not sold" is a condition, and "while" would split it off.
             about = {"free"} | self.items | self.itself
             tied = about & set(_tokens(text)) or text.lstrip().startswith("while")
-            if tied and re.search(r"\bwhile\b[^,.;]{0,80}\b(?:not|no|never)\b", text):
-                return False
+            for part in re.split(r"[,.;]", text) if tied else ():
+                _, meanwhile, condition = part.partition("while")
+                if meanwhile and {"not", "no", "never"} & set(_tokens(condition)):
+                    return False
             lead, colon, rest = text.partition(":")
             if colon and "free" in rest and not self.items & set(_tokens(lead)):
                 text = f"{lead},{rest}"
@@ -967,7 +985,8 @@ class _Fee:
         if _only_for_extras(sentence):
             return False
         words = {t for t in _tokens(sentence) if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
-        if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
+        apart = words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE
+        if apart and not prices_admission(sentence, self.named):
             return False
         return not self.ages or bool(self.ages & set(_tokens(sentence)))
 
