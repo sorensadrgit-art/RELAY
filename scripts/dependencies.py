@@ -19,7 +19,12 @@ REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "docs" / "DEPENDENCIES.md"
 NOTICES = REPO / "THIRD_PARTY_NOTICES.txt"
 MODULES = REPO / "apps" / "web" / "node_modules"
-LICENCE_FILE = re.compile(r"(licen[cs]e|copying|notice|third.?party)", re.I)
+# LICENSE, license-mit.txt, ThirdPartyNotices.txt; and beside bundled code, bundle.js.LICENSE.txt
+LICENCE_FILE = re.compile(
+    r"(licen[cs]es?|copying|copyright.*|notices?|third.?party.*)([._-].*)?$"
+    r"|.+\.(licen[cs]es?|notices?)(\.(txt|md))?$",
+    re.I,
+)
 PERMISSIVE = {
     "0BSD",
     "Apache-2.0",
@@ -74,20 +79,21 @@ def python_packages() -> list[Package]:
     return sorted(rows)
 
 
-def web_packages() -> list[Package]:
+def _web_locked() -> dict[Package, list[str]]:
+    """Each package with the places it is installed in: another version may sit elsewhere."""
     lock = json.loads((REPO / "apps/web/package-lock.json").read_text(encoding="utf-8"))
-    return sorted(
-        {
-            Package(
-                name := path.rpartition("node_modules/")[2],
-                p["version"],
-                p.get("license", ""),
-                f"https://www.npmjs.com/package/{name}/v/{p['version']}",
-            )
-            for path, p in lock["packages"].items()
-            if path and not p.get("dev")
-        }
-    )
+    places: dict[Package, list[str]] = {}
+    for path, p in lock["packages"].items():
+        if path and not p.get("dev"):
+            name = path.rpartition("node_modules/")[2]
+            source = f"https://www.npmjs.com/package/{name}/v/{p['version']}"
+            package = Package(name, p["version"], p.get("license", ""), source)
+            places.setdefault(package, []).append(path.removeprefix("node_modules/"))
+    return places
+
+
+def web_packages() -> list[Package]:
+    return sorted(_web_locked())
 
 
 def shipped() -> list[Package]:
@@ -98,11 +104,20 @@ def _licence_files(package: Package) -> list[Path]:
     if package.source.startswith("https://pypi.org/"):
         found = [Path(str(f.locate())) for f in metadata.files(package.name) or []]
     else:  # not installed: a build for another platform
-        root = MODULES / package.name
-        found = [f for f in root.rglob("*") if "node_modules" not in f.relative_to(root).parts]
-    code = {".py", ".pyc", ".js", ".mjs", ".cjs", ".ts", ".map", ".json"}
+        roots = [MODULES / place for place in _web_locked()[package]]
+        found = [
+            f
+            for root in roots
+            for f in root.rglob("*")
+            if "node_modules" not in f.relative_to(root).parts
+        ]
+    code = {".py", ".pyc", ".js", ".mjs", ".cjs", ".ts", ".map", ".json", ".css"}
     return sorted(
-        f for f in found if LICENCE_FILE.match(f.name) and f.suffix not in code and f.is_file()
+        f
+        for f in found
+        if (LICENCE_FILE.match(f.name) or f.parent.name.lower() == "licenses")  # with AUTHORS
+        and f.suffix not in code
+        and f.is_file()
     )
 
 
