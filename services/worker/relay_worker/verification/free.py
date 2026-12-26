@@ -316,6 +316,14 @@ _NOT_SO_FREE = re.compile(
     r"|\b(?:usual|normal|regular|standard|full) (?:admission )?(?:prices?|rates?|fees?|charges?)\b"
     r"(?!\s*(?::|-|\||is|are)?\s*free\s*(?:[.!]|$))"
 )
+_NO_TOUR_NEEDED = re.compile(
+    r"\bno (?:guided )?tours? (?:tickets? )?(?:is |are )?(?:required|needed)\s*(?=[.!;]|$)"
+)
+# "Guided tours" above "Adults $5": what those rows are the price of.
+_ACTIVITY = re.compile(
+    r"(?:[\w'-]+ ){0,3}(?:tours?|films?|planetarium|exhibitions?|workshops?"
+    r"|class(?:es)?|rentals?):?"
+)
 _RESERVED = re.compile(
     r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
     r"limited|open|applies|applicable) (?:only )?(?:to|for)\b(?! (?:the public|all"
@@ -442,17 +450,31 @@ def admission_priced(field: str, document: str) -> bool:
     words = set(field.lower().split("_"))
     if words & AUDIENCE.keys() or any(w.isdigit() for w in words):
         return False
+    # A tour's own fee: only a price that names the tour speaks against it.
+    named = {w.rstrip("s") for w in words if _SOLD.fullmatch(w)}
+    if words & {"admission", "entrance", "entry"}:
+        named = set()
     lines = [line.strip().lower() for line in document.split("\n") if line.strip()]
+    activity = ""
     for n, line in enumerate(lines):
         if line.startswith(("page title:", "page address:")):
             continue
-        if _NOT_SO_FREE.search(line):
+        if named:
+            if _MONEY.search(line) and named & {t.rstrip("s") for t in _tokens(line)}:
+                return True
+            continue
+        if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", line)):
             return True
+        if _ACTIVITY.fullmatch(line) and not _GETS_IN.search(line):
+            # One of a list of links heads nothing.
+            activity = "" if n and _ACTIVITY.fullmatch(lines[n - 1]) else line
+        elif not (_AMOUNT.search(line) and _only_an_audience(line)):
+            activity = ""
         if not _MONEY.search(line):
             continue
         for sentence in _SENTENCE.findall(_MERIDIEM.sub(r"\1m", line)):
             heads = n and _AMOUNT.match(sentence.strip()) and lines[n - 1][-1] not in ".;!?"
-            label = lines[n - 1] if heads else ""
+            label = lines[n - 1] if heads else activity
             if prices_admission(sentence, words, label):
                 return True
     return False
@@ -480,6 +502,12 @@ def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str
                 return True
             by_audience = by_audience or bool(_people(_tokens(item)))
     return False
+
+
+def _only_an_audience(line: str) -> bool:
+    """ "Adults $5", "Children (3-12): $3": a row that doesn't say what the price is of."""
+    left = _tokens(_AMOUNT.sub(" ", line))
+    return bool(_people(left)) and all(t in AUDIENCE or not t.isalpha() for t in left)
 
 
 def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
@@ -675,6 +703,8 @@ class _Fee:
         # "under 5" is not "over 5": only the field's own comparison is harmless.
         age_words = words & _AGE_WORDS | _AGE_NEUTRAL if self.ages else frozenset()
         self.named = words - AUDIENCE.keys() - _NEUTRAL - _ADMISSION - self.ages - age_words
+        # "The Park" is the place itself for smith_park, not for hyde_park_library.
+        self.own = self.named | (words & _PARTS if len(words & _PARTS) == 1 else set())
         # What the statement must still name itself. A tour is not the museum that runs it.
         self.distinct = self.named - _GENERIC_NAME - _NAME_ONLY
         # A fee named only after the site it is on is the fee to get in: barnes_foundation_fee.
@@ -756,7 +786,7 @@ class _Fee:
             return False
         # "The Gardens" heads what is free there, not at the mansion they belong to.
         parts = set(_tokens(sentence)) - {"the", "our"}
-        if parts and parts <= _PARTS - self.named and named < 2:
+        if parts and parts <= _PARTS - self.own and named < 2:
             return True
         # "Admission is free" beside a concert is about the concert; "the Getty Center" is not.
         if _EVENTS.search(sentence) and (named == 0 or (named == 1 and before)):

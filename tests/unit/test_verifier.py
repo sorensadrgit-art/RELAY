@@ -2422,3 +2422,51 @@ def test_free_beside_what_you_can_do_and_usual_prices(page: str, free: bool) -> 
     field, host, title = _HOUSE
     quote = page.split("\n")[0]
     assert quoted_free(field, quote, f"{page}\nPage title: {title}", host) is free
+
+
+_FAR = "Admission is free.\nPicnics.\nRoses.\nOaks.\nElms.\n"
+_PARK = ("smith_park_admission_fee", "smithpark.org", "Visit | Smith Park")
+_VALLEY = (
+    "valley_forge_national_historical_park_entrance_fee",
+    "www.nps.gov",
+    "Fees & Passes - Valley Forge National Historical Park (U.S. National Park Service)",
+)
+
+
+@pytest.mark.parametrize(
+    "where,quote,page,free",
+    [
+        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nAdults $5\nChildren $3", True),
+        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nOaks\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Tours and admission\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Admission and tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Tickets, tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Tours\nExhibitions\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Mansion tours\nAdults $5", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Guided tours\nAdults $5\nAdmission $9", False),
+        (_HOUSE, "Admission is free.", f"{_FAR}Visit\nAdults $5", False),
+        (_HOUSE, "Admission is free.", "Admission is free.\nNo tours are required.", True),
+        (_HOUSE, "Admission is free.", "Admission is free.\nNo tour tickets are needed.", True),
+        (_HOUSE, "Admission is free.", "Admission is free.\nTours are not required.", True),
+        (_HOUSE, "Admission is free.", "Admission is free.\nTours are required.", False),
+        (_HOUSE, "Admission is free.", "Admission is free.\nNo exceptions: tours required.", False),
+        (_PARK, "Admission is free.", "The Park\nAdmission is free.", True),
+        (_PARK, "Admission is free.", "The Zoo\nAdmission is free.", False),
+        (_VALLEY, "Entrance is free.", "The Park\nEntrance is free.", True),
+    ],
+)
+def test_what_does_not_take_free_back(
+    where: tuple[str, str, str], quote: str, page: str, free: bool
+) -> None:
+    field, host, title = where
+    assert quoted_free(field, quote, f"{page}\nPage title: {title}", host) is free
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [("Museum admission: $10", True), ("Tour tickets: $10", False), ("Tours $10", False)],
+)
+def test_the_price_of_getting_in_says_nothing_about_a_free_tour(more: str, free: bool) -> None:
+    quote = "Tour tickets are free."
+    page = f"{quote}\nPicnics.\nRoses.\nOaks.\nElms.\n{more}\nPage title: Visit | Greer Mansion"
+    assert quoted_free("tour_ticket_price", quote, page, "www.greermansion.org") is free
