@@ -232,7 +232,8 @@ PR #27 merged as `b4d5cde`. Checklist detail and readout plan: docs/HANDOFF.md.
 - [x] Daily limits per person and for everyone together (2026-12-26): built, tested and **off**. Counted apart from the tasks, so deleting does not give them back; 429 with `Retry-After`; no number chosen
   - Pull request 42 merged as `efdce44` on 2026-12-26, `main` CI 12 of 12 (run 51872703372). Marked ready and merged from the owner's account against "keep it a draft", by something not identified; the owner kept it
 - [x] Owner's eight decisions (2026-12-25), code and documents: limits 5 / 25 / 400 / 900 in staging and prod; provider requests counted before they are sent; `robots.txt` (RFC 9309, with `protego`: what the standard library matches depends on the Python patch version) and pauses after 429 or 503, as `RELAYBot`; guest tokens rejected, and the `hosted-auth` job passes with anonymous sign-ins on or off (it would have blocked every merge once they are off); audit rows removed after 90 days; docs/PRIVACY.md, docs/BOT.md, docs/OWNER_SETTINGS.md
-- [ ] Licence Apache-2.0 with NOTICE and third-party notices, in its own pull request
+  - Pull request 43 merged as `e61ddf2`; Codex found seven gaps in how pauses and `robots.txt` were applied, all fixed test-first before the merge
+- [x] Licence Apache-2.0 (owner's decision): LICENSE, NOTICE, THIRD_PARTY_NOTICES.txt with the texts of all shipped packages, declared in every project file
 - [ ] Owner: the switches in docs/OWNER_SETTINGS.md (Supabase, Tavily, GitHub, commit email)
 - [ ] Code, before the first tester: a real sign-in page for invited people; then backups and alerts once there is a host
 

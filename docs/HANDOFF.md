@@ -32,7 +32,8 @@ fixes from five parallel audits. A release-preparation pass (41, `054bb89`)
 followed: the defects it fixed are in tasks/todo.md, what is missing before an alpha or a public release and what
 the owner has to decide in docs/PUBLIC_RELEASE.md. Daily task limits (42, `efdce44`) were merged from the
 owner's account by something not yet identified, against "keep it a draft"; the owner then kept it.
-The owner decided the eight open questions on 2026-12-25 (docs/PUBLIC_RELEASE.md). What they changed:
+The owner decided the eight open questions on 2026-12-25 (docs/PUBLIC_RELEASE.md). What they changed
+(43, `e61ddf2`; the Apache-2.0 licence has its own pull request):
 limits with numbers and hard stops for both providers, `robots.txt` and pauses, guests turned away,
 audit rows removed after 90 days, a privacy notice. Settings only the owner can switch:
 docs/OWNER_SETTINGS.md.
