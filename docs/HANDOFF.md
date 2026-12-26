@@ -409,7 +409,8 @@ price or cue word near the statement stopped it. What changed:
   itself ("mansion tours: $18") is the way in, and so is a place seen only on a tour.
 - A statement that does not name the place is about what its page is about: an event nearby, a
   heading for one part, or a title such as "Film Series" blocks it.
-- "Has no entrance fees", "at no charge", initials (BMA on artbma.org), "children (12 and under)".
+- "Has no entrance fees", "at no charge", initials that are the site's own name (BMA on
+  artbma.org), "children (12 and under)".
 
 | invented pages | old rule | new rule |
 |---|---|---|
@@ -419,7 +420,7 @@ price or cue word near the statement stopped it. What changed:
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
 The free counts take a title that names the place, as real ones mostly do (none without). The
-labels are the agent's own. Twenty reviews then found twenty-three ways past the rule ("mandatory
+labels are the agent's own. Twenty-one reviews then found twenty-four ways past the rule ("mandatory
 donation", "after sunset", "you must buy a tour while the mansion is open"). So a grid of limits in
 every position is now a test, and the rule was compared with the one before on every line of those
 pages: placed beside the statement, 16 of 4,374 are treated more loosely, none of them a limit.

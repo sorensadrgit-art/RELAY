@@ -490,6 +490,7 @@ _ONLY_NUMBERS = re.compile(
     r";(?=[ \t]*\d[\d:/+\u2013 -]*(?:[ap]m[\d:/+\u2013 -]*){0,2}(?:[.\n]|$))"
 )
 _LINKING = _words("of the and at in for")
+_NO_INITIALS = _words("art the www com org net gov edu")
 
 
 _GETS_IN_FREE = re.compile(
@@ -900,9 +901,15 @@ class _Fee:
     """Which fee a field names: what must be free, for whom, and the words that may say so."""
 
     def __init__(self, words: set[str], site: str, initials: str = "") -> None:
-        # Three letters at least, on the host's own name or a word of the title: "artbma.org".
         host, *title = site.split(" ")
-        known = len(initials) >= 3 and (initials in host or initials in title)
+        # "artbma.org" is the BMA's; "submarine.org" is not, and ".org" names nobody.
+        labels = host.split(".")
+        name = labels[-2] if len(labels) > 1 else ""
+        own_name = rf"(?:the|art|visit|my)?{re.escape(initials)}(?:museum|art)?"
+        known = len(initials) >= 3 and initials not in _NO_INITIALS
+        known = known and re.fullmatch(own_name, name) is not None
+        if len(labels) > 1:
+            site = " ".join([".".join(labels[:-1]), *title])
         self.initials = {initials} if known else set()
         if known:
             site = f"{site} {' '.join(sorted(words - _ADMISSION))}"
@@ -918,7 +925,7 @@ class _Fee:
         self.distinct = self.named - _GENERIC_NAME - _NAME_ONLY
         # A fee named only after the site it is on is the fee to get in: barnes_foundation_fee.
         address = site.split(" ")[0]
-        whole = "." in address and all(w in address for w in self.distinct)
+        whole = len(labels) > 1 and all(w in address for w in self.distinct)
         admission = not self.named or bool(words & _ADMISSION) or (whole and bool(self.distinct))
         people = {w for w, group in AUDIENCE.items() if group in self.audience}
         self.items = set(_ADMISSION | people) if admission else set(self.named)

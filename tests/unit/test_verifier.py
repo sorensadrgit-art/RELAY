@@ -3271,3 +3271,30 @@ def test_anything_else_paid_may_be_the_way_in(more: str) -> None:
     field, host, title = _HOUSE
     page = f"Admission is free.\n{more}\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize(
+    "place,host,title,free",
+    [
+        ("oak_ridge_gardens", "www.greermansion.org", "Visitor Information | Greer Mansion", False),
+        ("green_river_estate", "www.greermansion.org", "Visit | Greer Mansion", False),
+        ("city_old_mint", "www.greermansion.com", "Visit | Greer Mansion", False),
+        ("academy_row_theatre", "www.greermansion.org", "Visit | Greer Mansion Art", False),
+        ("academy_row_theatre", "www.art.org", "Visit", False),
+        ("baltimore_museum_of_art", "www.submarine.org", "Visit | Submarine", False),
+        ("baltimore_museum_of_art", "www.other.org", "Visit | BMA", False),
+        ("baltimore_museum_of_art", "bma.other.org", "Visit", False),
+        ("com_center", "www.greermansion.com", "Visit", False),
+        ("org_mansion", "www.greermansion.org", "Visit", False),
+        ("baltimore_museum_of_art", "artbma.org", "Plan Your Visit", True),
+        ("baltimore_museum_of_art", "www.bma.org", "Visit", True),
+        ("baltimore_museum_of_art", "tickets.artbma.org", "Visit", True),
+        ("greer_mansion", "www.greermansion.org", "Visit", True),
+    ],
+)
+def test_initials_must_be_the_name_of_the_site(
+    place: str, host: str, title: str, free: bool
+) -> None:
+    page = f"Admission is free.\nPage title: {title}"
+    field = f"{place}_admission_fee"
+    assert quoted_free(field, "Admission is free.", page, host) is free
