@@ -249,7 +249,13 @@ Next, in this order:
 - [x] Read out run 51914081811: **43/100, 10 false VERIFIED**, claims 76/88, p50 5.84 s, p95 18.81 s. Both quality gates missed
 - [x] Pull request 46 (the NAVIGATE rule) merged as `c943723`, `main` CI 12 of 12 (run 51915267932)
 - [x] What the second run showed, fixed offline and test-first: plain wordings of "free", "where do I" asking for the fact, old and group pages, pages read twice, a wrongly guessed site, phone numbers in letters, four right answers the scorer rejected. Details in docs/HANDOFF.md, "Second live score"
-- [ ] Owner: go for a third live run, after these fixes are merged
+- [x] Pull request 47 merged as `972dac4`, `main` CI 12 of 12 (run 51920601030)
+- [x] Owner: go for a third live run (2026-12-26): run 51931304217 on `972dac4`: **64/100, 1 false VERIFIED**, claims 101/103
+- [x] The three pages that waited for a check read on the owner's go: all answer, so 67/100 by the owner's rule
+- [x] The "free" rule asks what each price on the page buys; checked on 430 pages written blind by an agent, no limited "free" confirmed
+- [ ] Owner: a second model call to confirm "free"? The word rule still misses most unusual wordings
+- [ ] Owner: does `navigate-2` count (prices, but only today's hours)? Wrong until decided
+- [ ] Owner: go for a fourth live run, after these fixes are merged
 - [x] Owner (2026-12-26): another page of the right site is right if it answers. In the scorer: open until a person has read it
 - [x] The five NAVIGATE pages of the second run read on the owner's go (2026-12-26): `navigate-23` and `-24` answer, `-2`, `-4` and `-13` do not. By the owner's rule that run reads 45/100 and 8 false VERIFIED
 - [ ] New held-out cases nobody has tuned on, before the gate is closed (reading real pages needs the owner's go)

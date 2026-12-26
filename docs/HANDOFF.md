@@ -40,8 +40,9 @@ docs/OWNER_SETTINGS.md.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 **First real score: 34 of 100, 5 false VERIFIED** (live run 51904142853 on `6c07f00`,
-2026-12-26); **second: 43 of 100, 10 false VERIFIED** (run 51914081811 on `db66f28`, same day).
-Both quality gates are missed. See "Second live score and what it showed".
+2026-12-26); **second: 43 of 100, 10 false VERIFIED** (run 51914081811 on `db66f28`, same day);
+**third: 64 of 100, 1 false VERIFIED** (run 51931304217 on `972dac4`, same day).
+Both quality gates are still missed. See "Third live score and what it showed".
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -53,7 +54,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, a guest token verified through the JWKS and then turned away (since 2026-12-26), forged and changed tokens rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
 | Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **verified live** on `gemini-3.5-flash-lite` (run 51904142853: intent and extraction, no 402 or 429 in 100 cases) with the key the owner replaced on 2026-12-25; the ten runs before it met 402 | `Live benchmark` workflow; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; real scores **34/100** (run 51904142853) and **43/100** (run 51914081811). The eleven runs before it scored 0/100 because of the model or the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; real scores **34/100** (run 51904142853), **43/100** (run 51914081811) and **64/100** (run 51931304217). The eleven runs before it scored 0/100 because of the model or the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -369,10 +370,64 @@ its own scorer it stays 43 and 10.
 Own current pages that disagree still confirm nothing (a guess from the log: up to 15 cases had
 this, some now settled by 3). Sites that refuse stay unread. The set has now been looked at twice.
 
+## Third live score and what it showed
+
+Run 51931304217 (`972dac4`, the same inputs), on the owner's third go of 2026-12-26, also used up.
+All 100 cases ran; no 402 or 429. 37 minutes.
+
+| | second run | third run |
+|---|---|---|
+| correct | 43 (45 by the owner's NAVIGATE rule) | **64**: EXTRACT 18/20, FIND 17/30, NAVIGATE 16/25, COMPARE 13/25 (23 gained, 2 lost) |
+| false VERIFIED | 10 (8) | **1**: `navigate-2`, the page the owner has still to decide on |
+| claims | 76/88 | **101/103** judged right (98 %, target 95 %), 23 not judged |
+| latency | p50 5.84 s, p95 18.81 s | p50 4.96 s, p95 18.97 s |
+
+Of the 36 failures: 14 lost a "free" the page stated, 3 waited for a check, 4 had nothing readable or
+found, 3 had sources that disagree, 12 other (mostly a fact missing from the pages read).
+
+**Three pages were read** on 2026-12-26 on the owner's go, and recorded under `checked`. All three
+answer, so by the owner's rule this run reads **67/100 and 1 false VERIFIED**; reported it stays 64:
+
+| case | page given | answers? | why |
+|---|---|---|---|
+| `navigate-5` | tools.usps.com/rcas.htm | **yes** | the appointment form for a new passport, and the application to fill in first. A judgement call: it books, it does not explain the steps |
+| `navigate-8` | irs.gov/help/let-us-help-you | **yes** | "Individuals 800-829-1040 7 a.m. to 7 p.m. local time", and the other lines |
+| `navigate-11` | libertymuseum.org/visit/hours-admission | **yes** | "Open daily: 10 am - 5pm", "Adults: $15" |
+
+**"Free", reworked.** The report now quotes what was rejected. Of the 27 quotes, 21 failed on their
+wording and 6 passed alone. To see why, an agent that knew neither the rule nor the set wrote 280
+realistic pages: the old rule confirmed none of the 120 places that are free, mostly because any
+price near the statement stopped it. The rule now asks what each price buys:
+
+- **A price of getting in, anywhere on the page, blocks "free"**: it is then for some people or
+  days. Prices of parking, tours, films or an unknown thing do not. A tour of the place itself
+  ("mansion tours: $18") is the way in.
+- A clause with a verb of its own that asks nothing of a visitor may stand beside the statement.
+- A cue word ("group", "first") in a full sentence beside it counts only if that sentence is tied
+  to getting in or starts with a time or a condition. Short headings still limit.
+- A statement that does not name the place is about what its page is about: an event nearby, a
+  heading for one part, or a title such as "Film Series" blocks it.
+- "Has no entrance fees", "at no charge", initials (BMA on artbma.org), "children (12 and under)".
+
+| invented pages | old rule | new rule |
+|---|---|---|
+| free places, 62 looked at while fixing | 0 | 13 |
+| free places, 58 never looked at | 0 | 3 |
+| limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
+| limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
+
+The free counts take a title that names the place, as real ones mostly do (11 and 2 without). The
+labels are the agent's own. Of the 14 live cases, 9 would have every quote accepted; the rest of
+those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
+change that. An option for the owner: a second model call that reads the page and must agree, on top
+of the price check. Still not accepted: "most park sites", "included with your ticket", an entrance
+pass that is not required, Spanish.
+
 ## Before the next live run
 
 - [x] **Go** from the owner for one more run on `db66f28` (2026-12-26): used, run 51914081811.
-- [ ] **Go** from the owner for a third run. Both earlier ones are used up.
+- [x] **Go** from the owner for a third run on `972dac4` (2026-12-26): used, run 51931304217.
+- [ ] **Go** from the owner for a fourth run. All three earlier ones are used up.
 - [ ] **Quota left that day**: 402 Gemini requests and about 106 Tavily credits (226 at most).
 - [ ] After 1 January: "Facts that age" below first.
 
