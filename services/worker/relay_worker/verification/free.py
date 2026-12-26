@@ -440,6 +440,24 @@ _PAID_EXTRA = re.compile(
     r"|(?:you |visitors |guests )?pay for parking (?:at|in|by|with) the (?:kiosk|machine|meter|app"
     r"|garage)|parking is paid)\s*[.!]?\s*"
 )
+# "Handmade gifts from $5 in our gift shop": for sale there. "A gift of $5" may be owed.
+_SHOP = r"(?:gift |museum )?(?:shop|store)"
+_ON_THE_SHELF = (
+    rf"(?:(?:handmade|unique|local|great|special) )?{_GOODS}(?:(?:,| and| or) {_GOODS}){{0,3}}"
+    rf" (?:start )?(?:from|at) (?:{_MONEY.pattern})[\d.,]*"
+)
+_FOR_SALE = re.compile(
+    rf"\s*(?:{_ON_THE_SHELF} (?:(?:is|are) available )?(?:in|at|from) (?:our|the) {_SHOP}"
+    rf"|{_SHOP}: {_ON_THE_SHELF})\s*[.!]?\s*",
+    re.IGNORECASE,
+)
+_NUMBER = r"(?:\d{1,3}|an?|one|two|three|four|half an)"
+_TIME_TO_ALLOW = re.compile(
+    r"\s*(?:please |we (?:recommend|suggest) )?(?:allow|allowing|plan|planning|set aside)"
+    rf" a minimum of {_NUMBER}(?: ?(?:to|or|-) ?{_NUMBER})? (?:hours?|minutes)"
+    r"(?: (?:for (?:your|a|the) (?:visit|tour)|to (?:see|explore) (?:everything|the \w+)))?"
+    r"\s*[.!]?\s*"
+)
 _BOOK_A_TOUR = re.compile(
     r"\s*(?:(?:you|visitors|guests) (?:can|may) (?:also )?)?book a (?:guided )?tour"
     r"(?: (?:online|here|in advance|by phone))?\s*[.!]?\s*"
@@ -677,7 +695,7 @@ def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str
     """Some amount in it is what getting in costs. `label` heads a line that is only an amount."""
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
     sentence = _OWES_NOTHING.sub(" ", sentence)
-    if not _AMOUNT.search(sentence):
+    if not _AMOUNT.search(sentence) or _FOR_SALE.fullmatch(sentence):
         return False
     donation = _owes(sentence) and set(_tokens(sentence)) & _DONATION
     if _MUST_PAY.search(sentence) or donation:
@@ -1013,7 +1031,7 @@ class _Fee:
             return False
         if _TO_THE_SHOP.fullmatch(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
             return False
-        if _PAID_EXTRA.fullmatch(sentence):
+        if _PAID_EXTRA.fullmatch(sentence) or _TIME_TO_ALLOW.fullmatch(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True

@@ -3298,3 +3298,48 @@ def test_initials_must_be_the_name_of_the_site(
     page = f"Admission is free.\nPage title: {title}"
     field = f"{place}_admission_fee"
     assert quoted_free(field, "Admission is free.", page, host) is free
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Handmade gifts from $5 in our gift shop.", True),
+        ("Gifts from $5 at the museum shop.", True),
+        ("Unique gifts and souvenirs from $5 are available in our gift shop.", True),
+        ("Gift shop: handmade gifts from $5.", True),
+        ("Handmade gifts from $5.", False),
+        ("A gift of $5 at the gift shop.", False),
+        ("Gifts of $5 are collected in our gift shop.", False),
+        ("Handmade gifts from $5 in our gift shop, admission $5.", False),
+        ("Handmade gifts and tickets from $5 in our gift shop.", False),
+        ("Gifts from $5 in our gift shop let you in.", False),
+        ("Visitors give gifts from $5 in our gift shop.", False),
+    ],
+)
+def test_a_gift_for_sale_is_not_a_gift_owed(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Allow a minimum of two hours for your visit.", True),
+        ("Please allow a minimum of 90 minutes to see everything.", True),
+        ("We recommend allowing a minimum of 2 to 3 hours for a visit.", True),
+        ("Plan a minimum of one hour.", True),
+        ("A minimum of two adults is needed.", False),
+        ("A minimum donation applies.", False),
+        ("The minimum age is 12.", False),
+        ("Book a minimum of two hours ahead.", False),
+        ("Allow a minimum of two hours for your visit and a minimum gift.", False),
+        ("Allow a minimum of $5 for your visit.", False),
+        ("Allow a minimum of two hours for your visit on Sundays.", False),
+        ("A minimum of two hours' notice is required.", False),
+    ],
+)
+def test_time_to_allow_is_no_obligation(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
