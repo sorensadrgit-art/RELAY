@@ -85,10 +85,6 @@ _PLAIN_PHRASES = re.compile(
     r"|(?:we|(?:the )?museum) (?:always )?offers?|national military park"
     r"|not (?:just|only) (?:on )?[^,.;!?|]*|at all times|in any season"
     r"|no matter (?:who|where|when|how) (?:you|they) \w+)\b"
-    r"|(?:^|(?<=[ ,]))(?:thanks to|courtesy of) (?:an?|the) (?![^.;!?|]*\b(?:your?|members?|"
-    r"membership|card|pass|only|on|until|during|through|this|today|for|who|which|with"
-    r"|in)\b)[^.,;!?|]*\b(?:endowment|"
-    r"grant|gift|levy|foundation|trust|fund)\b[^.,;!?|]*"
 )
 _FREE_TO_VISIT = re.compile(
     r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone)"
@@ -153,13 +149,19 @@ _NOT_NEEDED = re.compile(
 # Beside the statement in one sentence, and harmless: when the place is open, how many come, what
 # timed tickets are good for. Any other remark may be the catch: "but the building is a club".
 _OWN_BUSINESS = re.compile(
-    r"\s*(?:is|are) (?:also )?open\b"
-    r"|\s*(?:(?!(?:for|on|at|in|one|only|part|half|by|when|if|until|after|before)\b)[\w'-]+ ){0,5}"
+    r"\s*(?:(?:is|are) (?:also )?open"
+    r"|(?:(?!(?:for|on|at|in|one|only|part|half|by|when|if|until|after|before)\b)[\w'-]+ ){0,5}"
     r"(?:museum|gallery|library|house|mansion|building|garden|park|zoo|cent(?:er|re))s? "
-    r"(?:is|are) open\s*$"
-    r"|\s*welcomes (?:\w+ ){0,3}(?:visitors|guests|people)\b"
-    r"|\s*(?:timed |advance |timed-entry )?(?:tickets?|reservations?) helps?\b"
-    r"|\s*visitors of (?:every|all|any) [\w ]+ (?:is|are) welcome\s*$"
+    r"(?:is|are) open"
+    r"|welcomes (?:(?:around|about|over|more than|nearly|almost|some|half|a|one|two|three|four|five"
+    r"|six|seven|eight|nine|ten|hundreds?|thousands?|millions?|of|[\d,.]+) ){0,5}"
+    r"(?:visitors|guests|people)(?: (?:each|every|a|per) year| annually)?"
+    r"|(?:timed |advance |timed-entry )?(?:tickets?|reservations?) helps? (?:us|the \w+)"
+    r"(?: to)? (?:control|manage|plan)(?: for)?(?: (?:our|the|its|capacity|crowds?|visitor|numbers"
+    r"|attendance)){1,3}"
+    r"|visitors of (?:every|all|any) (?:ages?|abilities|ability|faiths?|backgrounds?|beliefs?)"
+    r"(?: and (?:ages?|abilities|ability|faiths?|backgrounds?|beliefs?))? (?:is"
+    r"|are) welcome)\s*[.!]?\s*"
 )
 _ASKS = re.compile(
     r"\b(?:needs?|must|requir\w*|pays?|paid|limited|if|provided|long as|once|when|where|you|your|"
@@ -224,7 +226,7 @@ _TITLES = _words("home homepage fees faqs frequently asked questions official ho
 _FREE_START = re.compile(r"\s*free(?![\w-])", re.IGNORECASE)
 _FOOTNOTE = re.compile(r"\S\s?[*\u00a7\u2020\u2021\u00b9\u00b2\u00b3]")
 _MONEY = re.compile(
-    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]*-?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b"
+    r"[$\u20ac\u00a3]\s?\d|\b\d[\d.,]{0,14}-?\s?(?:usd|eur|gbp|dollars?|euros?|pounds)\b"
     r"|\b(?:two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|twenty|thirty)(?:-\w+)? "
     r"(?:dollars|euros|pounds)\b",
     re.IGNORECASE,
@@ -436,7 +438,9 @@ def quoted_free(field: str, excerpt: str, document: str, host: str = "") -> bool
         return False
     at = document.find(excerpt)
     while at >= 0:
-        if says_free(field, _surroundings(document, at, at + len(excerpt)), site, title):
+        around = _surroundings(document, at, at + len(excerpt))
+        # Longer than any paragraph: what limits it could be anywhere, and reading it is slow.
+        if len(around) <= 4000 and says_free(field, around, site, title):
             return True
         at = document.find(excerpt, at + 1)
     return False
@@ -529,8 +533,8 @@ def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
         return True
     if enters is not None or any(len(w) > 3 and w in text for w in words - _NEUTRAL - _ADMISSION):
         return False
-    # Nothing but days and times: "Wednesday-Sunday 10-5, $12". An unknown thing is for sale.
-    return re.search(r"[a-z]{3,}", _TIMES.sub(" ", _AMOUNT.sub(" ", text))) is not None
+    # "Wristband $12", "a $10 surcharge": nobody says what for, so it may be for getting in.
+    return False
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
@@ -647,7 +651,8 @@ def says_free(field: str, excerpt: str, site: str = "", title: str = "") -> bool
         if _FOOTNOTE.search(lines[n]) or (n and fee.under_a_heading(lines[n - 1])):
             return False
     named = min(fee.names_the_place(sentences[i][1]) for i in said)
-    if named == 0 and fee.titled_otherwise(title):
+    by_name = max(fee.names_the_place(sentences[i][1]) for i in said)
+    if by_name == 0 and fee.titled_otherwise(title):
         return False
     return not any(
         fee.limited_by(sentence, named, before=i < said[0])
@@ -867,7 +872,7 @@ class _Fee:
 
     def _of_its_own(self, clause: str) -> bool:
         """It has its own verb and says nothing about who gets in, when or for how much."""
-        if not _OWN_BUSINESS.match(clause) or _ASKS.search(clause) or _MONEY.search(clause):
+        if not _OWN_BUSINESS.fullmatch(clause) or _ASKS.search(clause) or _MONEY.search(clause):
             return False
         if set(_tokens(clause)) & (_DONATION | _EXTRAS):
             return False
