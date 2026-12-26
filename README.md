@@ -1,6 +1,10 @@
 # RELAY
 
-Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Plans 1-6 are merged to `main`; the first real live score waits for the owner (docs/HANDOFF.md). Nothing is deployed.**
+Context-aware personal digital task concierge for parents and families. Hybrid web-first platform, intelligent orb, controlled autonomy. **Plans 1-6 are merged to `main`. Nothing is deployed.**
+
+## Project status
+
+Work is paused as of 2026-12-26. In its last live test RELAY got 64 of 100 questions right (target 90), with one wrong answer marked as verified (target 0). [PROJECT-STATUS.md](PROJECT-STATUS.md) explains in plain language what RELAY is for, what was built and why, the results, what remains, and the recommended next steps.
 
 ## Execution ownership
 **Claude Code is the sole implementation owner.** Hermes is not assigned and is not a prerequisite. The optional Hermes review prompt is retained for later owner-requested read-only review.
