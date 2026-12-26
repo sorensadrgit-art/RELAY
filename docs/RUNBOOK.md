@@ -143,8 +143,8 @@ in `postgres:17` and the Python base image included: renew them at least monthly
 `scripts/sbom.sh` writes the CycloneDX SBOM of what ships (API and worker, web) and fails if a
 locked runtime package is missing from it. CI attaches it to every run as the `sbom` artifact. The
 Python part has no licenses or hashes, and system packages in the images are not listed.
-Licences are in [DEPENDENCIES.md](DEPENDENCIES.md); after a dependency change, run
-`uv run python scripts/dependencies.py` and read its "for a person to look at" list.
+Licences are in [DEPENDENCIES.md](DEPENDENCIES.md) and their texts in `THIRD_PARTY_NOTICES.txt`; after
+a dependency change, run `npm --prefix apps/web ci` and `uv run python scripts/dependencies.py`, and read its "for a person to look at" list.
 
 ## Settings of GitHub, Supabase and Tavily
 

@@ -24,16 +24,16 @@ decisions. Nothing here is legal advice.
 | Site terms | `robots.txt` and pauses are respected; the terms of each site are not read | owner |
 | Threat model file | the rules are in the specification and the tests; no single document | code session |
 | Accessibility | automatic checks on components and a keyboard test; nobody has gone through it with a screen reader | a person |
-| Licence of RELAY and third-party notices | decided: Apache-2.0, in its own pull request | code session |
+| Showing the third-party notices | `THIRD_PARTY_NOTICES.txt` is in the repository; the web app and the images do not show or carry it yet | code, before either is given to others |
 
 Already there: export and deletion of a person's data, row-level security, kill switches, an admin
 role, no page text or requests in logs, a rehearsed restore, pinned dependencies and an SBOM.
 
 ## Licence facts
 
-The repository is public and has no licence file. By default that means all rights are reserved;
-GitHub's terms still let other users view and fork it. Every option, including staying without a
-licence, is the owner's choice.
+RELAY is under Apache-2.0 (owner's decision, 2026-12-25): anyone may use, change and share it, also
+commercially, if they keep the notices and mark changed files; it includes a patent licence and gives
+no right to RELAY's name. Copies already given out keep this licence even if it is changed later.
 
 What the parts RELAY builds on ask for, from their own licence files. [DEPENDENCIES.md](DEPENDENCIES.md)
 has the full list.
@@ -55,14 +55,14 @@ Whether something counts as giving out copies depends on what RELAY gives out:
 - **The public repository** holds RELAY's own code and lockfiles; no third-party code, fonts or icons
   were found copied into it. `benchmark/heldout.json` holds 169 short facts read from 61 public pages.
 
-There is no third-party notices file yet, and the built web app does not show any. One is needed
-before the web app or an image is given to others, whichever licence RELAY gets.
+`THIRD_PARTY_NOTICES.txt` holds the licence texts of the packages. System packages in the images and
+Node.js are not in it.
 
 ## Decided by the owner on 2026-12-25
 
 1. **Daily limits:** 5 new tasks for each person and 25 for everyone, and hard stops at 400 Gemini
    requests a day and 900 Tavily credits a month ([RUNBOOK.md](RUNBOOK.md), "Limits").
-2. **Licence:** Apache-2.0.
+2. **Licence:** Apache-2.0 ([LICENSE](../LICENSE), [NOTICE](../NOTICE)).
 3. **Sign-in:** invited people only, no anonymous sign-ins.
 4. **Privacy and retention:** [PRIVACY.md](PRIVACY.md).
 5. **Other people's sites:** `robots.txt`, pauses, a name and a way to opt out ([BOT.md](BOT.md)).

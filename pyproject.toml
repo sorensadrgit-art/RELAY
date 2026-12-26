@@ -3,6 +3,7 @@ name = "relay"
 version = "0.1.0"
 description = "RELAY monorepo root (uv workspace)"
 requires-python = ">=3.13"
+license = "Apache-2.0"
 dependencies = ["relay-api", "relay-worker"]
 
 [dependency-groups]
