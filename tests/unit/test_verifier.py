@@ -2858,3 +2858,48 @@ def test_a_long_list_of_prices_takes_no_time(item: str) -> None:
     started = time.perf_counter()
     quoted_free(field, "Admission is free.", f"{_FAR_OFF}{item * 5_000}\nPage title: {title}", host)
     assert time.perf_counter() - started < 1
+
+
+_CONDITIONS = """provided that|whenever|given that|assuming|except when|only when|so long as|on days
+in months when|in case|supposing|because on Sundays|during weeks when|for members|on Sundays"""
+_DISCLAIMERS = """tickets are not required|passes are not needed|no tickets are required
+no library card is needed|you do not need a ticket|no payment is required|the museum is open"""
+
+
+@pytest.mark.parametrize("condition", re.split(r"[|\n]", _CONDITIONS))
+@pytest.mark.parametrize("disclaimer", re.split(r"[|\n]", _DISCLAIMERS))
+def test_any_condition_before_a_disclaimer_counts(condition: str, disclaimer: str) -> None:
+    field, host, title = _HOUSE
+    for joint in (", ", " ", " - ", " ("):
+        quote = f"Admission is free{joint}{condition} {disclaimer}{')' if '(' in joint else ''}."
+        assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host), quote
+
+
+@pytest.mark.parametrize("which", ["Sunday", "weekday", "member", "winter", "second"])
+@pytest.mark.parametrize(
+    "form",
+    [
+        "You do not need a {} pass.",
+        "{} passes are not required.",
+        "No {} card is needed.",
+        "No {} payment is required.",
+        "You do not need to buy {} tickets.",
+    ],
+)
+def test_waiving_one_kind_of_ticket_is_not_waiving_all(which: str, form: str) -> None:
+    field, host, title = _HOUSE
+    more = form.format(which)
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_NOTHING_TO_BUY = """You do not need to buy tickets.|You don't need to buy a ticket.
+Visitors do not need to book tickets.|You do not have to buy a ticket in advance.
+You do not need a ticket.|No advance tickets are required.|Timed entry tickets are not required."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOTHING_TO_BUY))
+def test_no_ticket_to_buy_keeps_it_free(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page

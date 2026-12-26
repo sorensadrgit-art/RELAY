@@ -136,23 +136,26 @@ _ASIDE = _words(
     "reservation reservations timed advance no or not required needed necessary"
 )
 _NEEDED = _words("required needed necessary")
-# "No passes are required" asks nothing of anyone.
+# "No passes are required" asks nothing of anyone. Only kinds that say nothing about when or for
+# whom: "no Sunday pass is needed" leaves the other days open.
+_KIND = (
+    r"(?:(?:the|an?|any|and|or|special|separate|timed|timed[- ]entry|advance|entry|entrance"
+    r"|admission|library|museum|mansion|park|annual|interagency|general|paper|printed) )"
+)
 _NOT_NEEDED = re.compile(
-    r"\b(?:you )?(?:do not|don['\u2019]t|never) need (?:an? |any )?(?:\w+ ){0,2}"
-    r"(?:pass|ticket|card)\b|(?<!\w )\b"
-    r"(?:(?!(?:if|when|while|where|once|unless|until|on|in|for|as|since|days?|and|but)\b)"
-    r"\w+ ){0,3}(?:pass(?:es)?|cards?|tickets?"
-    r"|reservations?) (?:is|are) "
-    r"(?:not|never) (?:needed|required|necessary|sold)\b|\bno (?:\w+ )?card is "
-    r"(?:needed|required)(?: to \w+(?: in)?)?|"
-    r"\bno (?:pass(?:es)?|tickets?|reservations?) (?:is |are )?(?:required|needed|necessary)\b"
+    rf"\b(?:you )?(?:do not|don['\u2019]t|never) need {_KIND}{{0,3}}(?:pass|ticket|card)\b"
+    rf"|(?<!\w )\b{_KIND}{{0,3}}(?:pass(?:es)?|cards?|tickets?|reservations?) (?:is|are) "
+    r"(?:not|never) (?:needed|required|necessary|sold)\b"
+    rf"|\bno {_KIND}{{0,2}}card is (?:needed|required)(?: to (?:visit|enter|come in|get in))?"
+    rf"|\bno {_KIND}{{0,2}}(?:pass(?:es)?|tickets?|reservations?) (?:is |are )?"
+    r"(?:required|needed|necessary)\b"
 )
 # Beside the statement in one sentence, and harmless: when the place is open, how many come, what
 # timed tickets are good for. Any other remark may be the catch: "but the building is a club".
 _OWN_BUSINESS = re.compile(
     r"\s*(?:(?:is|are) (?:also )?open"
-    r"|(?:(?!(?:for|on|at|in|one|only|part|half|by|when|if|until|after|before)\b)[\w'-]+ ){0,5}"
-    r"(?:museum|gallery|library|house|mansion|building|garden|park|zoo|cent(?:er|re))s? "
+    r"|(?P<what>(?:[\w'-]+ ){0,5})(?:museum|gallery|library|house|mansion|building|garden"
+    r"|park|zoo|cent(?:er|re))s? "
     r"(?:is|are) open"
     r"|welcomes (?:(?:around|about|over|more than|nearly|almost|some|half|a|one|two|three|four|five"
     r"|six|seven|eight|nine|ten|hundreds?|thousands?|millions?|of|[\d,.]+) ){0,5}"
@@ -206,6 +209,8 @@ _NO_LIMIT = re.compile(
     r" ?(?:ever |have to |need to )?pays?(?: nothing)?(?: an? (?:entrance|entry|admission) fee)?"
     r"(?: to (?:come in|get in|enter))?(?: again for a whole year)?"
     r"|(?:walk|come) in without paying"
+    r"|(?:you|visitors?|guests?) (?:(?:do|will) not|don['\u2019]t|never) (?:need|have) to "
+    r"(?:buy|book|get|purchase) (?:an? |any )?(?:advance )?tickets?(?: in advance)?"
     r"|(?:know |plan )?before you (?:go|visit|come|arrive|travel))\s*[.!]?\s*"
 )
 _YOU_NEED = re.compile(
@@ -352,7 +357,8 @@ _OWES = re.compile(
     r"else)\b"
 )
 _OWES_NOTHING = re.compile(
-    r"\bno (?:\w+ )?(?:payment|surcharge|deposit|levy|cover charge|minimum)s? "
+    r"\bno (?:(?:further|additional|extra|other|advance|up-?front|entry|entrance|admission) )?"
+    r"(?:payment|surcharge|deposit|levy|cover charge|minimum)s? "
     r"(?:(?:is|are) )?(?:required|needed|necessary|due|expected|applies|apply)\s*(?=[.!;]|$)"
 )
 _MUST_PAY = re.compile(
@@ -1023,7 +1029,12 @@ class _Fee:
 
     def _of_its_own(self, clause: str) -> bool:
         """It has its own verb and says nothing about who gets in, when or for how much."""
-        if not _OWN_BUSINESS.fullmatch(clause) or _ASKS.search(clause) or _MONEY.search(clause):
+        own = _OWN_BUSINESS.fullmatch(clause)
+        if not own or _ASKS.search(clause) or _MONEY.search(clause):
+            return False
+        # "The Greer Mansion is open", but not "whenever the mansion is open".
+        known = self.allowed | _PARTS | _GENERIC_NAME | {"our", "both"}
+        if not set(_tokens(own["what"] or "")) <= known:
             return False
         if set(_tokens(clause)) & (_DONATION | _EXTRAS):
             return False
