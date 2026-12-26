@@ -432,6 +432,14 @@ _NO_TICKET_PRICE = re.compile(
     r"|\b(?:raised|won) [$\u20ac\u00a3]\s?\d{1,3}(?![.,]?\d)"
     r"|[$\u20ac\u00a3]\s?\d{1,3} (?:grant|prize|award|scholarship)s?\b"
 )
+# Whole sentences about an extra that costs money, and nothing about getting in.
+_PAID_EXTRA = re.compile(
+    r"\s*(?:paid (?:(?:street |garage |on-?site )?parking|(?:guided |audio )?tours?|audio guides?"
+    r"|lockers?|workshops?) (?:is|are) (?:also )?(?:available|offered)"
+    r"(?: (?:nearby|on[ -]?site|(?:near|at|next to) the (?:museum|park|entrance)))?"
+    r"|(?:you |visitors |guests )?pay for parking (?:at|in|by|with) the (?:kiosk|machine|meter|app"
+    r"|garage)|parking is paid)\s*[.!]?\s*"
+)
 _BOOK_A_TOUR = re.compile(
     r"\s*(?:(?:you|visitors|guests) (?:can|may) (?:also )?)?book a (?:guided )?tour"
     r"(?: (?:online|here|in advance|by phone))?\s*[.!]?\s*"
@@ -997,6 +1005,8 @@ class _Fee:
         if _NO_USUAL_PRICE.fullmatch(sentence):
             return False
         if _TO_THE_SHOP.fullmatch(sentence) or _BOOK_A_TOUR.fullmatch(sentence):
+            return False
+        if _PAID_EXTRA.fullmatch(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True

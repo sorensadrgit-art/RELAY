@@ -3246,3 +3246,28 @@ def test_ten_is_not_zero(line: str) -> None:
     field, host, title = _HOUSE
     page = f"{_FAR_OFF}{line}\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_PAID_EXTRAS = """Paid parking is available nearby.|Paid parking is available.
+Paid street parking is available near the museum.|Paid guided tours are also available.
+Paid lockers are available on site.|Pay for parking at the kiosk.|Parking is paid."""
+_PAID_ENTRY = """Paid parking is required.|Paid entry is available.
+Paid tickets are available online.
+Paid parking is available to members.|Paid parking is available and entry is paid.
+Paid mansion tours are available.|Pay for parking and entry at the kiosk.|Pay at the kiosk.
+Paid visitors get a wristband.|Paid parking is available only on Sundays, when it is free.
+Pay for parking at the kiosk to enter.|Parking is paid with admission.|Paid."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _PAID_EXTRAS))
+def test_a_paid_extra_keeps_admission_free(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _PAID_ENTRY))
+def test_anything_else_paid_may_be_the_way_in(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
