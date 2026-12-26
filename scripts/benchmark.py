@@ -255,7 +255,12 @@ async def run(
         why += f"; not read: {', '.join(not_read)}" if not_read else ""
         case_lines.append(f"{case['id']}: {'ok' if outcome.correct else 'FAIL'} ({why})")
         if live and receipt and not outcome.correct:
-            found = explain(asked or [], receipt.confirmed, receipt.uncertain, pages)
+            async with admin.connect() as conn:
+                rows = await conn.execute(
+                    text("SELECT id, excerpt FROM evidence WHERE task_id = :t"), {"t": tid}
+                )
+                quotes = {str(r.id): r.excerpt for r in rows}
+            found = explain(asked or [], receipt.confirmed, receipt.uncertain, pages, quotes)
             case_lines[-1] += f" | {found}"
         # flushed per case: a killed run must not take its log lines with it
         print(case_lines[-1], flush=True)

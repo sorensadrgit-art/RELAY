@@ -45,7 +45,7 @@ async def test_candidates_posts_the_query_with_a_bearer_key_and_returns_urls_in_
     assert str(req.url) == "https://api.tavily.com/search"
     assert req.headers["authorization"] == "Bearer tvly-key"
     body = json.loads(req.content)
-    assert body["query"] == "summer soccer program Philadelphia" and body["max_results"] == 5
+    assert body["query"] == "summer soccer program Philadelphia" and body["max_results"] == 10
     assert "include_domains" not in body
 
 

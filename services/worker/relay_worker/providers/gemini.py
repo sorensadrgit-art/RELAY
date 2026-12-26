@@ -93,11 +93,13 @@ CLAIMS_SCHEMA: dict[str, Any] = {
 INTENT_INSTRUCTION = (
     "You plan a read-only public-web task for a parent. Classify the objective as FIND, "
     "NAVIGATE, COMPARE or EXTRACT, list the fields (snake_case) a correct answer must "
-    "contain as success_predicate (for NAVIGATE, destination_url: the page that answers the "
-    "objective), and put stated constraints as key/value pairs. "
-    "Build each field name from the objective's own words and end it with what it is: _fee for "
-    "any price, also when the visit may be free, _phone, _address, _hours, _date or _url, as in "
-    "riverside_zoo_adult_fee. A field is a fact to look up, never a yes or no question, and in a "
+    "contain as success_predicate, and put stated constraints as key/value pairs. "
+    "A question about where to find, see, order or start something is NAVIGATE, and its only "
+    "field is destination_url: the page to open, not the facts on it. "
+    "Build each other field name from the objective's own words and end it with what it is: "
+    "_admission_fee for the price to get in, also when that may be free, _fee for any other "
+    "price, _phone, _address, _hours, _date or _url, as in riverside_zoo_adult_admission_fee. "
+    "A field is a fact to look up, never a yes or no question, and in a "
     "comparison every organization has its own fields. In allowed_origins put the official "
     "website of each organization or agency in the objective, only when you are sure of it. For "
     "a comparison put in searches one short web search per organization, naming it and the fact "
@@ -174,6 +176,10 @@ def _unmarked(text: str) -> list[int]:
     return kept + list(range(at, len(text)))
 
 
+# "Where do I find the zoo's hours?" wants the page, whatever the model calls the question.
+_ASKS_WHERE = re.compile(
+    r"\s*where (?:do (?:i|we) |does .{1,80} (?:list|publish|post|show|explain)\b)", re.IGNORECASE
+)
 _ASKS_IF_FREE = re.compile(r"(?:^|_)free(?:_|$)", re.IGNORECASE)
 _ASKS_A_CHARGE = re.compile(
     r"(?:^|_)(?:fees?|charges?|charged|costs?|prices?)(?:_|$)", re.IGNORECASE
@@ -355,6 +361,8 @@ class GeminiModelProvider:
         if answers:
             constraints.update({f"answer_{k}": v for k, v in answers.items()})
             data["clarification"] = None
+        if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
+            data |= {"task_type": "NAVIGATE", "success_predicate": ["destination_url"]}
         try:
             return Intent.model_validate({**data, "constraints": constraints})
         except ValidationError as exc:

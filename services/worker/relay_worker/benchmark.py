@@ -11,12 +11,14 @@ from collections import Counter
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from relay_worker.verification.free import AUDIENCE as _AUDIENCE
 from relay_worker.verification.free import means_free
 from relay_worker.verification.verifier import (
+    NOT_IN_QUOTE,
     PLUS,
     Kind,
     kind_for,
@@ -138,6 +140,13 @@ def _score(
                 for k, v in confirmed.items()
                 if k not in facts and _matches(v, want, kind, field) and not _other_line(k, field)
             }
+        if kind == "text" and (due := _opening(want)) and due.days and not due.times:
+            # "Which days is it open?" is answered by hours that name the days.
+            near |= {
+                k: v
+                for k, v in confirmed.items()
+                if k not in facts and "hours" in _identity(k) and _matches(v, want, kind, field)
+            }
         # A street address is often called the location. A vaguer one ("Center City") is no
         # answer and no contradiction.
         places = _places(field, confirmed, facts)
@@ -252,7 +261,7 @@ def _owner(name: str, names: Sequence[str], facts: dict[str, str], kind: Kind) -
 
     def told_apart(fact: str) -> bool:
         shared = ident & peers[fact]
-        return bool(shared) and bool(shared - common or peers[fact] <= ident)
+        return bool(shared) and bool(shared - common - _VAGUE or peers[fact] <= ident)
 
     # A fact named in full comes before one that shares more words: usagov_contact_center_phone
     # is usagov_phone, not uscis_contact_center_phone.
@@ -720,6 +729,7 @@ def explain(
     confirmed: Sequence[Mapping[str, Any]],
     uncertain: Sequence[Mapping[str, Any]],
     read: Sequence[str],
+    quotes: Mapping[str, str] = MappingProxyType({}),
 ) -> str:
     """Why a live case failed, for the report: without it the only way to find out is another
     live run. Public pages only; a value may be page text, so it is cut and kept on one line."""
@@ -730,9 +740,10 @@ def explain(
             where = [urlsplit(c.get("url") or "").hostname or "no source"]
             doubt = c.get("reason") or default
             value = " ".join(str(c["value"]).split())[:80]
-            shown.append(
-                f"{c['field']}={value!r} ({': '.join(where + ([doubt] if doubt else []))})"
-            )
+            quote = quotes.get(str(c.get("evidence_id")), "") if doubt == NOT_IN_QUOTE else ""
+            said_there = [f"quoted {' '.join(quote.split())[:200]!r}"] if quote else []
+            note = ": ".join([*where, *([doubt] if doubt else []), *said_there])
+            shown.append(f"{c['field']}={value!r} ({note})")
         return ", ".join(shown) or "nothing"
 
     parts = [f"asked {', '.join(asked) or 'nothing'}", f"confirmed {said(confirmed)}"]

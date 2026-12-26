@@ -23,7 +23,7 @@ class TavilySearchProvider:
         self,
         api_key: str,
         *,
-        max_results: int = 5,
+        max_results: int = 10,  # one credit, however many
         transport: httpx.AsyncBaseTransport | None = None,
         take: Take | None = None,
     ) -> None:

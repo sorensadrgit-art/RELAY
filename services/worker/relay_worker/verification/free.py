@@ -22,6 +22,20 @@ _NO_FEE = re.compile(
     r"(?: (?:is |are )?(?:charged|required|collected))?(?![\w-])",
     re.IGNORECASE,
 )
+# Other plain ways to say it, read as "free entrance" too: "does not charge an entrance fee",
+# "entrance fees are not charged", "there is no fee to enter the park".
+_NEVER_CHARGED = re.compile(
+    r"\bdo(?:es)?(?: not|n['\u2019]t) charge (?:an? |any )?(?:general )?"
+    r"(?:admission|entrance|entry)(?: (?:fees?|charges?))?(?![\w-])"
+    r"|\b(?:admission|entrance|entry) (?:fees?|charges?) (?:is|are) (?:not|never) "
+    r"(?:charged|collected|required)(?![\w-])",
+    re.IGNORECASE,
+)
+_NO_FEE_TO_ENTER = re.compile(
+    r"\b(?:there(?: is| are|['\u2019]s) )?no (?:(?:admission|entrance|entry) )?"
+    r"(?:fees?|charges?|cost) to (?:enter|visit)(?P<to> (?=\w))?(?![\w-])",
+    re.IGNORECASE,
+)
 FREE_VALUE = re.compile(
     r"(?:(?:admission|entry|entrance) )?free(?: (?:admission|entry|entrance|of charge))?"
     rf"|(?i:{_NO_FEE.pattern})"
@@ -57,16 +71,17 @@ _NOT_A_NAME = _words("phone number hours address url link in on for contact dail
 _BE = _words("is are be remains always completely absolutely totally entirely")
 # Harmless anywhere in the clause.
 _PLAIN = _words(
-    "free the our all general regular standard basic museum to at for of fee fees price prices "
-    "cost costs everyone everybody visitors guests enjoy it and"
+    "free the this our we all general regular standard basic museum to at for of fee fees price "
+    "prices cost costs everyone everybody visitors guests enjoy it and"
 )
 _PLAIN_PHRASES = re.compile(
     r"\b(?:every day|each day|all day|all year(?:[ -]round)?|year[ -]round|daily|of charge"
     r"|open to (?:the public|all|everyone)|(?:to|for) the public|for all ages"
-    r"|(?:we|(?:the )?museum) (?:always )?offers?)\b"
+    r"|(?:we|(?:the )?museum) (?:always )?offers?|national military park)\b"
 )
 _FREE_TO_VISIT = re.compile(
-    r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone))\b"
+    r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone)"
+    r"|(?:to|for) (?:all(?! ages)|everyone)(?: (?:visitors|guests))?)\b"
 )
 _AGE_WORDS = _words("under over and ages age aged years old up younger older")
 _AGE_NEUTRAL = _words("and ages age aged years old")
@@ -85,6 +100,30 @@ _EXTRAS_OR_SEPARATE = dict.fromkeys(_EXTRAS | _SEPARATE, "")
 _GENERIC_NAME = _words(
     "art arts center centre institute museum museums national american city state historic "
     "historical site battlefield of the and"
+)
+# Part of a name that the own page often leaves out: "Admission is free" at smithplayground
+# .org answers for the Smith Memorial Playground.
+_NAME_ONLY = _words("memorial building")
+_NUMBERS = dict(
+    zip(
+        "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
+        "sixteen seventeen eighteen nineteen twenty twenty-one".split(),
+        map(str, range(1, 22)),
+        strict=True,
+    )
+)
+_AGE_IN_WORDS = re.compile(
+    rf"\b(?:{'|'.join(sorted(_NUMBERS, key=len, reverse=True))})"
+    r"(?= (?:(?:and|or|&) (?:under|younger|over|older|up)|years?)\b)",
+    re.IGNORECASE,
+)
+# A pass that is on sale says nothing about who pays; one that is needed does.
+_PASS_ON_SALE = re.compile(
+    r"\b(?:america the beautiful|national parks?|interagency|annual|senior|access|military)\b"
+    r"[^.;!?]{0,60}?\bpass(?:es)?\b(?! ?holder)"
+)
+_PASS_NEEDED = re.compile(
+    r"\b(?:requir\w*|need\w*|with|must|show|present|valid|only|holders?|free|if|unless)\b"
 )
 # Harmless in another clause of the same sentence: "donations welcome", "tickets not required".
 _ASIDE = _words(
@@ -174,9 +213,12 @@ _CLAUSE = re.compile(r",(?!\d)|\b(?:but|while|although|though|plus)\b")
 
 def _as_free(text: str) -> str:
     # A capital still starts a new statement; a small letter goes on with the line above.
-    return _NO_FEE.sub(
-        lambda m: f"{'Free' if m[0][0].isupper() else 'free'} {m['fee'] or m['for']}", text
-    )
+    def free(m: re.Match[str], entrance: str) -> str:
+        return f"{'Free' if m[0][0].isupper() else 'free'} {entrance}"
+
+    text = _NO_FEE_TO_ENTER.sub(lambda m: free(m, "entrance to " if m["to"] else "entrance"), text)
+    text = _NEVER_CHARGED.sub(lambda m: free(m, "entrance"), text)
+    return _NO_FEE.sub(lambda m: free(m, m["fee"] or m["for"]), text)
 
 
 def means_free(field: str, value: str) -> bool:
@@ -311,11 +353,12 @@ def says_free(field: str, excerpt: str, site: str = "") -> bool:
     """Some sentence says it, and nothing beside it ties "free" to the fee conditionally, names
     another price for it or may limit it. `site` is the page's host and title: a museum's own
     page need not repeat its name to be talking about its own admission."""
-    words = {w for w in field.lower().split("_") if w}
+    words = {_NUMBERS.get(w, w) for w in field.lower().split("_") if w}
     if words & _EXTRAS:
         return False
     fee = _Fee(words, site.lower())
     text = _ZERO.sub(" Free ", _URL.sub(" weblink ", _MERIDIEM.sub(r"\1m", excerpt)))
+    text = _AGE_IN_WORDS.sub(lambda m: _NUMBERS[m[0].lower()], text)
     found = False
     # Again once joined: the words may be spread over two lines.
     lines = _as_free(_join_lines(_as_free(text), fee)).split("\n")
@@ -367,18 +410,25 @@ class _Fee:
         # "under 5" is not "over 5": only the field's own comparison is harmless.
         age_words = words & _AGE_WORDS | _AGE_NEUTRAL if self.ages else frozenset()
         self.named = words - AUDIENCE.keys() - _NEUTRAL - _ADMISSION - self.ages - age_words
-        admission = not self.named or bool(words & _ADMISSION)
+        # What the statement must still name itself. A tour is not the museum that runs it.
+        self.distinct = self.named - _GENERIC_NAME - _NAME_ONLY
+        # A fee named only after the site it is on is the fee to get in: barnes_foundation_fee.
+        address = site.split(" ")[0]
+        whole = "." in address and all(w in address for w in self.distinct)
+        admission = not self.named or bool(words & _ADMISSION) or (whole and bool(self.distinct))
         people = {w for w, group in AUDIENCE.items() if group in self.audience}
         self.items = set(_ADMISSION | people) if admission else set(self.named)
-        self.allowed = _PLAIN | _BE | self.items | self.named | people | self.ages | age_words
+        self.allowed = (
+            _PLAIN | _BE | words & _PARTS | self.items | self.named | people | self.ages | age_words
+        )
         if site:
             self.allowed |= _GENERIC_NAME
-        # What the statement must still name itself. A tour is not the museum that runs it.
-        self.distinct = self.named - _GENERIC_NAME
         # "battlefield" alone is this place; "art_institute" is some institute.
         here = bool(self.named) and self.named <= {"battlefield", "site", "center", "centre"}
         by_site = here or all(w in site for w in self.distinct or self.named)
         by_site = by_site and admission and not self.named & _SEPARATE
+        # "Smith Playground is free": the place itself is, not something in it.
+        self.itself = frozenset(self.distinct if by_site and not self.audience else ())
         self.required = self.ages | (set() if by_site else self.named)
 
     def verdict(self, sentence: str) -> bool | None:
@@ -392,10 +442,11 @@ class _Fee:
         for i, clause in enumerate(clauses):
             visit = _FREE_TO_VISIT.search(clause) is not None
             tokens = _tokens(_PLAIN_PHRASES.sub(" ", _FREE_TO_VISIT.sub("free", clause)))
-            if "free" not in tokens or not (visit or self.items & set(tokens)):
+            itself = bool(self.itself) and self.itself <= set(tokens)
+            if "free" not in tokens or not (visit or itself or self.items & set(tokens)):
                 continue
-            if not self._plain(tokens, visit):
-                if visit and not self.items & set(tokens):
+            if not self._plain(tokens, visit or itself):
+                if (visit or itself) and not self.items & set(tokens):
                     continue  # "feel free to visit our shop" is about something else
                 return False
             asides = clauses[:i] + clauses[i + 1 :]
@@ -425,6 +476,8 @@ class _Fee:
         if _is_hours(sentence) or _MONEY.search(sentence):
             return False
         plain = _PLAIN_PHRASES.sub(" ", sentence)
+        if not _PASS_NEEDED.search(plain):
+            plain = _PASS_ON_SALE.sub(" ", plain)
         # "For seniors." may head the statement; "bring the children" in a longer one does not.
         tokens = _tokens(plain)
         foreign = not self.audience and len(tokens) <= 6 and bool(_people(tokens))
@@ -466,7 +519,10 @@ class _Fee:
         # "free admission", or the fee first: "admission is free", "the museum is free to visit".
         if after and after[0] in self.items:
             return True
-        return bool(before if visit else self.items & set(before))
+        # "Free for children 12 and under" answers for them; what is free is the line's own.
+        if self.audience and not before and after[:1] == ["for"] and _people(after):
+            return True
+        return bool(set(before) - _BE if visit else self.items & set(before))
 
     def _in_site(self, token: str) -> bool:
         """Part of the institution's own name, so harmless; never a day, a group or a tour."""

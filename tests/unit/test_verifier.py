@@ -7,6 +7,7 @@ from typing import Literal
 import pytest
 
 from relay_worker.providers.model import Intent
+from relay_worker.verification.free import quoted_free
 from relay_worker.verification.verifier import (
     Claim,
     EvidenceRecord,
@@ -1877,3 +1878,248 @@ def test_an_official_page_outranks_a_guide_only_when_the_own_site_is_unknown() -
     assert _settled(pages, origins=()).status == "VERIFIED"
     assert _settled(pages).confirmed == []  # another body's page about the museum
     assert _settled(pages[:1]).status == "VERIFIED"
+
+
+_PARK = "Fees & Passes - {} (U.S. National Park Service)"
+_VAFO = (
+    "valley_forge_national_historical_park_entrance_fee",
+    "www.nps.gov",
+    _PARK.format("Valley Forge National Historical Park"),
+)
+_COURT = (
+    "supreme_court_building_admission_fee",
+    "www.supremecourt.gov",
+    "Visiting the Court - Supreme Court of the United States",
+)
+_WALTERS = ("walters_art_museum_admission_fee", "thewalters.org", "Visit | The Walters Art Museum")
+_SMITH = ("smith_memorial_playground_fee", "www.smithplayground.org", "Smith Playground")
+_GETT = (
+    "gettysburg_battlefield_admission_fee",
+    "www.nps.gov",
+    _PARK.format("Gettysburg National Military Park"),
+)
+_BARNES = (
+    "barnes_foundation_children_12_and_under_fee",
+    "www.barnesfoundation.org",
+    "Plan Your Visit | Barnes Foundation",
+)
+_AQUA = ("children_four_and_under_fee", "aqua.org", "Visit | National Aquarium")
+
+
+@pytest.mark.parametrize(
+    "where,quote",
+    [
+        (_VAFO, "Valley Forge National Historical Park does not charge an entrance fee."),
+        (_VAFO, "This park does not charge an entrance fee."),
+        (_VAFO, "We don't charge admission."),
+        (_VAFO, "Entrance to the park is free."),
+        (_VAFO, "Entrance to Valley Forge National Historical Park is free."),
+        (_VAFO, "The park is free and open to the public."),
+        (_VAFO, "There is no fee to enter the park."),
+        (_VAFO, "There is no entrance fee for the park."),
+        (_VAFO, "No entrance fee is charged at this park."),
+        (_VAFO, "Entrance fees are not charged."),
+        (_GETT, "There is no fee to visit the battlefield."),
+        (_GETT, "Gettysburg National Military Park is FREE to enter."),
+        (_COURT, "There is no admission fee."),
+        (_COURT, "Admission to the Supreme Court Building is free."),
+        (_COURT, "There is no charge to visit the Supreme Court Building."),
+        (_WALTERS, "The Walters Art Museum is free to all."),
+        (_SMITH, "Admission is free!"),
+        (_SMITH, "Smith Playground is always free!"),
+        (_BARNES, "Children 12 and under: Free"),
+        (_BARNES, "Free for children 12 and under"),
+        (_AQUA, "Children 4 and under: Free"),
+        (_AQUA, "| Children (4 and under) | Free |"),
+        (_AQUA, "Children four and under are free."),
+    ],
+)
+def test_plain_ways_to_say_free(where: tuple[str, str, str], quote: str) -> None:
+    """The second live run dropped every one of its "free" answers; these wordings were rejected
+    for a word of the institution's name, a number written out or a verb."""
+    field, host, title = where
+    assert quoted_free(field, quote, f"{quote}\nPage title: {title}", host)
+
+
+@pytest.mark.parametrize(
+    "where,quote",
+    [
+        (
+            _VAFO,
+            "Valley Forge National Historical Park does not charge an entrance fee on Sundays.",
+        ),
+        (_VAFO, "The park does not charge an entrance fee for members."),
+        (_VAFO, "The park does not charge a parking fee."),
+        (_VAFO, "There is no fee to park."),
+        (_VAFO, "There is no fee to enter the parking lot."),
+        (_VAFO, "There is no fee to enter the park with a pass."),
+        (_VAFO, "There is no fee to enter the park on fee free days."),
+        (_VAFO, "There is no fee to enter Independence National Historical Park."),
+        (_VAFO, "Does the park not charge an entrance fee?"),
+        (_VAFO, "Entrance fees are not charged for children."),
+        (_VAFO, "Entrance fees are not charged after 5 pm."),
+        (_VAFO, "Entrance fees are not refundable."),
+        (_VAFO, "The park film is free."),
+        (_VAFO, "Parking at the park is free."),
+        (_VAFO, "The park shuttle is free to all."),
+        (_VAFO, "The park does not charge an entrance fee.\nWeekdays only."),
+        (_GETT, "Gettysburg National Military Park is free for military families."),
+        (_COURT, "The courtroom lectures are free to all."),
+        (_COURT, "The building next door is free."),
+        (_WALTERS, "The Walters Art Museum is free to all members."),
+        (_WALTERS, "The Walters Art Museum is free to all on Thursdays."),
+        (_WALTERS, "The Walters Art Museum shop is free to all."),
+        (_WALTERS, "The Walters Art Museum app is free."),
+        (_SMITH, "Smith Playground parking is always free!"),
+        (_SMITH, "Smith Playground is free on Mondays."),
+        (_SMITH, "The memorial is free!"),
+        (_SMITH, "is free to all"),
+        (_BARNES, "Children 5 and under: Free"),
+        (_BARNES, "Children 12 and over: Free"),
+        (_BARNES, "Free for children 12 and under on Sundays"),
+        (_BARNES, "Family art kits are free for children 12 and under"),
+        (_BARNES, "Family art kits: free for children 12 and under"),
+        (_BARNES, "Art classes\nFree for children 12 and under"),
+        (_BARNES, "Free for children 12 and under of members"),
+        (_AQUA, "Children 3 and under: Free"),
+        (_AQUA, "Children 4 and under: Free with a paying adult"),
+        (("museum_membership_fee", "museum.org", "Membership | Museum"), "Admission is free."),
+        (("zoo_camp_fee", "zoo.org", "Camp | The Zoo"), "Admission is free."),
+        (("penn_museum_tour_fee", "penn.museum", "Tours | Penn Museum"), "Admission is free."),
+    ],
+)
+def test_plain_free_wordings_keep_every_limit(where: tuple[str, str, str], quote: str) -> None:
+    field, host, title = where
+    assert not quoted_free(field, quote, f"{quote}\nPage title: {title}", host)
+
+
+@pytest.mark.parametrize(
+    "after,expected",
+    [
+        ("The America the Beautiful Pass can be bought at the visitor center.", True),
+        ("Annual passes are sold here.", True),
+        ("Annual pass holders.", False),
+        ("An annual pass is required.", False),
+        ("Free with an annual pass.", False),
+        ("Buy a pass at the desk.", False),
+    ],
+)
+def test_a_pass_on_sale_is_not_a_condition(after: str, expected: bool) -> None:
+    field, host, title = _VAFO
+    quote = "There is no entrance fee."
+    page = f"{quote}\n{after}\nPage title: {title}"
+    assert quoted_free(field, quote, page, host) is expected
+
+
+def _receipt(
+    pages: list[tuple[str, str, str]],
+    *,
+    field: str = "barnes_adult_fee",
+    origins: tuple[str, ...] = ("https://www.barnesfoundation.org",),
+    named: str | None = None,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str | None]]]:
+    """(address, value, page text) for each page; what is confirmed and what is not, with why."""
+    evs = [
+        evidence(said, url=url).model_copy(
+            update={"id": uuid.uuid4(), "doc_sha256": f"{i:064x}", "excerpt": said}
+        )
+        for i, (url, _, said) in enumerate(pages)
+    ]
+    claims = [claim(field, page[1], ev) for page, ev in zip(pages, evs, strict=True)]
+    intent = Intent(task_type="FIND", success_predicate=[field], allowed_origins=[*origins])
+    docs = {ev.doc_sha256: ev.excerpt for ev in evs}
+    verified = verify_claims(claims, {ev.id: ev for ev in evs}, docs, now=NOW)
+    receipt = build_receipt(intent, verified, None, named=named)
+    return (
+        [(c.url or "", c.value) for c in receipt.confirmed],
+        [(c.value, c.reason) for c in receipt.uncertain],
+    )
+
+
+_VISIT = "https://www.barnesfoundation.org/plan-your-visit"
+_PRESS = "https://www.barnesfoundation.org/press/press-releases/free-arts-app"
+
+
+def test_an_old_page_does_not_confirm_a_price_alone() -> None:
+    page = (_PRESS, "$22", "Adults $22")
+    assert _receipt([page]) == ([], [("$22", "only an old, news or group page says this")])
+    assert _receipt([page], named=_PRESS) == ([(_PRESS, "$22")], [])  # the person asked for it
+
+
+def test_an_old_page_does_not_overrule_the_current_one() -> None:
+    now, old = (_VISIT, "$30", "Adults $30"), (_PRESS, "$22", "Adults $22")
+    for pages in ([now, old], [old, now]):
+        assert _receipt(pages) == ([(_VISIT, "$30")], [("$22", "a more current page differs")])
+
+
+def test_an_old_page_can_still_give_an_address() -> None:
+    page = (_PRESS, "2025 Benjamin Franklin Parkway", "Visit 2025 Benjamin Franklin Parkway")
+    assert _receipt([page], field="barnes_address")[0] == [(_PRESS, page[1])]
+
+
+@pytest.mark.parametrize(
+    "url,ours",
+    [
+        ("https://woodmeremuseum.org/visit", True),
+        ("https://www.woodmereartmuseum.org/visit", True),
+        ("https://woodmere-tickets.org/visit", False),
+        ("https://artmuseum.org/visit", False),
+        ("https://museumsofphiladelphia.org/woodmere", False),
+        ("https://woodmere.museumguide.org/visit", False),
+    ],
+)
+def test_a_site_named_after_the_institution_is_its_own(url: str, ours: bool) -> None:
+    """The model had guessed another address for it, so nothing else could be confirmed."""
+    confirmed, _ = _receipt(
+        [(url, "$15", "Adults $15")],
+        field="woodmere_art_museum_adult_fee",
+        origins=("https://woodmereartgallery.org",),
+    )
+    assert bool(confirmed) is ours
+
+
+@pytest.mark.parametrize(
+    "value,page,expected",
+    [
+        ("1-855-411-CFPB", "Call (855) 411-CFPB (2372)", True),
+        ("1-855-411-2372", "Call 1-855-411-CFPB today", True),
+        ("(855) 411-2372", "Call (855) 411-CFPB (2372)", True),
+        ("1-844-USA-GOV1", "Call 1-844-USAGOV1 (1-844-872-4681)", True),
+        ("1-844-872-4681", "Call 1-844-USA-GOV1", True),
+        ("1-855-411-2373", "Call 1-855-411-CFPB", False),
+        ("1-855-411-CFPB", "Call 1-855-412-CFPB", False),
+        ("855-411-2372", "Room 855 411 Open", False),
+    ],
+)
+def test_a_phone_number_spelled_with_letters(value: str, page: str, expected: bool) -> None:
+    ev = evidence(page)
+    [v] = verify([claim("cfpb_phone", value, ev)], ev, docs={DOC_SHA: page})
+    assert v.supported is expected
+
+
+def test_one_phone_number_in_letters_and_digits_is_one_answer() -> None:
+    assert same_fact_key("1-855-411-CFPB", "phone") == same_fact_key("(855) 411-2372", "phone")
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        ("222 N 20th Street, Philadelphia, PA 19103", True),
+        ("222 N 20th Street Philadelphia PA 19103", True),
+        ("222 N 20th Street, Philadelphia, PA 19104", False),
+        ("22 N 20th Street, Philadelphia, PA 19103", False),
+        ("222 N 20th, Philadelphia", False),
+    ],
+)
+def test_an_address_may_add_the_commas_between_its_lines(value: str, expected: bool) -> None:
+    page = "222 N 20th Street\nPhiladelphia, PA 19103"
+    ev = evidence(page)
+    [v] = verify([claim("main_entrance_address", value, ev)], ev, docs={DOC_SHA: page})
+    assert v.supported is expected
+
+
+def test_a_long_line_beside_the_statement_is_read_quickly() -> None:
+    quote = "Admission is free."
+    started = time.perf_counter()
+    quoted_free("park_fee", quote, f"{quote}\n{'annual ' * 40_000}\nPage title: x", "x.org")
+    assert time.perf_counter() - started < 2

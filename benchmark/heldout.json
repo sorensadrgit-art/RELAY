@@ -718,7 +718,7 @@
         "PARTIAL"
       ],
       "confirmed": {
-        "adult_fee": "$12",
+        "adult_self_guided_tour_fee": "$12",
         "address": "239 Arch Street"
       }
     }

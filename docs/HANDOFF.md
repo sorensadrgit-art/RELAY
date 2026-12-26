@@ -40,7 +40,8 @@ docs/OWNER_SETTINGS.md.
 Reviews of the "free" rule kept finding new wordings, so check each confirmed "free" in the first
 live report.
 **First real score: 34 of 100, 5 false VERIFIED** (live run 51904142853 on `6c07f00`,
-2026-12-26): both quality gates are missed. See "First live score and what it showed".
+2026-12-26); **second: 43 of 100, 10 false VERIFIED** (run 51914081811 on `db66f28`, same day).
+Both quality gates are missed. See "Second live score and what it showed".
 P0 code scope is complete: public read-only concierge (FIND, NAVIGATE, COMPARE, EXTRACT) with
 receipts, clarifications, idempotent intake, RLS, kill switches, OTel with an attribute
 allowlist, fixture benchmark, backup drill, hardened staging compose.
@@ -52,7 +53,7 @@ allowlist, fixture benchmark, backup drill, hardened staging compose.
 | Staging brought up in CI (both images built, migrate, api, worker) and smoke-tested: health, task to a terminal state, events, receipt, cancel, 401, no objective or page text in container logs | done, runs on every push | `staging` job; `scripts/staging_smoke.py` |
 | Hosted JWT issuer verification (Supabase): role from a configurable claim path, a guest token verified through the JWKS and then turned away (since 2026-12-26), forged and changed tokens rejected | **verified live** against the RELAY Supabase project (ES256; run 51639883330, every check `ok` in the log) | `hosted-auth` job; `scripts/hosted_auth_check.py` |
 | Free-tier live providers: Gemini (schema-constrained, grounded claims) and Tavily (URLs only, UrlPolicy still applies) behind `RELAY_MODEL_PROVIDER` / `RELAY_SEARCH_PROVIDER`, keys as `SecretStr` | Tavily **verified live** (5 results); Gemini **verified live** on `gemini-3.5-flash-lite` (run 51904142853: intent and extraction, no 402 or 429 in 100 cases) with the key the owner replaced on 2026-12-25; the ten runs before it met 402 | `Live benchmark` workflow; `scripts/provider_smoke.py` |
-| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; first real score **34/100** (run 51904142853). The eleven runs before it scored 0/100 because of the model or the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
+| Held-out public benchmark: complete at 100 cases, the 30/25/25/20 mix (FIND 30, NAVIGATE 25, COMPARE 25, EXTRACT 20) with facts read from public pages on 2026-12-24 using the worker's own fetcher and extractor; `--live` harness mode reporting statuses and the full 100-case denominator | set and harness done; real scores **34/100** (run 51904142853) and **43/100** (run 51914081811). The eleven runs before it scored 0/100 because of the model or the key, not quality | `benchmark/heldout.json`, `benchmark/README.md`; `Live benchmark` workflow, `heldout` artifact |
 
 ## Blocked on the owner (nothing here costs money on the free tiers)
 
@@ -237,7 +238,7 @@ only an unreachable Supabase is excused.
 |---|---|
 | unit / integration / browser / web / e2e / staging green | `tests-ok` required check, green on every push |
 | zero false VERIFIED | fixture set 0/13, hard gate; held-out: **5 in the first real run, gate missed** (a live false VERIFIED fails the `Live benchmark` run; making it a condition for merging is an owner decision) |
-| ≥ 90 % correct held-out, ≥ 95 % claim correctness | **both missed in the first real run:** 34/100 correct, 74/80 judged claims (92 %), 17 claims not judged (see "How a live run behaves" for what the claim figure covers) |
+| ≥ 90 % correct held-out, ≥ 95 % claim correctness | **both missed in both real runs:** 43/100 correct, 76/88 judged claims (86 %) in the second; 34/100 correct, 74/80 judged claims (92 %), 17 claims not judged (see "How a live run behaves" for what the claim figure covers) |
 | latency p50 ≤ 15 s, p95 ≤ 60 s | fixture and e2e gates green; live p50 5.08 s, p95 10.52 s (run 51904142853) |
 | progress event ≤ 2 s, stop ack ≤ 2 s | e2e gates green |
 | isolated staging | brought up and smoked in CI every push; persistent host pending owner |
@@ -315,10 +316,50 @@ them on the code, not read off the run. How many cases each one cost is not know
 - The next report names, for every failed case, the fields asked, the claims confirmed and
   unconfirmed with host and reason, and the pages read.
 
+## Second live score and what it showed
+
+Run 51914081811 (`db66f28`, the same inputs), on the owner's second go of 2026-12-26, also used up.
+All 100 cases ran; no 402 or 429. The scorer of that commit did not know the NAVIGATE rule yet.
+
+| | first run | second run |
+|---|---|---|
+| correct | 34 | **43**: EXTRACT 16/20, FIND 11/30, COMPARE 9/25, NAVIGATE 7/25 (20 gained, 11 lost) |
+| false VERIFIED | 5 | **10**: NAVIGATE 5, COMPARE 5 |
+| claims | 74/80 | 76/88 judged right (86 %), 23 not judged |
+| latency | p50 5.08 s, p95 10.52 s | p50 5.84 s, p95 18.81 s |
+| pages not read | 25, in 21 cases | 44, in 29 cases: unsupported type 17, http 403 12, transport 9, 404 4, `robots.txt` 2 |
+
+This report names the claims, so most causes are read off it. What was fixed, test-first:
+
+1. **"Free" stayed 0 of 17**: 15 cases had the value and lost it as "value not in excerpt". The
+   report did not show the quotes, so they are not known; of 44 plain wordings tried on the rule,
+   29 were rejected, for a word of the institution's own name ("memorial", "building", "park"), a
+   verb ("does not charge an entrance fee"), "no fee to enter" or an age in words. These now
+   count under the same limits (87,750 generated pages: nothing newly confirmed carries one). The
+   next report quotes every rejected claim.
+2. **NAVIGATE looked for the fact, not the page**, in 10 cases, probably since the prompt change
+   of pull request 45. "Where do I ..." now always asks for `destination_url` only.
+3. **Old and special pages**: press releases, news, archives, past years, pages for groups. They
+   come last, never overrule a current page, and do not confirm a price or hours alone. A page the
+   person named is exempt.
+4. **Pages wasted**: one page read twice, PDFs, no replacement for a page that refused. Ten results
+   instead of five (the same one credit), each page once, up to six tried for three read.
+5. **The model guessed the site wrong**: a site named after the institution (woodmeremuseum.org)
+   counts as its own when nothing on the guessed one answers. Known limit: a lookalike domain made
+   only of the institution's words would pass.
+6. Phone numbers in letters (1-855-411-CFPB) and addresses with an added comma.
+7. **The scorer** rejected right answers: `compare-11`, `compare-18` ("museum" made a price the other
+   museum's), `find-4` (hours that name the days) and `extract-6` (its fact is now named after the
+   self-guided tour the question asks for; the value is unchanged). The reported scores stay.
+
+**Open:** the five NAVIGATE pages (`navigate-2`, `-4`, `-13`, `-23`, `-24`) wait for someone to read them.
+Own current pages that disagree still confirm nothing (a guess from the log: up to 15 cases had
+this, some now settled by 3). Sites that refuse stay unread. The set has now been looked at twice.
+
 ## Before the next live run
 
 - [x] **Go** from the owner for one more run on `db66f28` (2026-12-26): used, run 51914081811.
-- [ ] **Go** from the owner for any run after that one.
+- [ ] **Go** from the owner for a third run. Both earlier ones are used up.
 - [ ] **Quota left that day**: 402 Gemini requests and about 106 Tavily credits (226 at most).
 - [ ] After 1 January: "Facts that age" below first.
 

@@ -15,6 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from relay_worker.pages import PLAIN, TRACKING, page_rank
 from relay_worker.providers.model import Intent, origin_host
 from relay_worker.verification.free import (
     FREE_EXTRA,
@@ -32,6 +33,9 @@ NOT_PUBLISHED = "Not published"
 OTHER_INSTITUTION = "page is about another institution"
 OUTRANKED = "the official page says otherwise"
 NOT_OWN_SITE = "not on the organization's own site"
+NOT_IN_QUOTE = "value not in excerpt"
+NOT_CURRENT = "only an old, news or group page says this"
+MORE_CURRENT = "a more current page differs"
 ALTERNATIVE = "another page may answer this too"
 _REGISTRY = json.loads((Path(__file__).parent / "official_hosts.json").read_text(encoding="utf-8"))
 _MONTHS = {
@@ -156,13 +160,12 @@ def normalize(value: str, kind: Kind) -> str:
         except ValueError:
             return value.strip().lower()
     if kind == "phone":
+        text = _dialled(value)
         phones = _PHONE_RE.findall(text)  # "717-412-5300 ext. 5" is that number
-        digits = re.sub(r"\D", "", phones[0] if len(phones) == 1 else text)
+        numbers = {re.sub(r"\D", "", p) for p in phones or [text]}  # once in digits, once spelled
+        digits = numbers.pop() if len(numbers) == 1 else re.sub(r"\D", "", text)
         return digits[1:] if len(digits) == 11 and digits[0] == "1" else digits
     return text
-
-
-_TRACKING = re.compile(r"(?:utm_\w+|gclid|fbclid|msclkid)(?:=|$)", re.IGNORECASE)
 
 
 def same_fact_key(value: str, kind: Kind) -> str:
@@ -171,7 +174,7 @@ def same_fact_key(value: str, kind: Kind) -> str:
     excerpt, where the address must be the one the page carries."""
     key = normalize(value, kind)
     if kind == "phone":  # another extension is another answer
-        return " x".join([key, *_EXTENSION.findall(_PHONE_RE.sub(" ", value))])
+        return " x".join([key, *_EXTENSION.findall(_PHONE_RE.sub(" ", _dialled(value)))])
     if kind != "url":
         return key
     scheme, sep, rest = key.partition("://")
@@ -180,7 +183,7 @@ def same_fact_key(value: str, kind: Kind) -> str:
     rest, _, query = rest.partition("?")
     host, slash, path = rest.partition("/")
     host = host.removesuffix(":443" if scheme == "https" else ":80").removeprefix("www.")
-    kept = "&".join(p for p in query.split("&") if p and not _TRACKING.match(p))
+    kept = "&".join(p for p in query.split("&") if p and not TRACKING.match(p))
     return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
 
 
@@ -198,6 +201,16 @@ _EXTENSION = re.compile(
 # Another country's calling code is part of the number: +91 717-412-5300 is not a US phone.
 _CODE = rf"(?:\+?1{_GAP}|(?:\+|011{_GAP})\d{{1,3}}{_GAP})"
 _PHONE_RE = re.compile(rf"(?<!\d){_CODE}?\(?\d{{3}}\)?{_GAP}\d{{3}}{_GAP}\d{{4}}(?!\d)")
+
+_SPELLED = re.compile(
+    r"(?<![\w-])((?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?)([A-Z\d]{3}[.-]?[A-Z\d]{4})(?!\w)"
+)
+_KEYPAD = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "22233344455566677778889999")
+
+
+def _dialled(text: str) -> str:
+    """A number spelled in letters, in digits: 1-855-411-CFPB is 1-855-411-2372."""
+    return _SPELLED.sub(lambda m: m[1] + m[2].translate(_KEYPAD), text)
 
 
 _PRICED_NAME = re.compile(
@@ -318,10 +331,17 @@ def _has_text(value: str, text: str) -> bool:
 _TURNS = re.compile(r"(?:\b(?:not|no|never|cannot|without|closed(?: on)?)|n['\u2019]t)\s$")
 
 
+def _words_of(claim: Claim, text: str) -> str:
+    """The text to compare. An address stands on two lines or one, with or without a comma."""
+    text = normalize(text, "text")
+    return re.sub(r"[\s,]+", " ", text) if "address" in claim.field.lower() else text
+
+
 def _says_text(claim: Claim, text: str) -> bool:
     """The text has the value somewhere without a "not" or "closed" right before it, unless
     "closed" is what the field asks for (closed_days)."""
-    places = _places_of(normalize(claim.value, "text"), text)
+    places = _places_of(_words_of(claim, claim.value), _words_of(claim, text))
+    text = _words_of(claim, text)
     asked = "clos" in claim.field.lower()
     return any(asked or not _TURNS.search(text[max(m.start() - 20, 0) : m.start()]) for m in places)
 
@@ -350,7 +370,7 @@ def _said_on_its_line(claim: Claim, excerpt: str, document: str) -> bool:
     at = document.find(excerpt)
     while excerpt and at >= 0:
         start = max(document.rfind("\n", 0, at) + 1, at - 40)
-        if _says_text(claim, normalize(document[start : at + len(excerpt) + 1], "text")):
+        if _says_text(claim, document[start : at + len(excerpt) + 1]):
             return True
         at = document.find(excerpt, at + len(excerpt))
     return False
@@ -376,7 +396,7 @@ def _names_another(claim: Claim, site: str, document: str, compared: Collection[
 
 
 def _states(claim: Claim, excerpt: str) -> bool:
-    quoted = _has_text(normalize(claim.value, "text"), normalize(excerpt, "text"))
+    quoted = _has_text(_words_of(claim, claim.value), _words_of(claim, excerpt))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
         dates = _dates_in(claim.value)
         wanted = dates or {normalize(claim.value, "date")}
@@ -398,8 +418,8 @@ def _states(claim: Claim, excerpt: str) -> bool:
         links = {normalize(_trim_url(m[0]), "url") for m in re.finditer(r"https?://\S+", excerpt)}
         return normalize(claim.value, "url") in links
     if claim.kind == "phone":
-        phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(excerpt)}
-        more = re.search(r"\d", _PHONE_RE.sub(" ", claim.value))  # an extension, hours
+        phones = {normalize(m[0], "phone") for m in _PHONE_RE.finditer(_dialled(excerpt))}
+        more = re.search(r"\d", _PHONE_RE.sub(" ", _dialled(claim.value)))  # an extension, hours
         return normalize(claim.value, "phone") in phones and (more is None or quoted)
     return quoted
 
@@ -430,7 +450,7 @@ def verify_claims(
         elif doc is None or ev.excerpt not in doc:
             reason = "excerpt not found in document"
         elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
-            reason = "value not in excerpt"
+            reason = NOT_IN_QUOTE
         elif _names_another(claim, f"{ev.url} {page_title(doc)}", doc, compared):
             reason = OTHER_INSTITUTION
         else:
@@ -452,6 +472,24 @@ def _own_sites(intent: Intent) -> set[str]:
     return {host for o in intent.allowed_origins if (host := origin_host(o))}
 
 
+def _named_after(url: str, field: str) -> bool:
+    """The site's name is made of the institution's own words: woodmeremuseum.org for
+    woodmere_art_museum_adult_fee. Then it is their site, whatever address the model knew."""
+    label = ((urlsplit(url).hostname or "").lower().split(".")[-2:] or [""])[0].replace("-", "")
+    own = [w for w in names_in(field) if len(w) > 2]
+    words = [*own, *(w for w in field.lower().split("_") if w in _KINDS_OF_PLACE)]
+    made = re.fullmatch(rf"(?:the)?(?:{'|'.join(map(re.escape, words))}){{2,}}", label)
+    return bool(own) and made is not None and any(w in label for w in own)
+
+
+_KINDS_OF_PLACE = frozenset("museum museums art arts center institute national park zoo".split())
+
+
+def _changes(claim: Claim) -> bool:
+    """A price or opening hours: true on the day the page was written, not forever."""
+    return claim.kind == "money" or bool(re.search(r"hours|days|open|admission", claim.field))
+
+
 def _answer_key(claim: Claim) -> str:
     """ "free", "$0" and "Admission is free" are one answer."""
     free = means_free(claim.field, claim.value)
@@ -464,10 +502,11 @@ class _Settled(NamedTuple):
     open: bool = False  # the first of several pages that may answer: not a verified answer
 
 
-def _settle(intent: Intent, items: list[VerifiedClaim]) -> _Settled:
+def _settle(intent: Intent, items: list[VerifiedClaim], named: str | None) -> _Settled:
     """What the pages together say about one field. The organization's own site comes before any
     other, or an official one when the own site is not known: a guide cannot overrule the museum.
-    Among pages of the same standing, one that disagrees leaves the field unconfirmed."""
+    Among pages of the same standing the more current comes first, and one that disagrees leaves
+    the field unconfirmed. named: the page the person gave, which is current by their choice."""
     sites = _own_sites(intent)
 
     def official(v: VerifiedClaim) -> bool:
@@ -477,7 +516,23 @@ def _settle(intent: Intent, items: list[VerifiedClaim]) -> _Settled:
         own = v.evidence is not None and _on_site(v.evidence.url, sites)
         return own if sites else official(v)
 
+    def age(v: VerifiedClaim) -> int:
+        if v.evidence is None or intent.task_type == "EXTRACT":
+            return PLAIN
+        if named and same_fact_key(named, "url") == same_fact_key(v.evidence.url, "url"):
+            return PLAIN
+        return page_rank(v.evidence.url, v.evidence.retrieved_at.year, v.claim.field)
+
     supported = [v for v in items if v.supported]
+    if sites and supported and not any(standing(v) or official(v) for v in supported):
+        # The model guessed the address wrong when the site found carries the very name.
+        sites |= {
+            host
+            for v in supported
+            if v.evidence is not None
+            and _named_after(v.evidence.url, v.claim.field)
+            and (host := origin_host(v.evidence.url))
+        }
     best = any(map(standing, supported))
     if not supported:
         return _Settled([], [_receipt_claim(v) for v in items])
@@ -485,6 +540,11 @@ def _settle(intent: Intent, items: list[VerifiedClaim]) -> _Settled:
     if elsewhere and intent.task_type != "EXTRACT":  # there the person named the page
         return _Settled([], [_receipt_claim(v, NOT_OWN_SITE) for v in items])
     top = [v for v in items if standing(v) >= best]
+    newest = min(age(v) for v in top if v.supported)
+    if newest != PLAIN and any(_changes(v.claim) for v in top):
+        return _Settled([], [_receipt_claim(v, NOT_CURRENT) for v in items])
+    dated = [v for v in top if age(v) > newest]
+    top = [v for v in top if age(v) <= newest]
     answers = {_answer_key(v.claim) for v in top}
     is_open = False
     if len(answers) == 1:
@@ -497,7 +557,11 @@ def _settle(intent: Intent, items: list[VerifiedClaim]) -> _Settled:
     # An unproven repeat of the answer is neither proof nor doubt.
     return _Settled(
         [_receipt_claim(v) for v in supported if _answer_key(v.claim) == answer],
-        [_receipt_claim(v, doubt) for v in items if _answer_key(v.claim) != answer],
+        [
+            _receipt_claim(v, MORE_CURRENT if v in dated else doubt)
+            for v in items
+            if _answer_key(v.claim) != answer
+        ],
         is_open,
     )
 
@@ -516,7 +580,11 @@ def _page_that_answers(intent: Intent, claims: list[VerifiedClaim]) -> str | Non
 
 
 def build_receipt(
-    intent: Intent, verified: list[VerifiedClaim], blocked_code: str | None
+    intent: Intent,
+    verified: list[VerifiedClaim],
+    blocked_code: str | None,
+    *,
+    named: str | None = None,
 ) -> Receipt:
     confirmed: list[ReceiptClaim] = []
     uncertain: list[ReceiptClaim] = []
@@ -527,7 +595,7 @@ def build_receipt(
     for field, made in by_field.items():
         # A page about another institution says nothing about this field, for or against.
         items = [v for v in made if v.reason != OTHER_INSTITUTION] or made
-        settled = _settle(intent, items)
+        settled = _settle(intent, items, named)
         confirmed += settled.confirmed
         uncertain += settled.uncertain
         if settled.open:
