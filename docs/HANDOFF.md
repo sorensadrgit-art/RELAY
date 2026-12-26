@@ -357,7 +357,7 @@ This report names the claims, so most causes are read off it. What was fixed, te
 
 | case | page given | answers? | why |
 |---|---|---|---|
-| `navigate-2` | pleasetouchmuseum.org/pricing-tickets | no | prices, but hours only for today, in the banner; the question asks for both. A close call the owner may overrule |
+| `navigate-2` | pleasetouchmuseum.org/pricing-tickets | no | prices, but hours only for today, in the banner; the question asks for both. Confirmed by the owner on 2026-12-26: a partial answer does not count |
 | `navigate-4` | nps.gov/vafo | no | the park's front page: no hours |
 | `navigate-13` | archives.gov/dc-metro/washington, now archives.gov/dc | no | the research room's hours; for the museum it points to the museum's site |
 | `navigate-23` | cdph.ca.gov/chsi/vital-records-... | **yes** | form, payment ($31.00) and postal address |
@@ -378,7 +378,7 @@ All 100 cases ran; no 402 or 429. 37 minutes.
 | | second run | third run |
 |---|---|---|
 | correct | 43 (45 by the owner's NAVIGATE rule) | **64**: EXTRACT 18/20, FIND 17/30, NAVIGATE 16/25, COMPARE 13/25 (23 gained, 2 lost) |
-| false VERIFIED | 10 (8) | **1**: `navigate-2`, the page the owner has still to decide on |
+| false VERIFIED | 10 (8) | **1**: `navigate-2` (the owner, 2026-12-26: stays wrong, a partial answer does not count) |
 | claims | 76/88 | **101/103** judged right (98 %, target 95 %), 23 not judged |
 | latency | p50 5.84 s, p95 18.81 s | p50 4.96 s, p95 18.97 s |
 
@@ -411,13 +411,15 @@ price near the statement stopped it. The rule now asks what each price buys:
 
 | invented pages | old rule | new rule |
 |---|---|---|
-| free places, 62 looked at while fixing | 0 | 13 |
-| free places, 58 never looked at | 0 | 3 |
+| free places, 62 looked at while fixing | 0 | 11 |
+| free places, 58 never looked at | 0 | 2 |
 | limited "free", 160 pages | 0 wrong | 0 wrong (1 on the way, fixed) |
 | limited "free" without an admission price, 150 more | 0 wrong | 0 wrong (2 on the way, fixed) |
 
-The free counts take a title that names the place, as real ones mostly do (11 and 2 without). The
-labels are the agent's own. Of the 14 live cases, 9 would have every quote accepted; the rest of
+The free counts take a title that names the place, as real ones mostly do (9 and 1 without). The
+labels are the agent's own. A review then found six ways past the
+rule ("mandatory donation", "after sunset", "tours: $5, adults: $20"), so a grid of limits in every
+position is now a test; the rule before missed 24 of its combinations too. Of the 14 live cases, 9 would have every quote accepted; the rest of
 those pages is not known. **Most unusual wordings are still missed**, and more word rules will not
 change that. The owner decided on 2026-12-26 to keep it that way: no second model call to judge
 "free". A missed "free" is an unconfirmed answer, not a wrong one. Still not accepted: "most park sites", "included with your ticket", an entrance

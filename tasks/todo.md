@@ -255,7 +255,7 @@ Next, in this order:
 - [x] The "free" rule asks what each price on the page buys; checked on 430 pages written blind by an agent, no limited "free" confirmed
 - [x] Owner (2026-12-26): word rules only for "free", no second model call. The rule still misses most unusual wordings
 - [ ] Follow-up option for the owner, not planned: a second model call to judge "free". It would cost extra requests on every task that claims it
-- [ ] Owner: does `navigate-2` count (prices, but only today's hours)? Wrong until decided
+- [x] Owner (2026-12-26): `navigate-2` stays wrong; a partial answer does not count
 - [ ] Owner: go for a fourth live run, after these fixes are merged
 - [x] Owner (2026-12-26): another page of the right site is right if it answers. In the scorer: open until a person has read it
 - [x] The five NAVIGATE pages of the second run read on the owner's go (2026-12-26): `navigate-23` and `-24` answer, `-2`, `-4` and `-13` do not. By the owner's rule that run reads 45/100 and 8 false VERIFIED

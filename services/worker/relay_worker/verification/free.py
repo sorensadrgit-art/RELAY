@@ -85,7 +85,9 @@ _PLAIN_PHRASES = re.compile(
     r"|(?:we|(?:the )?museum) (?:always )?offers?|national military park"
     r"|not (?:just|only) (?:on )?[^,.;!?|]*|at all times|in any season"
     r"|no matter (?:who|where|when|how) (?:you|they) \w+)\b"
-    r"|(?:^|(?<=[ ,]))(?:thanks to|courtesy of) [^.;!?|]*"
+    r"|(?:^|(?<=[ ,]))(?:thanks to|courtesy of) (?:an?|the) (?![^.;!?|]*\b(?:your?|members?|"
+    r"membership|card|pass|only|on|until|during|through|this|today)\b)[^.,;!?|]*\b(?:endowment|"
+    r"grant|gift|levy|foundation|trust|fund)\b[^.,;!?|]*"
 )
 _FREE_TO_VISIT = re.compile(
     r"\bfree (?:to (?:visit|enter|attend)|(?:and )?open to (?:the public|all|everyone)"
@@ -250,7 +252,7 @@ _CLAUSE = re.compile(
 # In a full sentence beside the statement a cue word may be other visitors' business: "groups of
 # ten should call ahead". One of these ties it to the fee all the same.
 _TIED = re.compile(
-    r"\b(?:except\w*|exclud\w*|unless|apply|applies|valid|proof|eligib\w*|qualif\w*|\w*card|"
+    r"\b(?:only|except\w*|exclud\w*|unless|apply|applies|valid|proof|eligib\w*|qualif\w*|\w*card|"
     r"id|\w*residen\w*|coupons?|vouchers?|others|otherwise|everyone else|regular|full price|"
     r"free|admi\w+|entry|entrance|enter|tickets?|fees?|prices?|pays?|charge[ds]?|costs?|offers?|"
     r"discount\w*|pass|passes|purchase)\b"
@@ -281,9 +283,23 @@ _ASKS_MORE = re.compile(
     r"\b(?:needs?|must|requir\w*|pays?|paid|limited|provided|until|before|after|during|those|"
     r"fees?|charges?|costs?|prices?|sold|buy|only|members?|except\w*)\b"
 )
-_SUN = re.compile(
-    r"\b(?:(?:from|to|until) )?(?:(?:\d+ minutes|half an hour|an hour) )?(?:before"
-    r"|after) (?:sunrise|sunset|dawn|dusk)\b"
+_SUNLIGHT = (
+    r"(?:(?:\d+ minutes|half an hour|an hour) (?:before|after) )?"
+    r"(?:sunrise|sunset|dawn|dusk)"
+)
+_OPEN_BY_DAYLIGHT = re.compile(
+    rf"\bopen(?: daily| every day)?(?: \(?weather permitting\)?)?(?: from)? {_SUNLIGHT} "
+    rf"(?:to|until|till) {_SUNLIGHT}\b"
+)
+# Something is owed after all, or it is not for everyone.
+_OWES = re.compile(
+    r"\b(?:mandatory|obligat\w*|compulsory|payments?|payable|surcharges?|levy|deposits?|minimum|"
+    r"cover charge|due|expect\w*|asked to|suggested price|we charge|invitation|nobody else|no one "
+    r"else)\b"
+)
+_RESERVED = re.compile(
+    r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
+    r"limited|open|applies|applicable) (?:only )?(?:to|for)\b(?! (?:the public|all|everyone[.!]?$|everybody[.!]?$))"
 )
 # What an amount buys, when it is not getting in: an item sold beside free admission.
 _SOLD = re.compile(
@@ -303,6 +319,11 @@ _GETS_IN = re.compile(
     r"over|under|ages?|aged|individuals?|famil(?:y|ies)|concessions?|reduced|only|"
     r"museum|park|zoo|house|gallery|galleries|collections?|gardens?|aquarium|site|pay|pays|"
     rf"{'|'.join(sorted(AUDIENCE))})\b"
+)
+_GETS_IN_BY_NAME = re.compile(r"\b(?:admission|entry|entrance|tickets?|general|museum)\b")
+# Where the next priced thing starts: after a comma that follows an amount, or "and $5", "or $5".
+_ITEM_END = re.compile(
+    r"(?<=[\d)a-z]),(?!\d)(?=[^,]*[$\u20ac\u00a3])|\b(?:and|or|plus)\b(?=[^,]*[$\u20ac\u00a3])"
 )
 _TICKET_TO = re.compile(
     rf"\b(?:tickets?|admission|entry|entrance|prices?) (?:to|for) (?:the |our |all |an? )?"
@@ -325,11 +346,21 @@ _COSTS_NOTHING = re.compile(
 )
 
 
+_BOTH = re.compile(
+    rf"\b(?:(?P<fee>admission|entrance|entry) and (?:{'|'.join(sorted(_EXTRAS))}) (?=(?:is|are) )"
+    rf"|(?P<free>free (?:general )?(?:admission|entrance|entry)) and (?:free )?"
+    rf"(?:{'|'.join(sorted(_EXTRAS))})(?![\w-]))",
+    re.IGNORECASE,
+)
+
+
 def _as_free(text: str) -> str:
     # A capital still starts a new statement; a small letter goes on with the line above.
     def free(m: re.Match[str], entrance: str) -> str:
         return f"{'Free' if m[0][0].isupper() else 'free'} {entrance}"
 
+    text = _OPEN_BY_DAYLIGHT.sub("open", text)
+    text = _BOTH.sub(lambda m: f"{m['fee']} " if m["fee"] else m["free"], text)
     text = _GETS_IN_FREE.sub(lambda m: free(m, "entrance"), text)
     text = _COSTS_NOTHING.sub(lambda m: free(m, "entrance"), text)
     text = _AT_NO_CHARGE.sub("free", text)
@@ -403,31 +434,47 @@ def admission_priced(field: str, document: str) -> bool:
 
 def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str = "") -> bool:
     """Some amount in it is what getting in costs. `label` heads a line that is only an amount."""
-    if not _AMOUNT.search(_ZERO.sub(" ", sentence)):
+    sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
+    if not _AMOUNT.search(sentence):
         return False
-    sentence = sentence.replace("car park", "parking")
     if set(_tokens(sentence)) & (_EXTRAS | _DONATION):
         return not _only_for_extras(sentence)
-    text = _COUNTED.sub(" person ", f"{label} {_ZERO.sub(' ', sentence)}")
-    # What is named first is what is for sale: "planetarium: adults $8", but "visitors $18, tours
-    # included". "Tickets for the film" are for the film.
-    text = _TICKET_TO.sub(lambda m: m["what"], text)
-    # The place's own parts are the place: "house and garden: $16" at Woolford Abbey Gardens.
-    sold = next((m.start() for m in _SOLD.finditer(text) if m[0] not in words), None)
+    by_audience = False  # "planetarium: adults $8, children $6" are both for the planetarium
+    before = ""
+    for cell in re.split(r"[|;/\u00b7\u2022]", f"{label} {sentence}"):
+        # "Harbor film | $6": the label is the cell before, unless that has its own amount.
+        alone = not re.search(r"[a-z]", _AMOUNT.sub(" ", cell)) and not _AMOUNT.search(before)
+        row, before = (f"{before} {cell}" if alone else cell), cell
+        by_audience = by_audience and ":" not in row and not _GETS_IN_BY_NAME.search(row)
+        for item in _ITEM_END.split(row):
+            if not _AMOUNT.search(item):
+                continue
+            sold = _is_sold(item, words)
+            if not sold and not (by_audience and _people(_tokens(item))):
+                return True
+            by_audience = by_audience or bool(_people(_tokens(item)))
+    return False
+
+
+def _is_sold(item: str, words: set[str] | frozenset[str]) -> bool:
+    """The amount in this piece buys something other than getting in."""
+    text = _TICKET_TO.sub(lambda m: m["what"], _COUNTED.sub(" person ", item))
     # A tour of the place itself is the way in: "mansion tours: $18" at the Greer Mansion.
     itself = {m[1] for m in re.finditer(r"\b(\w+) tours?\b", text)} | {
         m[1] for m in re.finditer(r"\btours? of the (\w+)", text)
     }
     if itself & (words - {"general"}):
-        return True
+        return False
+    # What is named first is what is for sale: "tour: adults $8", but "visitors $18, tours
+    # included". The place's own parts are the place: "garden: $9" at Woolford Abbey Gardens.
+    sold = next((m.start() for m in _SOLD.finditer(text) if m[0] not in words), None)
     enters = next((m.start() for m in _GETS_IN.finditer(text)), None)
     if sold is not None and (enters is None or sold < enters):
-        return False
-    if enters is not None or any(len(w) > 3 and w in text for w in words - _NEUTRAL - _ADMISSION):
         return True
+    if enters is not None or any(len(w) > 3 and w in text for w in words - _NEUTRAL - _ADMISSION):
+        return False
     # Nothing but days and times: "Wednesday-Sunday 10-5, $12". An unknown thing is for sale.
-    rest = _TIMES.sub(" ", _AMOUNT.sub(" ", text))
-    return not re.search(r"[a-z]{3,}", rest)
+    return re.search(r"[a-z]{3,}", _TIMES.sub(" ", _AMOUNT.sub(" ", text))) is not None
 
 
 def _surroundings(document: str, start: int, end: int) -> str:
@@ -686,6 +733,8 @@ class _Fee:
         # "Admission is free" beside a concert is about the concert; "the Getty Center" is not.
         if _EVENTS.search(sentence) and (named == 0 or (named == 1 and before)):
             return True
+        if _OWES.search(sentence) or _RESERVED.match(sentence):
+            return True
         plain = _DOOR.sub(" ", _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", sentence)))
         if _PASS_ON_SALE.fullmatch(plain):
             return False
@@ -696,6 +745,8 @@ class _Fee:
         short = len(tokens) <= 6 and not (_ADVICE.match(plain) and "us" not in tokens)
         foreign = not self.audience and short and bool(_people(tokens))
         cue = _CUE.search(plain) or _DAYS.search(plain)
+        if short and _LEADS.match(plain):
+            return True
         return foreign or bool(cue and (short or _TIED.search(plain) or _LEADS.match(plain)))
 
     def _closed_to_some(self, sentence: str) -> bool:
@@ -727,9 +778,6 @@ class _Fee:
         return any(t not in self.site for t in elsewhere if not t.isdigit())
 
     def _plain(self, tokens: list[str], visit: bool) -> bool:
-        both = [t for t in tokens if t not in _EXTRAS or "and" not in tokens]
-        if both[:1] and both[0] in _ADMISSION | {"free"}:
-            tokens = both
         present = set(tokens)
         extra = present - self.allowed
         parts = extra & _PARTS
@@ -763,6 +811,8 @@ class _Fee:
         """It has its own verb and says nothing about who gets in, when or for how much."""
         if not _VERB.search(clause) or _ASKS.search(clause) or _MONEY.search(clause):
             return False
+        if set(_tokens(clause)) & (_DONATION | _EXTRAS):
+            return False
         if _CUE.search(clause) or "free" in _tokens(clause) or _people(_tokens(clause)):
             return False
         if _DAYS.search(clause) and not re.search(r"\b(?:open|closed)\b", clause):
@@ -770,12 +820,12 @@ class _Fee:
         return not self._closed_to_some(clause)
 
     def _harmless(self, clause: str) -> bool:
-        if re.match(
-            r"\s*(?:you can|we|come|there['\u2019]?s|there is) (?!.*\b(?:if|with|when)\b)", clause
-        ):
+        if _OWES.search(clause):
+            return False
+        if re.match(r"\s*you can (?!.*\b(?:if|with|when)\b)", clause):
             if not (_CUE.search(clause) or _DAYS.search(clause) or _ASKS_MORE.search(clause)):
                 return not self.priced(clause)
-        clause = _SUN.sub(" ", _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", clause)))
+        clause = _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", clause))
         if self._of_its_own(clause):
             return True
         tokens = _tokens(clause)

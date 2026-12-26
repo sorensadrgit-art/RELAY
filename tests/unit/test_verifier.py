@@ -2303,3 +2303,70 @@ def test_a_bare_free_is_about_what_its_page_is_about(
     field, host, _ = _HOUSE
     page = f"{before}\n{quote}" if before else quote
     assert quoted_free(field, quote, f"{page}\nPage title: {title}", host) is free
+
+
+_LIMITING = """after sunset|before noon|for members|for children|for county residents|with a pass
+with your library card|on Sundays|in January|during the festival|until June 1|if you book a tour
+when you buy lunch|by invitation|courtesy of your membership|thanks to your library card
+thanks to your city pass|for the first hundred visitors|with any purchase"""
+_OWING = """there is a mandatory donation|a donation is mandatory|we expect a donation
+a payment is due at the desk|there is a surcharge|you must be a member|we ask for proof of address
+a deposit is payable|there is a minimum donation|donations are obligatory|there is a levy
+we charge at weekends|entry is by membership|a ticket is compulsory|there is a cover charge
+visitors are asked to pay at the gift shop|we have a suggested price"""
+_NEXT = """Available only to children aged 12 and under.|Available to children aged 12 and under.
+Offered to families who live in the county.|Tours: $5, adults: $20|Tours: $5; adults: $20
+Tours $5, adults $20|Tours $5, $20 admission|Guided tours $5 and tickets $20|Reserved for members.
+Limited to people who live in Springfield.|This is for people who hold a library card.
+Film $6. Adults $20.|Film $6 / Museum $20|Applies to everyone who lives here and to nobody else."""
+
+
+@pytest.mark.parametrize("limit", re.split(r"[|\n]", _LIMITING))
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "Admission is free {}.",
+        "Admission is free ({}).",
+        "Admission is free, {}.",
+        "Admission is free and open {}.",
+        "There is no admission fee {}.",
+        "Admission is free. {}.",
+        "{}, admission is free.",
+    ],
+)
+def test_a_limit_counts_wherever_it_stands(shape: str, limit: str) -> None:
+    field, host, title = _HOUSE
+    page = shape.format(limit)
+    assert not quoted_free(field, page, f"{page}\nPage title: {title}", host)
+
+
+@pytest.mark.parametrize("owed", re.split(r"[|\n]", _OWING))
+@pytest.mark.parametrize("joint", [", but ", ", and ", " but ", "; ", " (", ", though ", ", so "])
+def test_free_with_something_to_pay_is_not_free(joint: str, owed: str) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free{joint}{owed}{')' if '(' in joint else ''}."
+    assert not quoted_free(field, page, f"{page}\nPage title: {title}", host)
+
+
+@pytest.mark.parametrize("after", re.split(r"\||\n", _NEXT) + ["Tours: $5 | Adults: $20"])
+def test_the_next_sentence_can_take_it_back(after: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    for page in (f"{quote}\n{after}", f"{quote} {after}", f"{after}\n{quote}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+
+
+@pytest.mark.parametrize(
+    "quote,free",
+    [
+        ("Admission fees and free parking", False),
+        ("Free parking and admission fees", False),
+        ("Admission information and free wifi", False),
+        ("Admission and parking are free.", True),
+        ("Free admission and parking", True),
+        ("Free admission and free parking", True),
+    ],
+)
+def test_free_belongs_to_what_it_stands_with(quote: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    assert quoted_free(field, quote, f"{quote}\nPage title: {title}", host) is free
