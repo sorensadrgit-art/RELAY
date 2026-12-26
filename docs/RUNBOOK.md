@@ -162,7 +162,7 @@ key, credit or daily quota is gone; `INCOMPLETE` at the top of the report means 
 |---|---|
 | 0 | all cases ran, no false VERIFIED. Not yet a met gate: read the report |
 | 1 | a false VERIFIED, or the harness failed |
-| 3 | cases were not run (time, or a provider stopped it): no score |
+| 3 | no gate can be read: cases were not run (time, or a provider stopped it), or destinations wait for a check by hand |
 
 ## Observability
 

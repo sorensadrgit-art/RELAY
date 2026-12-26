@@ -4,12 +4,12 @@ deterministically and writes a markdown summary.
 Fixture mode (default): benchmark/cases.json against mock pages, mock model, fixture
 search. Exit 1 on any false VERIFIED or scoring mismatch.
 Live mode (--live): benchmark/heldout.json against real public pages with the providers
-RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1
-on a false VERIFIED, 3 when cases were not run (no gate can be read); correctness is reported
-against the 90 % target with the set's denominator (100 cases at the target mix). --rpm
-spreads model calls between cases to stay under a per-minute quota, --tpm does the same for
-their input tokens; --max-minutes stops starting cases when the budget is spent, and so does a
-provider that cannot recover (no credits, the day's quota gone, five failing cases in a row).
+RELAY_MODEL_PROVIDER / RELAY_SEARCH_PROVIDER select (keys from the environment). Exit 1 on a false
+VERIFIED, 3 when no gate can be read (cases not run, or destinations to check); correctness is
+reported against the 90 % target with the set's denominator (100 cases at the target mix). --rpm
+spreads model calls between cases to stay under a per-minute quota, --tpm does the same for their
+input tokens; --max-minutes stops starting cases when the budget is spent, and so does a provider
+that cannot recover (no credits, the day's quota gone, five failing cases in a row).
 The report is rewritten after every case, so a killed run still leaves what it measured.
 
 Env: RELAY_DATABASE_URL (admin). CI-only: needs Postgres.
@@ -357,7 +357,9 @@ def main() -> int:
             print(f"correct {ok} of the {len(outs)} cases that ran: not a score")
             return 1 if false_verified else 3
         print(f"correct {ok}/{len(cases)} ({100 * ok / len(cases):.0f} %, target 90 %)")
-        return int(false_verified)
+        if false_verified:
+            return 1
+        return 3 if any(o.to_check for o in outs) else 0
     return 1 if false_verified or any(not o.correct for o in outs) else 0
 
 

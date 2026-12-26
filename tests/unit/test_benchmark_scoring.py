@@ -469,9 +469,8 @@ def test_a_wrong_phone_under_another_name_is_still_a_false_verified() -> None:
     [
         ("http://libertymuseum.org/visit/", True),
         ("https://www.libertymuseum.org/visit?utm_source=x", True),
-        ("https://www.libertymuseum.org/visit?id=2", False),
-        ("https://www.libertymuseum.org/", False),
         ("https://www.visitphilly.com/visit", False),
+        ("https://www.visitphilly.com/visit?id=2", False),
     ],
 )
 def test_an_expected_page_matches_under_its_other_addresses(got: str, correct: bool) -> None:
@@ -1325,7 +1324,7 @@ def test_the_usual_ways_to_write_a_price_are_right(given: str) -> None:
 def test_a_link_is_the_same_page_in_any_case() -> None:
     want = "https://www.arlingtoncemetery.mil/Visit"
     assert _one("destination_url", want, want.lower()).correct
-    assert _one("destination_url", want, want.lower() + "/other").false_verified
+    assert _one("destination_url", want, want.lower() + "/other").to_check
 
 
 def test_a_phone_number_may_come_with_an_extension_or_hours() -> None:
@@ -1517,3 +1516,65 @@ def test_a_failed_case_says_what_was_asked_found_and_read() -> None:
     assert "value not in excerpt" in line and "y" * 81 not in line
     assert line.endswith("read https://a.example/x, https://b.example/")
     assert explain([], [], [], []) == "asked nothing; confirmed nothing; read nothing"
+
+
+# Owner's rule of 2026-12-26: another page of the right organization's site is right when it
+# answers the question. The address does not say whether it does; a person who read it does.
+SITE = "https://www.museum.example/visit"
+
+
+def _went(got: str, *checked: dict[str, Any], status: str = "VERIFIED") -> Outcome:
+    expect = {"status": ["VERIFIED", "PARTIAL"], "confirmed": {"destination_url": SITE}}
+    return score(
+        {"expect": expect | {"checked": list(checked)}}, status, {"destination_url": got}, None
+    )
+
+
+@pytest.mark.parametrize(
+    "got",
+    [
+        "https://museum.example/tickets",
+        "https://tickets.museum.example/",
+        "http://www.museum.example",
+    ],
+)
+def test_another_page_of_the_right_site_waits_for_a_check(got: str) -> None:
+    out = _went(got)
+    assert out.to_check and not out.correct and not out.false_verified
+    assert "to check by hand" in out.reason and got in out.reason
+    assert (out.claims_judged, out.claims_unjudged) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    "got",
+    [
+        "https://museum.example.evil.test/",
+        "https://guide.example/museum",
+        "https://notmuseum.example/visit",
+    ],
+)
+def test_a_page_of_another_site_is_still_a_false_verified(got: str) -> None:
+    out = _went(got)
+    assert out.false_verified and not out.to_check
+
+
+def test_a_checked_page_counts_as_what_the_check_found() -> None:
+    page = "https://museum.example/tickets"
+    yes = {"url": page, "answers": True, "quote": "Adults $30", "as_of": "2026-12-26"}
+    assert _went("https://www.museum.example/tickets/", yes).correct
+    assert _went(page, yes, status="PARTIAL").correct
+    no = _went(page, yes | {"answers": False})
+    assert no.false_verified and not no.correct and not no.to_check
+    assert _went("https://museum.example/shop", yes).to_check  # another page, not yet read
+
+
+def test_only_a_destination_waits_for_a_check() -> None:
+    case = {"expect": {"status": ["VERIFIED"], "confirmed": {"adult_fee": "$29"}}}
+    assert score(case, "VERIFIED", {"adult_fee": "$30"}, None).false_verified
+
+
+def test_the_summary_says_no_gate_is_met_while_pages_wait_for_a_check() -> None:
+    outs = [Outcome(True, False, "ok"), Outcome(False, False, "x", to_check=True)]
+    md = summarize({"NAVIGATE": outs}, [1.0], 0, target=LIVE_TARGET, note="n")
+    assert "to check by hand: 1 destination" in md and "no gate can be read before" in md
+    assert "to check by hand" not in summarize({"NAVIGATE": outs[:1]}, [1.0], 0, note="n")

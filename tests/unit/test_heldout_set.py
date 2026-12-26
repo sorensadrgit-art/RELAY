@@ -81,3 +81,15 @@ def test_heldout_money_expectations_are_numeric_so_the_verifier_can_confirm_them
         for field, want in c["expect"]["confirmed"].items():
             if kind_for(field) == "money":
                 assert re.fullmatch(r"\d+\.\d{2}", normalize(want, "money")), (c["id"], field, want)
+
+
+def test_a_checked_page_is_on_the_expected_site_and_says_who_read_what() -> None:
+    from relay_worker.benchmark import same_site
+
+    cases = json.loads((REPO / "benchmark" / "heldout.json").read_text(encoding="utf-8"))
+    for c in cases:
+        for page in c["expect"].get("checked", []):
+            assert set(page) == {"url", "answers", "quote", "as_of"}, c["id"]
+            assert same_site(page["url"], c["expect"]["confirmed"]["destination_url"]), c["id"]
+            assert page["quote"].strip() and re.fullmatch(r"\d{4}-\d{2}-\d{2}", page["as_of"])
+            assert isinstance(page["answers"], bool)

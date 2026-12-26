@@ -304,8 +304,10 @@ them on the code, not read off the run. How many cases each one cost is not know
 
 - `navigate-8`, `-9` and `-20` named other pages of the right body (`/tickets` for the museum's
   prices, the ordering portal for a certificate). The official-page ranking may change them, and a
-  lone wrong page is still VERIFIED. Whether such an answer is wrong is for the owner to say, from
-  the page, before any expectation changes.
+  lone wrong page is still VERIFIED. **Owner's rule (2026-12-26): another page of the right site is
+  right if it answers the question.** The scorer now counts such a page as neither correct nor false
+  until someone has read it (`checked` in the case, see benchmark/README.md). These three have not
+  been read yet; the reported score of this run stays.
 - Sites that refuse the runner (403) or `RELAYBot` (`robots.txt`) stay unread: a ceiling under 100.
 - **The set is no longer unseen.** These fixes were made after looking at its failures. None names a
   case, a site or a value from it (a test checks the prompts), but a second score on it is weaker
@@ -315,7 +317,8 @@ them on the code, not read off the run. How many cases each one cost is not know
 
 ## Before the next live run
 
-- [ ] **Go** from the owner for one more run, after the fixes above are on `main`.
+- [x] **Go** from the owner for one more run on `db66f28` (2026-12-26): used, run 51914081811.
+- [ ] **Go** from the owner for any run after that one.
 - [ ] **Quota left that day**: 402 Gemini requests and about 106 Tavily credits (226 at most).
 - [ ] After 1 January: "Facts that age" below first.
 
