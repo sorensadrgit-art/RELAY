@@ -2521,3 +2521,65 @@ def test_a_long_line_beside_free_is_read_quickly(piece: str) -> None:
     start = time.perf_counter()
     quoted_free(field, "Admission is free.", page, host)
     assert time.perf_counter() - start < 2
+
+
+_REQUIRES = """You must be a member of the museum.
+Every visitor over the age of ten must show a ticket.
+Please note that a membership in the friends of the mansion is needed for this.
+The grounds and the mansion are for members and their families on most days of the year.
+We ask that all of our visitors present proof of where they live.
+This offer ends when the last of the renovation work is complete.
+Groups of more than ten people have to arrange their visit with the office.
+A mandatory gift of $10 is due.|A gift of $10 is required.|A minimum donation of $5 is due.
+A compulsory $3 for parking and entry.|A gift of $10 per person"""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _REQUIRES))
+def test_a_requirement_counts_however_long_its_sentence_is(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    for page in (f"{quote}\n{more}", f"{more}\n{quote}", f"{quote} {more}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+
+
+@pytest.mark.parametrize(
+    "quote,more",
+    [
+        ("Tour tickets: $0", ""),
+        ("Tour tickets are free.", "Picnics.\nRoses.\nOaks.\nElms.\nTour tickets: $0"),
+    ],
+)
+def test_nothing_is_not_another_price_for_the_tour(quote: str, more: str) -> None:
+    page = f"{quote}\n{more}\nPage title: Visit | Greer Mansion"
+    assert quoted_free("tour_ticket_price", quote, page, "www.greermansion.org")
+
+
+_NOT_HOUSE_RULES = """Backpacks must be left with your membership card.|Bags are for members only.
+Dogs must be members of the club.|Food must be purchased first.|Bags must be shown with a ticket.
+Groups of 10 or more must call, everyone else needs a pass.|Groups of 10 or more should pay ahead.
+Become a member today for entry.|Join today to visit.|Become a member today, then come in.
+Strollers must be returned by residents of the county.|Photography must be for students."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOT_HOUSE_RULES))
+def test_a_house_rule_may_not_say_who_comes_in(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    for page in (f"{quote}\n{more}", f"{more}\n{quote}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page
+
+
+_NOT_HOURS = """All visitors need a permit from the Prairie Alliance. Permits cost $12 a year.
+You need a wristband.|Everyone needs a parks pass.|Combo with laser show: $13|Permits cost $12.
+We open early, at 8 am, on the third Saturday of each month.
+Second Saturday, 8-10 a.m., before we open to the public|Heritage Open Days
+Heritage Open Days, 11-14 September|The trust opened it to paying visitors.
+Food bank Fridays|At 10 am we open at our standard rates.|Eleanor Dorrance opens her home"""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NOT_HOURS))
+def test_open_is_not_always_about_opening_hours(more: str) -> None:
+    field, host, title = _HOUSE
+    quote = "Admission is free."
+    for page in (f"{quote}\n{more}", f"{more}\n{quote}"):
+        assert not quoted_free(field, quote, f"{page}\nPage title: {title}", host), page

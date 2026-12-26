@@ -194,6 +194,17 @@ _HOURS_WORD = re.compile(
     r"\b(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*\W{1,3}\d"
 )
 _OPENS = re.compile(r"\b(?:re)?(?:open(?! house)|clos)(?:s|e|es|ed)?\b")
+# It says "open", but on one day of the month, for an occasion, or for money.
+_OPENS_ONCE = re.compile(
+    r"\b(?:first|second|third|fourth|last|other|this|next) (?:mon|tue|wed|thu|fri|sat|sun)"
+    r"|\bopen days?\b|\bbefore\b(?! (?:sunset|dusk|closing))|\bopen(?:s|ed)? (?:her|his|their|it)\b"
+    r"|\bpaying\b|\brates?\b"
+)
+_YOU_NEED = re.compile(
+    r"\b(?:visitors?|guests?|everyone|everybody|people|you)(?: (?:will|also|all))? needs? "
+    r"(?:\w+ ){0,3}(?:permit|pass|ticket|card|wristband|sticker|invitation|reservation"
+    r"|membership)\b"
+)
 _HOURS = re.compile(r"\s*(?:we are |the museum is )?(?:closed|open(?! house)|hours)\b")
 # "Open to the public" says when; "open to cardholders" says who.
 _ACCESS = re.compile(
@@ -232,7 +243,7 @@ _MONEY = re.compile(
     re.IGNORECASE,
 )
 _AMOUNT = re.compile(rf"(?:{_MONEY.pattern})[\d.,]*(?<![.,])", re.IGNORECASE)
-_DONATION = _words("donation donations gift gifts")
+_DONATION = _words("donation donations")
 _VISITORS = "|".join(sorted(["visitors?", "guests?", r"non-?\w+", *AUDIENCE]))
 _EXTRA_NAMES = "|".join(sorted(_EXTRAS | _DONATION))
 # Whose extra it is: "visitor parking", "parking for guests".
@@ -272,11 +283,17 @@ _LEADS = re.compile(
     r"\s*(?:on|during|this|these|that|every|each|for|from|until|after|before|with|when|if|by|in|"
     r"(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*)\b"
 )
-# "Join today", "bring water, even in October": advice, not a heading that limits.
-_ADVICE = re.compile(
-    r"\s*(?:please )?(?:join|become|bring|call|see|visit|learn|plan|check|ask|book|wear"
-    r"|leave|park)\b"
+# House rules about things, large groups booking ahead, and "become a member today" stand on most
+# pages and say nothing about who gets in. Any other rule beside the statement may.
+_HOUSE_RULE = re.compile(
+    r"\s*(?:(?:large |all )?(?:backpacks?|bags?|umbrellas?|luggage|strollers?|coats?|food"
+    r"|drinks?|pets"
+    r"|dogs|photography|tripods?|smoking)\b[^,]* (?:must|should|may|can|cannot|is|are)\b[^,]*"
+    r"|groups of \d+ or more (?:should|must) (?:call|book|reserve)(?: \w+){0,3} (?:ahead"
+    r"|in advance)"
+    r"|(?:become a member|join)(?: us)? (?:today|now)(?: and support (?:our|the) \w+)?)\s*[.!]?\s*"
 )
+_WHO = re.compile(r"\b(?:member\w*|visit\w*|for|who|you|by|come|purchas\w*|bought|buy)\b")
 _EVENTS = re.compile(
     r"\b(?:join us|celebrat\w+|tonight|events?|lectures?|concerts?|festivals?|screenings?|"
     r"workshops?|performances?|opening of|(?:community|family|open|special) days?|"
@@ -289,6 +306,7 @@ _EVERY_CHILD = re.compile(
 # A door, not the fee: "lockers near the entrance".
 _DOOR = re.compile(
     r"\b(?:near|at|by|beside|inside|outside|through|from|use|via) (?:the |our )?(?:\w+ )?entrance\b"
+    r"|\b(?:first|second|third) floor\b"
 )
 _SUNLIGHT = (
     r"(?:(?:\d+ minutes|half an hour|an hour) (?:before|after) )?"
@@ -335,14 +353,16 @@ _RESERVED = re.compile(
 _SOLD = re.compile(
     r"\b(?:tours?|films?|movies?|imax|planetarium|theat(?:er|re)|shows?|exhibits?|exhibitions?|"
     r"simulators?|rides?|class(?:es)?|workshops?|camps?|boats?|ferry|cruises?|"
-    r"rentals?|permits?|audio|guides?|sessions?|lectures?|concerts?|performances?|productions?|"
+    r"rentals?|(?:photo\w*|film\w*|hunting|fishing|bonfire|commercial|wedding) permits?"
+    r"|audio|guides?|sessions?|lectures?|concerts?|performances?|productions?|"
     r"programs?|trips?|events?|encounters?|part(?:y|ies)|membership|dues|become a member"
     r"|join|dinners?|"
     r"tastings?|feed|feeding|climb|laser|clinics?|lessons?|"
     r"weddings?|cabins?|camping|lockers?|catalog(?:ue)?s?|shop|caf[e\u00e9]|maps?|evenings?)\b"
 )
 _GETS_IN = re.compile(
-    r"\b(?:charge|admissions?|admittance|entry|entries|entrance|enter|tickets?|general"
+    r"\b(?:combos?|bundles?|charge|admissions?|admittance|entry|entries|entrance|enter"
+    r"|tickets?|general"
     r"|public|visitors?|"
     r"everyone|everybody|else|others?|tourists?|locals?|persons?|people|head|each|vehicles?"
     r"|cars?|motorcycles?|gate|"
@@ -464,7 +484,9 @@ def admission_priced(field: str, document: str) -> bool:
         if line.startswith(("page title:", "page address:")):
             continue
         if named:
-            if _MONEY.search(line) and named & {t.rstrip("s") for t in _tokens(line)}:
+            if _MONEY.search(_ZERO.sub(" ", line)) and named & {
+                t.rstrip("s") for t in _tokens(line)
+            }:
                 return True
             continue
         if _NOT_SO_FREE.search(_NO_TOUR_NEEDED.sub(" ", line)):
@@ -489,6 +511,8 @@ def prices_admission(sentence: str, words: set[str] | frozenset[str], label: str
     sentence = _ZERO.sub(" ", sentence.replace("car park", "parking"))
     if not _AMOUNT.search(sentence):
         return False
+    if _OWES.search(sentence):
+        return True
     if set(_tokens(f"{label} {sentence}")) & (_EXTRAS | _DONATION):
         return not _only_for_extras(f"{label} {sentence}")
     by_audience = False  # "planetarium: adults $8, children $6" are both for the planetarium
@@ -624,6 +648,8 @@ def _is_hours(sentence: str) -> bool:
     clock = re.search(r"\d ?[ap]m\b|\b\d{1,2}(?::\d\d)? ?(?:-|\u2013|to) ?\d|\bnoon\b", sentence)
     if clock and _HOURS_WORD.search(sentence):
         return True
+    if _OPENS_ONCE.search(sentence):
+        return False
     if _OPENS.search(sentence) and not (_TIED.search(sentence) or _LEADS.match(sentence)):
         return True
     return _DAY_RANGE.search(sentence) is not None and re.search(r"\d", sentence) is not None
@@ -772,7 +798,11 @@ class _Fee:
 
     def priced(self, sentence: str) -> bool:
         """Another price of getting in, unless it is for people the field does not name."""
-        if not _MONEY.search(sentence) or _only_for_extras(sentence):
+        if not _MONEY.search(sentence):
+            return False
+        if _OWES.search(sentence):
+            return True
+        if _only_for_extras(sentence):
             return False
         words = {t for t in _tokens(sentence) if not t[0].isdigit() and t[0] not in "$\u20ac\u00a3"}
         if words & _SEPARATE - self.named and words <= self.allowed | _SEPARATE:
@@ -796,21 +826,27 @@ class _Fee:
         # "Admission is free" beside a concert is about the concert; "the Getty Center" is not.
         if _EVENTS.search(sentence) and (named == 0 or (named == 1 and before)):
             return True
-        if _OWES.search(sentence) or _RESERVED.match(sentence):
+        if (
+            _OWES.search(sentence)
+            or _RESERVED.match(sentence)
+            or _OPENS_ONCE.search(sentence)
+            or _YOU_NEED.search(sentence)
+        ):
             return True
         plain = _DOOR.sub(" ", _NOT_NEEDED.sub(" ", _PLAIN_PHRASES.sub(" ", sentence)))
         if _PASS_ON_SALE.fullmatch(plain):
+            return False
+        rule = _HOUSE_RULE.fullmatch(plain) and not _TIED.search(plain)
+        if rule and ("become a member" in plain or not _WHO.search(plain)):
             return False
         # "For seniors." may head the statement; "bring the children" in a longer one does not.
         tokens = _tokens(plain)
         if set(tokens) <= _HEADING | _PLAIN | _ADMISSION | {"pass"}:
             return False
-        short = len(tokens) <= 6 and not (_ADVICE.match(plain) and "us" not in tokens)
-        foreign = not self.audience and short and bool(_people(tokens))
-        cue = _CUE.search(plain) or _DAYS.search(plain)
-        if short and _LEADS.match(plain):
+        short = len(tokens) <= 6
+        if short and (_LEADS.match(plain) or (not self.audience and _people(tokens))):
             return True
-        return foreign or bool(cue and (short or _TIED.search(plain) or _LEADS.match(plain)))
+        return bool(_CUE.search(plain) or _DAYS.search(plain))
 
     def _closed_to_some(self, sentence: str) -> bool:
         return _limits_access(sentence, self.allowed, (_SEPARATE | _EXTRAS) - self.named)
