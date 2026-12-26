@@ -2964,3 +2964,69 @@ def test_a_partial_denial_leaves_the_requirement(more: str) -> None:
     field, host, title = _HOUSE
     page = f"{_FAR_OFF}{more}\nPage title: {title}"
     assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+_NO_PRICE = """The restoration was funded by a $500,000 grant.|We raised $750 last spring.
+The house was built for $12,000 in 1890.|A $2.5 million renovation begins soon.
+The society won a $500 prize.|The annual budget is $90,000."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _NO_PRICE))
+def test_an_amount_nobody_pays_to_get_in_keeps_it_free(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host), page
+
+
+_STILL_A_PRICE = """Adults $25, thanks to a $500,000 grant children are free.|Entry is $15.
+Thanks to a $5,000 grant, visitors pay only $5.|The $5 fee funds the restoration.
+We raised $750 and now charge $5."""
+
+
+@pytest.mark.parametrize("more", re.split(r"[|\n]", _STILL_A_PRICE))
+def test_a_price_beside_a_grant_still_counts(more: str) -> None:
+    field, host, title = _HOUSE
+    page = f"{_FAR_OFF}{more}\nPage title: {title}"
+    assert not quoted_free(field, "Admission is free.", page, host), page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("Buy souvenirs in our gift shop.", True),
+        ("You can buy snacks and drinks at the cafe.", True),
+        ("Buy postcards from the museum store.", True),
+        ("Buy your wristband at the gift shop.", False),
+        ("Buy tickets in our gift shop.", False),
+        ("You must buy lunch at the cafe.", False),
+        ("Buy souvenirs in our gift shop to enter.", False),
+        ("Buy a guidebook at the shop for entry.", False),
+        ("Buy something in the shop and visit.", False),
+        ("Buy a day pass at the shop.", False),
+    ],
+)
+def test_an_invitation_to_shop_is_no_requirement(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page
+
+
+@pytest.mark.parametrize(
+    "more,free",
+    [
+        ("You do not need to pay admission.", True),
+        ("You don't have to pay to visit.", True),
+        ("Visitors do not pay admission here.", True),
+        ("Pay nothing.", True),
+        ("You do not need to pay admission on Sundays.", False),
+        ("You don't have to pay to visit the shop.", False),
+        ("Visitors do not pay admission here if they live in town.", False),
+        ("Visitors pay admission here.", False),
+        ("Pay nothing with a pass.", False),
+        ("You need to pay admission.", False),
+    ],
+)
+def test_a_whole_sentence_that_nobody_pays_keeps_it_free(more: str, free: bool) -> None:
+    field, host, title = _HOUSE
+    page = f"Admission is free.\n{more}\nPage title: {title}"
+    assert quoted_free(field, "Admission is free.", page, host) is free, page

@@ -206,11 +206,13 @@ _DENIES = re.compile(r"\b(?:not|never|\w+n['\u2019]t|nobody|no one|nothing|witho
 _NO_LIMIT = re.compile(
     r"\s*(?:(?:you|visitors?|guests?|everyone|nobody|no one) (?:(?:do|will|does) not|never"
     r"|\w+n['\u2019]t)?"
-    r" ?(?:ever |have to |need to )?pays?(?: nothing)?(?: an? (?:entrance|entry|admission) fee)?"
-    r"(?: to (?:come in|get in|enter))?(?: again for a whole year)?"
+    r" ?(?:ever |have to |need to )?pays?(?: nothing)?(?: admission| an? (?:entrance|entry"
+    r"|admission) fee)?"
+    r"(?: to (?:come in|get in|enter|visit))?(?: here)?(?: again for a whole year)?"
     r"|(?:walk|come) in without paying"
     r"|(?:you|visitors?|guests?) (?:(?:do|will) not|don['\u2019]t|never) (?:need|have) to "
     r"(?:buy|book|get|purchase) (?:an? |any )?(?:advance )?tickets?(?: in advance)?"
+    r"|pay nothing"
     r"|(?:know |plan )?before you (?:go|visit|come|arrive|travel))\s*[.!]?\s*"
 )
 _YOU_NEED = re.compile(
@@ -414,6 +416,17 @@ _EXTRA_HEADING = re.compile(
     r"(?:[\w'-]+ )?(?:(?P<cars>parking)|gift shop|shop|store|caf[e\u00e9]|restaurant|menu):?"
 )
 _VEHICLES = re.compile(r"\b(?:cars?|motorcycles?|vehicles?|bus(?:es)?|rvs?|vans?)\b")
+_TO_THE_SHOP = re.compile(
+    r"\s*(?:(?:you|visitors|guests) (?:can|may) )?(?:buy|purchase) (?P<what>(?:[\w'-]+ ){1,5})"
+    r"(?:in|at|from) (?:our|the) (?:gift |museum )?(?:shop|store|caf[e\u00e9])\s*[.!]?\s*"
+)
+# Too much for a ticket, or money that was given, won or raised: nobody pays it to get in.
+_NO_TICKET_PRICE = re.compile(
+    r"[$\u20ac\u00a3]\s?(?:\d{1,3}(?:,\d{3})+|\d{4,9}|\d{1,4}(?:\.\d{1,2})? ?"
+    r"(?:thousand|million|billion))(?![\d,]*\d)(?:\.\d\d)?"
+    r"|\b(?:raised|won) [$\u20ac\u00a3]\s?\d{1,3}(?![\d.,]*\d)"
+    r"|[$\u20ac\u00a3]\s?\d{1,3} (?:grant|prize|award|scholarship)s?\b"
+)
 _LETS_IN = re.compile(r"\b(?:wristbands?|pass(?:es)?|permits?|badges?|stickers?|cards?|all)\b")
 _RESERVED = re.compile(
     r"\s*(?:is |it is |this is )?(?:available|offered|reserved|restricted|intended|"
@@ -557,7 +570,10 @@ def admission_priced(field: str, document: str) -> bool:
     if words & {"admission", "entrance", "entry"}:
         named = set()
     # Link addresses are no prices, and long runs of spaces only cost time.
-    plain_lines = (" ".join(_URL.sub(" ", line).split()) for line in document.split("\n"))
+    plain_lines = (
+        " ".join(_NO_TICKET_PRICE.sub(" ", _URL.sub(" ", line)).split())
+        for line in document.split("\n")
+    )
     lines = [line.lower() for line in plain_lines if line]
     activity = extra = ""
     for n, line in enumerate(lines):
@@ -589,6 +605,14 @@ def admission_priced(field: str, document: str) -> bool:
             if prices_admission(sentence, words, label):
                 return True
     return False
+
+
+def _invites_to_shop(sentence: str) -> bool:
+    """ "Buy souvenirs in our gift shop", but not "buy your wristband at the gift shop"."""
+    shop = _TO_THE_SHOP.fullmatch(sentence)
+    return shop is not None and not (
+        _GETS_IN.search(shop["what"]) or _LETS_IN.search(shop["what"]) or "tour" in shop["what"]
+    )
 
 
 def _prices_activity(sentence: str, named: set[str]) -> bool:
@@ -943,6 +967,8 @@ class _Fee:
     def limited_by(self, sentence: str, named: int = 0, before: bool = False) -> bool:
         """A sentence beside the statement that prices the same fee or may restrict it."""
         if _NO_LIMIT.fullmatch(sentence) and _DENIES.search(sentence):
+            return False
+        if _invites_to_shop(sentence):
             return False
         if self.priced(sentence) or self._closed_to_some(sentence):
             return True
