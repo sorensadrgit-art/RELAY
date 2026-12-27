@@ -27,6 +27,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   const [events, setEvents] = useState<TaskEventRead[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [lost, setLost] = useState<string | null>(null); // the last poll failed; the next may not
+  const [attempt, setAttempt] = useState(0); // bump to retry the initial load after an error
   const after = useRef(0);
   const terminal = events.find((e) => TERMINAL_TYPES.has(e.type));
   const receipt = (terminal?.payload as { receipt?: ReceiptData } | undefined)?.receipt ?? null;
@@ -46,7 +47,18 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
 
   useEffect(() => {
     let stop = false;
-    getTask(id).then(setTask, (e: Error) => setError(e.message));
+    after.current = 0;
+    setEvents([]);
+    setError(null);
+    setLost(null);
+    getTask(id).then(
+      (t) => {
+        if (!stop) setTask(t);
+      },
+      (e: Error) => {
+        if (!stop) setError(e.message);
+      },
+    );
     async function tick() {
       if (stop) return;
       try {
@@ -70,7 +82,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
     return () => {
       stop = true;
     };
-  }, [id]);
+  }, [id, attempt]);
 
   return (
     <div className="flex flex-col gap-6 py-6">
@@ -87,7 +99,8 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
             )}
           </div>
         </div>
-        {!terminal && (
+        {/* No second Stop while a stop is being acknowledged (activity matches). */}
+        {!terminal && taskState !== "CANCEL_REQUESTED" && (
           <button
             type="button"
             className={BUTTON_SECONDARY}
@@ -98,6 +111,12 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         )}
       </div>
       {(error ?? lost) && <Alert>{error ?? lost}</Alert>}
+      {/* Poll failures recover on their own; a failed initial load needs a manual retry. */}
+      {error && (
+        <button type="button" className={`${BUTTON_SECONDARY} self-start`} onClick={() => setAttempt((a) => a + 1)}>
+          Try again
+        </button>
+      )}
       {typeof question === "string" && (
         <AnswerForm question={question} onSubmit={(answer) => answerTask(id, answer)} />
       )}

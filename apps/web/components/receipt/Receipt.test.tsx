@@ -53,6 +53,23 @@ describe("Receipt", () => {
   });
 });
 
+describe("Receipt citations from one host", () => {
+  it("gives same-host citations distinct accessible names", () => {
+    const same: ReceiptData = {
+      ...partial,
+      confirmed: [
+        { ...partial.confirmed[0]!, evidence_id: "3f1e0c2a-0000-4000-8000-000000000001", url: "https://fixture.example/camp" },
+        { ...partial.confirmed[0]!, field: "fee", value: "Free", evidence_id: "3f1e0c2a-0000-4000-8000-000000000002", url: "https://fixture.example/fee" },
+      ],
+      missing: [],
+    };
+    render(<Receipt receipt={same} />);
+    // Visible text may stay short, but assistive tech must tell the links apart.
+    expect(screen.getByRole("link", { name: "https://fixture.example/camp" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "https://fixture.example/fee" })).toBeInTheDocument();
+  });
+});
+
 describe("Receipt with a denied destination", () => {
   it("says the destination is not public and never prints the private address", () => {
     const denied: ReceiptData = {
