@@ -45,7 +45,22 @@ Hermes (implementer) independently reproduced every actionable finding before fi
 Post-fix gates on head 2d0e841: unit 5131, integration 182, benchmark 15/15 with
 0 false VERIFIED, browser 18, web 88, ruff/format/mypy, eslint/tsc — all green.
 Round-3 confirmation pass by the independent reviewer (REV-MC2) on the fix hunks:
-recorded in review-mcode-confirmation.md (verdict per finding).
+6 CONFIRMED-FIXED (F2, F3, F4 incl. a flipped-fixture discrimination proof, F5, F7,
+F13), 2 refuted (F1 — the comment still overclaimed; F6 — the residual rewrite was
+itself tautological), 5 new defects in the fix hunks (N1-N5). All five N-defects were
+then fixed (head 3e38f3d): honest residual comment, trailing newline, cancel-failure
+regression tests, strict-xfail wiring for the F6 flip promise, price/month guard for
+day-first dates. Final gates on 3e38f3d: unit+browser 5149 passed + 1 xfailed (the
+pinned F6 residual), integration 182, benchmark 15/15 with 0 false VERIFIED, web 90,
+ruff/format/mypy/eslint/tsc — all green. Evidence: review-mcode-confirmation.md.
+
+OPEN RESIDUALS carried forward (recorded, not hidden):
+1. Model-dependence of the P0 fix (F1): a live model replying destination_url-only
+   keeps a destination-only predicate. Needs a deterministic objective-word-to-field
+   guard or a live-run measurement that the prompt is followed.
+2. Occasion-vs-schedule hours (F6): special-event hours confirm as daily hours;
+   strict xfail pins the desired behavior until the rule design lands.
+3. F8-F12 low notes and the maintenance items (fixture-search ordering, churn style).
 
 ## Round 2 (final integrated candidate, commit 1c80c86)
 
