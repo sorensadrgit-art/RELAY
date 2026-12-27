@@ -32,6 +32,13 @@ _NEVER_CHARGED = re.compile(
     r"(?:charged|collected|required)(?![\w-])",
     re.IGNORECASE,
 )
+# "An entrance pass is not required" says nobody needs a pass to get in: free entrance, read
+# with the same limits as every other wording ("on Sundays", "for members" withdraw it).
+_NO_PASS_REQUIRED = re.compile(
+    r"\b(?:an?|the|our)? ?(?:entrance|entry|admission) (?:pass(?:es)?|ticket(?:s)?) "
+    r"(?:is|are) not (?:required|needed|necessary)\b",
+    re.IGNORECASE,
+)
 _NO_FEE_TO_ENTER = re.compile(
     r"\b(?:(?:there(?: is| are|['\u2019]s)|has|have) )?no (?:(?:admission|entrance|entry) )?"
     r"(?:fees?|charges?|cost) (?:to (?:enter|visit)|for (?:entering|visiting))"
@@ -569,6 +576,7 @@ def _as_free(text: str) -> str:
     text = _AT_NO_CHARGE.sub("free", text)
     text = _NO_FEE_TO_ENTER.sub(lambda m: free(m, "entrance to " if m["to"] else "entrance"), text)
     text = _NEVER_CHARGED.sub(lambda m: free(m, "entrance"), text)
+    text = _NO_PASS_REQUIRED.sub(lambda m: free(m, "entrance"), text)
     return _NO_FEE.sub(lambda m: free(m, m["fee"] or m["for"]), text)
 
 
