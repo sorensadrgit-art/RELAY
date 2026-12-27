@@ -123,7 +123,7 @@
     "task_type": "NAVIGATE",
     "objective": "Where do I check the Greer Art Center's hours and admission fees?",
     "hosts": {
-      "greer.example": "museum_visit"
+      "greer.example": "greer_visit"
     },
     "as_of": "2026-12-27",
     "expect": {
