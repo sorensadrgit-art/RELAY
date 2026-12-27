@@ -1,6 +1,8 @@
 """NAVIGATE, COMPARE and EXTRACT through the fixture pipeline (spec M07, M11).
 Each host is a fixture page; DNS resolves everything to one public address."""
 
+import dataclasses
+import json
 import uuid
 from pathlib import Path
 from typing import Any
@@ -152,3 +154,126 @@ async def test_extract_reads_only_the_given_page(
 )
 def test_fixture_pages_exist(name: str) -> None:
     assert Path(FIXTURES / "web" / name / "index.html").is_file()
+
+
+# --- P0: a multi-part "where do I" request must prove every part (heldout navigate-2) ---
+
+_MUSEUM_PAGE = """<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Visit | Museum of Wonder</title></head>
+<body>
+  <main>
+    <h1>Plan your visit</h1>
+    <p>We are open daily, 10 am - 5 pm.</p>
+    <p>General admission: Adults $25, Children $12.</p>
+    <p><a href="https://museum.example/tickets">Buy tickets</a> online in advance.</p>
+  </main>
+</body>
+</html>"""
+
+
+def _museum_transport(plan_fields: list[str], page_claims: list[dict[str, str]]) -> Any:
+    """A fake Gemini: proposes a multi-part NAVIGATE plan with fact fields; from a page it
+    proposes only the claims listed (the model's own honest reading of the page)."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent = json.loads(request.content)["contents"][0]["parts"][0]["text"]
+        if "<<<PAGE" not in sent:
+            body = {
+                "task_type": "NAVIGATE",
+                "success_predicate": [*plan_fields],
+                "clarification": None,
+            }
+        else:
+            body = {"claims": page_claims}
+        return httpx.Response(
+            200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]}
+        )
+
+    return httpx.MockTransport(handler)
+
+
+def _museum_deps(plan_fields: list[str], page_claims: list[dict[str, str]]) -> Any:
+    from relay_worker.providers.gemini import GeminiModelProvider
+
+    deps = make_deps(handler=lambda r: httpx.Response(200, headers=HTML, content=_MUSEUM_PAGE))
+    return dataclasses.replace(
+        deps,
+        model=GeminiModelProvider("k", "m", transport=_museum_transport(plan_fields, page_claims)),
+    )
+
+
+async def test_multipoint_navigate_partial_when_a_requested_fact_is_unproven(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """heldout navigate-2 (the third live run's only false VERIFIED): the question asked
+    for the museum's hours AND ticket prices; the page had prices but only that day's
+    hours. The receipt must be PARTIAL, never VERIFIED, until every requested fact is
+    proven. RED on dcfe48a: the intent layer forces the predicate to destination_url only,
+    so a page that proves only the destination scores VERIFIED."""
+
+    task_id = await seed_queued(
+        admin_engine,
+        objective="Where do I check the Museum of Wonder's hours and ticket prices?",
+    )
+    deps = _museum_deps(
+        ["destination_url", "museum_hours", "ticket_prices"],
+        [
+            {
+                "field": "destination_url",
+                "value": "https://museum.example/tickets",
+                "excerpt": "https://museum.example/tickets",
+            },
+            {
+                "field": "ticket_prices",
+                "value": "Adults $25, Children $12",
+                "excerpt": "General admission: Adults $25, Children $12.",
+            },
+        ],
+    )
+    assert await run_once(worker_engine, deps, "w-nav2")
+    receipt = await _receipt(admin_engine, task_id)
+    assert receipt.status == "PARTIAL", "a partial answer must not count as VERIFIED"
+    confirmed = {c["field"] for c in receipt.confirmed}
+    assert confirmed == {"destination_url", "ticket_prices"}
+    missing = [m["field"] for m in receipt.missing]
+    assert missing == ["museum_hours"]
+    # next_action still opens the destination
+    assert receipt.next_action["label"] == "Open destination"
+
+
+async def test_multipoint_navigate_verified_when_every_requested_fact_is_proven(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    task_id = await seed_queued(
+        admin_engine,
+        objective="Where do I check the Museum of Wonder's hours and ticket prices?",
+    )
+    deps = _museum_deps(
+        ["destination_url", "museum_hours", "ticket_prices"],
+        [
+            {
+                "field": "destination_url",
+                "value": "https://museum.example/tickets",
+                "excerpt": "https://museum.example/tickets",
+            },
+            {
+                "field": "museum_hours",
+                "value": "10 am - 5 pm",
+                "excerpt": "We are open daily, 10 am - 5 pm.",
+            },
+            {
+                "field": "ticket_prices",
+                "value": "Adults $25, Children $12",
+                "excerpt": "General admission: Adults $25, Children $12.",
+            },
+        ],
+    )
+    assert await run_once(worker_engine, deps, "w-nav2b")
+    receipt = await _receipt(admin_engine, task_id)
+    assert receipt.status == "VERIFIED"
+    assert {c["field"] for c in receipt.confirmed} == {
+        "destination_url",
+        "museum_hours",
+        "ticket_prices",
+    }

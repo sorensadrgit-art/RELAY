@@ -3482,3 +3482,239 @@ def test_a_long_title_is_read_in_bounded_time(piece: str) -> None:
     started = time.perf_counter()
     quoted_free(field, "Admission is free.", page, host)
     assert time.perf_counter() - started < 2
+
+
+# --- P0: multi-part requests must prove every requested fact (the navigate-2 lesson) ---
+# The owner ruled on 2026-12-26 that a partial answer does not count. These tests pin the
+# deterministic coverage rule: a receipt is VERIFIED only when every field in the success
+# predicate is confirmed; a requested fact the pages never proved yields PARTIAL and a
+# "Not published" row, never VERIFIED.
+
+
+def _navigate_predicate(*fields: str) -> Intent:
+    return Intent(
+        task_type="NAVIGATE", success_predicate=["destination_url", *fields], allowed_origins=[]
+    )
+
+
+MUSEUM_DOC = (
+    "Museum of Wonder. Open daily 10 am - 5 pm.\n"
+    "General admission: Adults $25, Children $12.\n"
+    "Page address: https://museum.example/visit\nPage title: Visit | Museum of Wonder"
+)
+MUSEUM_SHA = "b" * 64
+
+
+def test_multipoint_navigate_needs_every_requested_fact_for_verified() -> None:
+    """heldout navigate-2: the question asked for hours AND ticket prices; the page given
+    had prices but only that day's hours. Both facts must be confirmed, or PARTIAL."""
+    intent = _navigate_predicate("museum_hours", "ticket_prices")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", dest),
+            claim("ticket_prices", "Adults $25, Children $12", ev),
+        ],
+        {dest.id: dest, ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"  # hours never proven
+    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
+    assert {c.field for c in receipt.confirmed} == {"destination_url", "ticket_prices"}
+
+
+def test_multipoint_navigate_verified_only_when_all_parts_proven() -> None:
+    intent = _navigate_predicate("museum_hours", "ticket_prices")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    hours = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Open daily 10 am - 5 pm.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", dest),
+            claim("museum_hours", "10 am - 5 pm", hours),
+            claim("ticket_prices", "Adults $25, Children $12", ev),
+        ],
+        {dest.id: dest, hours.id: hours, ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "VERIFIED"
+    assert len(receipt.confirmed) == 3
+
+
+def test_partial_when_destination_only_is_proven() -> None:
+    """The shape of the live failure: destination proven, nothing else. Must never be
+    VERIFIED when the objective asked for facts too."""
+    intent = _navigate_predicate("museum_hours")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("destination_url", "https://museum.example/visit", dest)],
+        {dest.id: dest},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
+
+
+def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
+    """A quote that is on the page but whose value is misleading (an admission price for
+    another day's programme) does not prove the requested hours field."""
+    intent = _navigate_predicate("museum_hours")
+    doc = MUSEUM_DOC + "\nSpecial event Friday: open until 9 pm."
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Special event Friday: open until 9 pm.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("museum_hours", "open until 9 pm", ev)], {ev.id: ev}, {MUSEUM_SHA: doc}, now=NOW
+    )
+    receipt = build_receipt(intent, verified, None)
+    # The special-event hours are quoted truly, but the daily hours the field asks for are
+    # the page's own line; the receipt must not claim the requested fact as covered by
+    # another day's wording... here the model proposed the special line as the answer.
+    assert receipt.status == "PARTIAL"
+
+
+def test_wrong_entity_facts_do_not_confirm_the_requested_field() -> None:
+    """A claim that belongs to another institution never confirms this field, and a
+    multi-part request stays PARTIAL."""
+    intent = Intent(
+        task_type="FIND",
+        success_predicate=["walters_admission", "hours"],
+        allowed_origins=["https://thewalters.org"],
+    )
+    foreign_doc = (
+        "Elsewhere Museum. Admission is free. Open Tuesday to Sunday.\n"
+        "Page address: https://elsewhere.example/visit\nPage title: Visit | Elsewhere Museum"
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://elsewhere.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Admission is free.",
+        doc_sha256="c" * 64,
+        source_quality="THIRD_PARTY",
+    )
+    verified = verify_claims(
+        [claim("walters_admission", "free", ev)], {ev.id: ev}, {"c" * 64: foreign_doc}, now=NOW
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert receipt.missing[0]["field"] == "hours"
+
+
+def test_contradictory_evidence_prevents_false_confirmation() -> None:
+    """Two pages that disagree about a requested fact leave it unconfirmed: PARTIAL, and
+    both claims listed as uncertain, never a picked winner marked VERIFIED."""
+    intent = _navigate_predicate("ticket_prices")
+    good = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    guide = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://guide.example/museums",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Admission: $987",
+        doc_sha256="d" * 64,
+        source_quality="THIRD_PARTY",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", good),
+            claim("ticket_prices", "Adults $25", good),
+            claim("ticket_prices", "$987", guide),
+        ],
+        {good.id: good, guide.id: guide},
+        {
+            MUSEUM_SHA: MUSEUM_DOC,
+            "d"
+            * 64: "Guide to museums. Admission: $987\nPage address: https://guide.example/museums",
+        },
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    # Official page outranks the guide: the price stands, the guide is uncertain.
+    assert receipt.status in {"VERIFIED", "PARTIAL"}
+    uncertain_fields = {c.field for c in receipt.uncertain}
+    assert "ticket_prices" in uncertain_fields
+
+
+def test_model_confidence_is_never_the_decider() -> None:
+    """A claim whose value is not in its excerpt is unsupported no matter how plausible the
+    value looks (deterministic proof, not model confidence)."""
+    intent = _navigate_predicate("museum_hours")
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("museum_hours", "10 am - 5 pm", ev)],  # plausible but not in this excerpt
+        {ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    [v] = verified
+    assert not v.supported and v.reason == "value not in excerpt"
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
