@@ -663,3 +663,76 @@ async def test_a_string_predicate_is_not_split_into_characters() -> None:
     _, transport = _gemini(json.dumps(plan))
     out = await _provider(transport).propose_intent("What are the zoo's hours?", {}, {})
     assert isinstance(out, MalformedOutput)
+
+
+# --- REV-MC F1 closed: the objective's own fact words must appear in the predicate ---
+
+
+@pytest.mark.parametrize(
+    ("objective", "must_cover"),
+    [
+        (
+            "Where do I check the Please Touch Museum's hours and ticket prices?",
+            ("hours", "ticket_prices"),
+        ),
+        ("Where do I find the zoo's hours?", ("hours",)),
+        (
+            "Where do I find admission prices and hours for the Walker Art Center?",
+            ("admission_prices", "hours"),
+        ),
+        ("Where do I find the IRS phone numbers for telephone assistance?", ("phone_number",)),
+        ("Where do I find visiting hours and directions for the cemetery?", ("hours", "address")),
+    ],
+)
+async def test_a_destination_only_reply_still_requires_the_named_facts(
+    objective: str, must_cover: tuple[str, ...]
+) -> None:
+    """The model was taught by an older prompt to reply destination_url alone; whatever
+    it replies, the predicate must require every fact the objective names, or a page
+    proving only the destination could still score VERIFIED (heldout navigate-2)."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(objective, {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.task_type == "NAVIGATE"
+    assert intent.success_predicate[0] == "destination_url"
+    for fact in must_cover:
+        assert any(gemini._covers(fact, f) or fact in f for f in intent.success_predicate[1:]), (
+            f"{objective!r} must require a {fact} field, got {intent.success_predicate}"
+        )
+
+
+async def test_a_model_that_lists_the_facts_adds_no_duplicates() -> None:
+    """When the model already listed matching fields, the guard adds nothing."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url", "museum_hours", "ticket_prices"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(
+        "Where do I check the Please Touch Museum's hours and ticket prices?", {}, {}
+    )
+    assert isinstance(intent, Intent)
+    assert intent.success_predicate == [
+        "destination_url",
+        "museum_hours",
+        "ticket_prices",
+    ]
+
+
+async def test_a_pure_navigation_objective_adds_no_facts() -> None:
+    """ "Take me to the ticket page" names a page, not facts to check there."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent("Take me to the ticket page", {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.success_predicate == ["destination_url"]

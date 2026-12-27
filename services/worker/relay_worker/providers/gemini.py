@@ -182,6 +182,67 @@ def _unmarked(text: str) -> list[int]:
 _ASKS_WHERE = re.compile(
     r"\s*where (?:do (?:i|we) |does .{1,80} (?:list|publish|post|show|explain)\b)", re.IGNORECASE
 )
+# The fact kinds a "where do I" objective can name. When the model's predicate has no
+# field of a kind the objective asks for, one is added: VERIFIED must structurally
+# require every requested fact, never trust the model to have listed it (REV-MC F1 —
+# the navigate-2 defect class, model-dependent until this guard).
+_ASKS = (
+    ("hours", "hours"),
+    ("admission", "admission_prices"),
+    ("price", "prices"),
+    ("prices", "prices"),
+    ("ticket", "ticket_prices"),
+    ("tickets", "ticket_prices"),
+    ("fee", "fees"),
+    ("fees", "fees"),
+    ("cost", "cost"),
+    ("phone", "phone_number"),
+    ("number", "phone_number"),
+    ("address", "address"),
+    ("directions", "address"),
+    ("schedule", "schedule"),
+    ("deadline", "deadline"),
+)
+
+
+def _required_facts(objective: str) -> list[str]:
+    """The fact kinds the objective's own words ask to check at the destination."""
+    words = set(re.findall(r"[a-z]+", objective.lower()))
+    return [name for word, name in _ASKS if word in words]
+
+
+def _kind_words(field: str) -> set[str]:
+    """The kind vocabulary a predicate field carries (mirrors the verifier's kind_for)."""
+    return set(field.lower().split("_")) | {" ".join(field.lower().split("_"))}
+
+
+_KIND_MARKS = {
+    "hours": ("hours", "open", "schedule"),
+    "admission_prices": (
+        "admission",
+        "price",
+        "prices",
+        "fee",
+        "fees",
+        "cost",
+        "ticket",
+        "tickets",
+    ),
+    "prices": ("price", "prices", "fee", "fees", "cost", "ticket", "tickets"),
+    "ticket_prices": ("ticket", "tickets", "price", "prices"),
+    "fees": ("fee", "fees", "price", "prices", "cost"),
+    "cost": ("cost", "price", "prices", "fee", "fees"),
+    "phone_number": ("phone", "telephone", "contact"),
+    "address": ("address", "location", "directions", "direction"),
+    "schedule": ("schedule", "hours", "calendar"),
+    "deadline": ("deadline", "date", "period"),
+}
+
+
+def _covers(fact: str, field: str) -> bool:
+    return any(mark in _kind_words(field) for mark in _KIND_MARKS.get(fact, ()))
+
+
 _ASKS_IF_FREE = re.compile(r"(?:^|_)free(?:_|$)", re.IGNORECASE)
 _ASKS_A_CHARGE = re.compile(
     r"(?:^|_)(?:fees?|charges?|charged|costs?|prices?)(?:_|$)", re.IGNORECASE
@@ -370,17 +431,25 @@ class GeminiModelProvider:
             intent = Intent.model_validate({**data, "constraints": constraints})
         except ValidationError as exc:
             return MalformedOutput(raw=str(exc))
-        if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
-            # The page to open is always the first field of a "where do I" question, and
-            # the facts it names (hours, prices, a phone number) follow when the model
-            # lists them — the prompt tells it to. KNOWN RESIDUAL (REV-MC F1, confirmed
-            # unfixed by design): this forcing cannot invent fields the model never
-            # named, so a model that ignores the prompt and replies destination_url
-            # alone keeps a destination-only predicate, and a page proving only the
-            # destination then scores VERIFIED — the navigate-2 defect class, now
-            # model-dependent instead of structural. Closing it needs a deterministic
-            # objective-word-to-field guard (free.py-class rule design) or a live-model
-            # measurement that the prompt is followed; recorded in the review evidence.
+        if _ASKS_WHERE.match(objective):
+            # A "where do I ..." question asks where a fact lives, so the facts its own
+            # words name must be in the predicate whatever the model replied: VERIFIED
+            # structurally requires every requested fact (REV-MC F1 — the navigate-2
+            # defect class, closed here). A "take me to the ticket page" objective is
+            # pure navigation: its noun names the destination, not facts to check.
+            facts = [f for f in intent.success_predicate if f != "destination_url"]
+            for fact in _required_facts(objective):
+                if not any(_covers(fact, f) for f in facts):
+                    facts.append(fact)
+            return intent.model_copy(
+                update={
+                    "task_type": "NAVIGATE",
+                    "success_predicate": ["destination_url", *facts],
+                }
+            )
+        if data.get("task_type") == "NAVIGATE":
+            # The model said NAVIGATE without the objective asking where a fact lives:
+            # the destination is still required first, its other fields kept as proposed.
             facts = [f for f in intent.success_predicate if f != "destination_url"]
             return intent.model_copy(
                 update={

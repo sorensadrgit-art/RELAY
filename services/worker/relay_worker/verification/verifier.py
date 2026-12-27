@@ -413,6 +413,29 @@ def _names_another(claim: Claim, site: str, document: str, compared: Collection[
     return False
 
 
+# An occasion is one dated or named happening, not the schedule: hours that hold only
+# for it must not stand in for the general hours a _hours field asks for. Day-of-week
+# names and today/weekend words are the schedule's own vocabulary, not occasions.
+_OCCASION = re.compile(
+    r"\b(?:"
+    r"special(?:ly)? (?:event|exhibit(?:ion)?|program|performance|screening)|"
+    r"one[- ](?:night|day|time) (?:event|only)|"
+    r"(?:late|after[- ]hours|extended[- ]hours|holiday|festival|member|donor|"
+    r"seasonal|summer|winter|spring|fall) (?:hours?|nights?|weekend|event)|"
+    r"tonight|this (?:friday|saturday|sunday|weekend|month)|"
+    r"event hours?|for (?:this|the) (?:event|occasion)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _occasion_limited(claim: Claim, excerpt: str) -> bool:
+    """An hours claim whose own quote is about an occasion: the times it proves are the
+    occasion's, not the place's regular hours, so they cannot confirm a _hours field
+    (REV-MC F6). The page may carry both; only the occasion's times are quoted here."""
+    return bool(re.search(r"hours?|open", claim.field)) and bool(_OCCASION.search(excerpt))
+
+
 def _states(claim: Claim, excerpt: str) -> bool:
     quoted = _has_text(_words_of(claim, claim.value), _words_of(claim, excerpt))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
@@ -469,6 +492,8 @@ def verify_claims(
             reason = "excerpt not found in document"
         elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
             reason = NOT_IN_QUOTE
+        elif _occasion_limited(claim, ev.excerpt):
+            reason = "hours of an occasion, not the regular schedule"
         elif _names_another(claim, f"{ev.url} {page_title(doc)}", doc, compared):
             reason = OTHER_INSTITUTION
         else:

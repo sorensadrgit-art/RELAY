@@ -3610,12 +3610,6 @@ def test_partial_when_destination_only_is_proven() -> None:
     assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
 
 
-@pytest.mark.xfail(
-    reason="KNOWN RESIDUAL (REV-MC F6): special-event hours are confirmed as the "
-    "museum's hours; occasion-vs-schedule rule design pending. This test flips to "
-    "XPASS (and must have its xfail marker removed) when that is fixed.",
-    strict=True,
-)
 def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
     """A quote that is on the page but whose value is misleading (special-event hours
     proposed as the museum's daily hours) must not confirm the requested hours field."""
@@ -3645,13 +3639,13 @@ def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
         now=NOW,
     )
     receipt = build_receipt(intent, verified, None)
-    # The DESIRED behavior (strict xfail while the residual lives): the special-event
-    # wording must not count as the museum's daily hours, so the receipt is PARTIAL
-    # with the hours unconfirmed. Today the verifier confirms it (VERIFIED), which is
-    # exactly the residual; the strict marker makes the flip loud, not silent.
+    # The occasion's hours are not the museum's hours: PARTIAL, the hours unconfirmed.
+    # The receipt keeps the honest row — uncertain "hours of an occasion", not published
+    # — because the page did speak about hours, only about the event's.
     assert receipt.status == "PARTIAL"
     assert "museum_hours" not in {c.field for c in receipt.confirmed}
-    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
+    [(hours)] = [c for c in receipt.uncertain if c.field == "museum_hours"]
+    assert hours.reason == "hours of an occasion, not the regular schedule"
 
 
 def test_wrong_entity_facts_do_not_confirm_the_requested_field() -> None:
@@ -3785,3 +3779,42 @@ def test_a_price_is_not_read_as_a_day_first_date() -> None:
     assert _dates_in("$25 March 2027") == set()
     assert _dates_in("Adults $12 Sept 2026") == set()
     assert _dates_in("15 March 2027") == {"2027-03-15"}  # the guard must not overreach
+
+
+# --- F6 closed: occasion hours vs the regular schedule (REV-MC round 3) ---
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "occasion"),
+    [
+        ("Special event Friday: open until 9 pm.", True),
+        ("Tonight only: open until 9 pm.", True),
+        ("Holiday hours: 10 am - 7 pm.", True),
+        ("Late nights every first Friday: open until 9 pm.", True),
+        ("Summer hours: 9 am - 6 pm.", True),
+        ("Extended-hours weekend: open until 10 pm.", True),
+        # The schedule's own vocabulary: no occasion marker, must stay confirmed.
+        ("Open daily 10 am - 5 pm.", False),
+        ("Friday: 10 am - 9 pm.", False),
+        ("Open weekends 9 am - 6 pm.", False),
+        ("Today's hours: 10 am - 5 pm.", False),
+    ],
+)
+def test_occasion_hours_never_stand_in_for_the_schedule(excerpt: str, occasion: bool) -> None:
+    doc = f"Museum of Wonder.\n{excerpt}\nPage address: https://museum.example/visit"
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt=excerpt,
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("museum_hours", excerpt, ev)], {ev.id: ev}, {MUSEUM_SHA: doc}, now=NOW
+    )
+    [v] = verified
+    if occasion:
+        assert not v.supported and v.reason == "hours of an occasion, not the regular schedule"
+    else:
+        assert v.supported, f"a regular schedule must stay confirmed: {excerpt!r}"
