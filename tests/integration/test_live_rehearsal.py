@@ -172,7 +172,12 @@ async def test_a_crash_in_one_case_leaves_the_others_alone_and_is_named(
         _third_case_only(broken),
     )
     assert "| total | 8 | 7 | 1 | 0 |" in report
-    assert "statuses: CRASHED 1, VERIFIED 7" in report
+    # heldout-navigate-2 (hours and ticket prices) reads PARTIAL with a destination-only
+    # oracle: the F1 guard requires the objective's named facts, and the case's own page
+    # cannot prove the hours (it says so in its checked list). That is the honest
+    # outcome the third live run wanted; a perfect model listing the facts still scores
+    # VERIFIED only when the page truly carries them.
+    assert "statuses: CRASHED 1, PARTIAL 1, VERIFIED 6" in report
     assert "worker RuntimeError 1" in report and "secret detail" not in report
 
 

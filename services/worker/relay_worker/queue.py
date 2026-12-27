@@ -1,6 +1,14 @@
 """Durable job queue on the jobs table (ADR 0001). One row per task run; workers
-lease with FOR UPDATE SKIP LOCKED and must heartbeat; every write is fenced on
-leased_by so a worker whose lease was reclaimed cannot touch the job."""
+lease with FOR UPDATE SKIP LOCKED and must heartbeat; every write is fenced on the
+lease so a worker whose lease was reclaimed cannot touch the job.
+
+The fence has two halves. The lease must still be live (lease_until > now()), so a
+worker that lost the lease stops even when nobody has taken the job yet. And the
+caller must present the lease it was given: `leased_by` carries the lease
+generation next to the worker id ("host:pid#3"), because the worker id alone is
+not a fence - the same worker takes a job again after a crash, and the older
+generation must not be able to finish the newer one.
+"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -14,6 +22,14 @@ from relay_api.domain.states import TERMINAL_STATES, TaskState
 from relay_api.domain.tasks import mark_cancelled, set_state
 
 MAX_ATTEMPTS = 3
+
+# The job is only written by the worker that holds it, and only while its lease
+# is live. A caller that carries its lease token matches it exactly; a caller that
+# knows only the worker id matches its own leases by identity, until it passes the
+# token it was given too.
+_FENCE = (
+    "(leased_by = :w OR left(leased_by, length(CAST(:w AS text)) + 1) = CAST(:w AS text) || '#')"
+)
 
 
 class LeaseLost(Exception):
@@ -33,7 +49,8 @@ async def lease_job(conn: AsyncConnection, worker_id: str, lease_s: int = 30) ->
     row = (
         await conn.execute(
             text(
-                "UPDATE jobs SET state = 'leased', leased_by = :w, "
+                "UPDATE jobs SET state = 'leased', "
+                "leased_by = CAST(:w AS text) || '#' || (attempt + 1)::text, "
                 "lease_until = now() + make_interval(secs => :lease), attempt = attempt + 1 "
                 "WHERE id = ("
                 "  SELECT id FROM jobs WHERE state IN ('queued', 'leased') "
@@ -66,12 +83,13 @@ async def retire_crashed(conn: AsyncConnection) -> bool:
     dead = await conn.execute(
         text(
             "UPDATE jobs SET state = 'dead', last_error = 'WorkerLost' "
-            "WHERE id = :j AND state = 'leased' AND lease_until < now()"
+            "WHERE id = :j AND state = 'leased' AND lease_until < now() AND attempt >= :max"
         ),
-        {"j": row.id},
+        {"j": row.id, "max": MAX_ATTEMPTS},
     )
-    if dead.rowcount == 1:
-        await fail_task(conn, row.task_id, "WorkerLost")
+    if dead.rowcount != 1:
+        return False  # the lease was renewed or the job moved on: nothing was retired
+    await fail_task(conn, row.task_id, "WorkerLost")
     return True
 
 
@@ -79,8 +97,9 @@ async def heartbeat(conn: AsyncConnection, job_id: UUID, worker_id: str, lease_s
     row = (
         await conn.execute(
             text(
-                "UPDATE jobs SET lease_until = now() + make_interval(secs => :lease) "
-                "WHERE id = :j AND leased_by = :w AND state = 'leased' RETURNING lease_until"
+                "UPDATE jobs SET lease_until = now() + make_interval(secs => :lease) "  # noqa: S608
+                f"WHERE id = :j AND state = 'leased' AND lease_until > now() AND {_FENCE} "
+                "RETURNING lease_until"
             ),
             {"lease": lease_s, "j": job_id, "w": worker_id},
         )
@@ -102,7 +121,10 @@ async def fail(
     is reached or retry_in_s is None."""
     row = (
         await conn.execute(
-            text("SELECT attempt, task_id FROM jobs WHERE id = :j AND leased_by = :w FOR UPDATE"),
+            text(
+                f"SELECT attempt, task_id FROM jobs WHERE id = :j AND state = 'leased' "  # noqa: S608
+                f"AND lease_until > now() AND {_FENCE} FOR UPDATE"
+            ),
             {"j": job_id, "w": worker_id},
         )
     ).first()
@@ -143,7 +165,10 @@ async def _fenced_update(
     conn: AsyncConnection, job_id: UUID, worker_id: str, assignments: str, params: dict[str, object]
 ) -> None:
     # assignments is one of the fixed strings above; values are bound parameters.
-    sql = f"UPDATE jobs SET {assignments} WHERE id = :j AND leased_by = :w AND state = 'leased'"  # noqa: S608
+    sql = (
+        f"UPDATE jobs SET {assignments} WHERE id = :j AND state = 'leased' "  # noqa: S608
+        f"AND lease_until > now() AND {_FENCE}"
+    )
     result = await conn.execute(text(sql), {**params, "j": job_id, "w": worker_id})
     if result.rowcount != 1:
         raise LeaseLost(str(job_id))

@@ -22,6 +22,14 @@ describe("SignInPage", () => {
     expect(screen.getByRole("link", { name: "Privacy notice" })).toHaveAttribute("href", PRIVACY_URL);
   });
 
+  it("announces the token hint and marks the field invalid", async () => {
+    render(<SignInPage />);
+    const field = screen.getByLabelText("Development token");
+    await userEvent.type(field, "not a token");
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("status")).toHaveTextContent(/three dot-separated parts/);
+  });
+
   it("accepts only a JWT-shaped development token and stores it", async () => {
     const { container } = render(<SignInPage />);
     const button = screen.getByRole("button", { name: "Sign in" });

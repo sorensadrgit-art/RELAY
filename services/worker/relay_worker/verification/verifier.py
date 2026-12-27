@@ -149,6 +149,12 @@ def normalize(value: str, kind: Kind) -> str:
         if m := re.fullmatch(r"([a-z]+)\.? (\d{1,2}),? (\d{4})", text):
             if month := _MONTHS.get(m[1]):
                 return f"{m[3]}-{month:02d}-{int(m[2]):02d}"
+        # Day-first spelled dates, with or without the period: 15 March 2027, 3 Sept 2026.
+        # A spelled month cannot be a day-of-month written as a word, so there is no
+        # month/day ambiguity to guard against here (the numeric forms stay US-order).
+        if m := re.fullmatch(r"(\d{1,2}) ([a-z]+)\.?,? (\d{4})", text):
+            if month := _MONTHS.get(m[2]):
+                return f"{m[3]}-{month:02d}-{int(m[1]):02d}"
         return text
     if kind == "money":
         # "Adults 18-64: $29" is $29: the first number that is not an age.
@@ -192,7 +198,14 @@ def same_fact_key(value: str, kind: Kind) -> str:
     return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
 
 
-_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|[A-Za-z]+\.? \d{1,2},? \d{4}")
+_DATE = re.compile(
+    r"\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2}/\d{1,2}/\d{4}"
+    r"|[A-Za-z]+\.? \d{1,2},? \d{4}"
+    # Day-first, but the day number must not be a price or part of a longer number:
+    # "$25 March 2027" is money followed by a month, not March the 25th (REV-MC N5).
+    r"|(?<![$€£\d])\d{1,2} [A-Za-z]+\.?,? \d{4}"
+)
 
 
 def _dates_in(text: str) -> set[str]:
@@ -400,6 +413,32 @@ def _names_another(claim: Claim, site: str, document: str, compared: Collection[
     return False
 
 
+# An occasion is one dated or named happening, not the schedule: hours that hold only
+# for it must not stand in for the general hours a _hours field asks for. Day-of-week
+# names and today/weekend words are the schedule's own vocabulary, not occasions.
+_OCCASION = re.compile(
+    r"\b(?:"
+    r"special(?:ly)? (?:event|exhibit(?:ion)?|program|performance|screening)|"
+    r"one[- ](?:night|day|time) (?:event|only)|"
+    r"(?:late|after[- ]hours|extended[- ]hours|holiday|festival|member|donor|"
+    r"seasonal|summer|winter|spring|fall) (?:hours?|nights?|weekend|event)|"
+    r"tonight|this (?:friday|saturday|sunday|weekend|month)|"
+    r"event hours?|for (?:this|the) (?:event|occasion)|"
+    # A dated occasion phrased with no trailing hours-word still limits the times
+    # it states: "during the festival, open until 10 pm" (REV-MU2).
+    r"(?:during|for) (?:this|the) (?:festival|fair|celebration|event)"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _occasion_limited(claim: Claim, excerpt: str) -> bool:
+    """An hours claim whose own quote is about an occasion: the times it proves are the
+    occasion's, not the place's regular hours, so they cannot confirm a _hours field
+    (REV-MC F6). The page may carry both; only the occasion's times are quoted here."""
+    return bool(re.search(r"hours?|open", claim.field)) and bool(_OCCASION.search(excerpt))
+
+
 def _states(claim: Claim, excerpt: str) -> bool:
     quoted = _has_text(_words_of(claim, claim.value), _words_of(claim, excerpt))
     if claim.kind == "date":  # a value may be a range: every date in it must be in the excerpt
@@ -456,6 +495,8 @@ def verify_claims(
             reason = "excerpt not found in document"
         elif not _value_in_excerpt(claim, ev.excerpt, doc, urlsplit(ev.url).hostname or ""):
             reason = NOT_IN_QUOTE
+        elif _occasion_limited(claim, ev.excerpt):
+            reason = "hours of an occasion, not the regular schedule"
         elif _names_another(claim, f"{ev.url} {page_title(doc)}", doc, compared):
             reason = OTHER_INSTITUTION
         else:

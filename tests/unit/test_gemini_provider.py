@@ -600,25 +600,177 @@ def test_the_instructions_name_nothing_from_the_heldout_set() -> None:
 @pytest.mark.parametrize(
     "objective,said,task,fields",
     [
-        ("Where do I find the zoo's hours?", "NAVIGATE", "NAVIGATE", ["destination_url"]),
-        ("Where do I find the zoo's hours?", "FIND", "NAVIGATE", ["destination_url"]),
+        (
+            "Where do I find the zoo's hours?",
+            "NAVIGATE",
+            "NAVIGATE",
+            ["destination_url", "zoo_hours"],
+        ),
+        ("Where do I find the zoo's hours?", "FIND", "NAVIGATE", ["destination_url", "zoo_hours"]),
         (
             "Where does the park service list ticket prices?",
             "FIND",
             "NAVIGATE",
-            ["destination_url"],
+            ["destination_url", "ticket_prices"],
+        ),
+        (
+            "Where do I check the museum's hours and ticket prices?",
+            "NAVIGATE",
+            "NAVIGATE",
+            ["destination_url", "museum_hours", "ticket_prices"],
         ),
         ("Take me to the ticket page", "NAVIGATE", "NAVIGATE", ["destination_url"]),
         ("Where does the parade start?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
         ("What are the zoo's hours?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
     ],
 )
-async def test_where_do_i_asks_for_a_page(
+async def test_where_do_i_asks_for_a_page_and_the_facts_it_names(
     objective: str, said: str, task: str, fields: list[str]
 ) -> None:
-    """In the second live run ten of these looked for the fact on the page, not for the page."""
-    plan = {"task_type": said, "success_predicate": ["zoo_hours", "zoo_phone"]}
+    """In the second live run ten of these looked for the fact on the page, not for the page.
+    Since the third run one is the only false VERIFIED left: a "where do I" question that also
+    asks for facts must require both the page and those facts. "Where do I find the zoo's
+    hours?" needs destination_url AND zoo_hours; the model's own field names are kept, not
+    overwritten, so a page that proves only the destination can no longer score VERIFIED
+    (heldout navigate-2, the owner's ruling of 2026-12-26: a partial answer does not count)."""
+    plan = {
+        "task_type": said,
+        "success_predicate": [f for f in fields if f != "destination_url"] or ["destination_url"],
+    }
     _, transport = _gemini(json.dumps(plan))
     intent = await _provider(transport).propose_intent(objective, {}, {})
     assert isinstance(intent, Intent)
     assert (intent.task_type, intent.success_predicate) == (task, fields)
+
+
+# --- REV-MC F2: a malformed success_predicate must be MalformedOutput, never an exception ---
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [123, "hours", None, {"hours": True}, 3.5],
+)
+async def test_a_malformed_predicate_is_never_an_exception(predicate: object) -> None:
+    plan = {"task_type": "NAVIGATE", "success_predicate": predicate, "clarification": None}
+    _, transport = _gemini(json.dumps(plan))
+    out = await _provider(transport).propose_intent("Where do I find the zoo's hours?", {}, {})
+    # The module promises "never an exception": unusable plans become MalformedOutput.
+    assert isinstance(out, MalformedOutput), f"predicate {predicate!r} must not crash or pass"
+
+
+async def test_a_string_predicate_is_not_split_into_characters() -> None:
+    plan = {"task_type": "FIND", "success_predicate": "hours", "clarification": None}
+    _, transport = _gemini(json.dumps(plan))
+    out = await _provider(transport).propose_intent("What are the zoo's hours?", {}, {})
+    assert isinstance(out, MalformedOutput)
+
+
+# --- REV-MC F1 closed: the objective's own fact words must appear in the predicate ---
+
+
+@pytest.mark.parametrize(
+    ("objective", "must_cover"),
+    [
+        (
+            "Where do I check the Please Touch Museum's hours and ticket prices?",
+            ("hours", "ticket_prices"),
+        ),
+        ("Where do I find the zoo's hours?", ("hours",)),
+        (
+            "Where do I find admission prices and hours for the Walker Art Center?",
+            ("admission_prices", "hours"),
+        ),
+        ("Where do I find the IRS phone numbers for telephone assistance?", ("phone_number",)),
+        ("Where do I find visiting hours and directions for the cemetery?", ("hours", "address")),
+    ],
+)
+async def test_a_destination_only_reply_still_requires_the_named_facts(
+    objective: str, must_cover: tuple[str, ...]
+) -> None:
+    """The model was taught by an older prompt to reply destination_url alone; whatever
+    it replies, the predicate must require every fact the objective names, or a page
+    proving only the destination could still score VERIFIED (heldout navigate-2)."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(objective, {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.task_type == "NAVIGATE"
+    assert intent.success_predicate[0] == "destination_url"
+    for fact in must_cover:
+        assert any(gemini._covers(fact, f) or fact in f for f in intent.success_predicate[1:]), (
+            f"{objective!r} must require a {fact} field, got {intent.success_predicate}"
+        )
+
+
+async def test_a_model_that_lists_the_facts_adds_no_duplicates() -> None:
+    """When the model already listed matching fields, the guard adds nothing."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url", "museum_hours", "ticket_prices"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(
+        "Where do I check the Please Touch Museum's hours and ticket prices?", {}, {}
+    )
+    assert isinstance(intent, Intent)
+    assert intent.success_predicate == [
+        "destination_url",
+        "museum_hours",
+        "ticket_prices",
+    ]
+
+
+async def test_a_pure_navigation_objective_adds_no_facts() -> None:
+    """ "Take me to the ticket page" names a page, not facts to check there."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent("Take me to the ticket page", {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.success_predicate == ["destination_url"]
+
+
+SMOKE_OBJECTIVE = (
+    "Find the opening hours of the Free Library of Philadelphia Parkway Central branch"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_find_the_facts_objective_is_find_whatever_the_model_says() -> None:
+    """Live Run #4: the smoke objective asks for the hours themselves, not a page. The
+    model read the leading "Find" as "where to find" and replied NAVIGATE with
+    destination_url first; the smoke requires FIND, so a fact-seeking "Find ..." that
+    names no page must come back FIND (the NAVIGATE mirror of the where-do-I guard)."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url", "parkway_central_branch_hours"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(SMOKE_OBJECTIVE, {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.task_type == "FIND"
+    assert intent.success_predicate == ["parkway_central_branch_hours"]
+
+
+@pytest.mark.asyncio
+async def test_a_find_the_page_objective_stays_navigate() -> None:
+    """ "Find the ticket prices page" seeks the page itself, not the facts on it: the
+    model's NAVIGATE is kept, bounding the fact-seeking coercion above."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent("Find the ticket prices page", {}, {})
+    assert isinstance(intent, Intent)
+    assert (intent.task_type, intent.success_predicate) == ("NAVIGATE", ["destination_url"])

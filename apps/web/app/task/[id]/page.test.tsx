@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -59,6 +60,29 @@ describe("TaskPage", () => {
     expect(statuses[0]).toHaveTextContent(/Partial/);
   });
 
+  it("hides Stop once cancellation has been requested", async () => {
+    api.listEvents
+      .mockResolvedValueOnce([ev(1, "task.received"), ev(2, "task.cancel_requested")])
+      .mockResolvedValue([]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Stopping");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("retries the task load from the error alert", async () => {
+    api.getTask.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValue(TASK);
+    api.listEvents.mockResolvedValue([]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.getTask).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument());
+  });
+
   it("takes the lost-connection message away once an update arrives", async () => {
     api.listEvents
       .mockRejectedValueOnce(new Error("Failed to fetch"))
@@ -83,5 +107,47 @@ describe("TaskPage", () => {
     expect(statuses[0]).toHaveTextContent("Cancelled");
     expect(screen.getByRole("button", { name: "Delete task" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Save/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("TaskPage stop failures", () => {
+  beforeEach(() => {
+    api.getTask.mockReset().mockResolvedValue(TASK);
+    api.listEvents.mockReset().mockResolvedValue([ev(1, "task.received"), ev(2, "task.running")]);
+    api.cancelTask.mockReset();
+  });
+
+  it("a failed stop shows its own error and retry, never the load's Try again (REV-MC F5/N3)", async () => {
+    api.cancelTask.mockRejectedValue(new Error("Not acknowledged"));
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    // The cancel failure has its own alert and its own retry action.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not acknowledged");
+    expect(screen.getByRole("button", { name: "Try stopping again" })).toBeInTheDocument();
+    // The load-retry button must NOT appear: the initial load succeeded.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+    // Retrying the stop re-issues cancelTask (not a reload of task/events).
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED" });
+    await user.click(screen.getByRole("button", { name: "Try stopping again" }));
+    await waitFor(() => expect(api.cancelTask).toHaveBeenCalledTimes(2));
+    // A successful stop clears the cancel error.
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("a failed initial load keeps showing Try again, separate from stop errors", async () => {
+    api.getTask.mockRejectedValue(new Error("load failed"));
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED" });
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    const user = userEvent.setup();
+    // Only the load error and its retry exist; no cancel error, no stop retry.
+    expect(await screen.findByRole("alert")).toHaveTextContent("load failed");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try stopping again" })).not.toBeInTheDocument();
   });
 });

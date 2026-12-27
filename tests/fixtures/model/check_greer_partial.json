@@ -1,0 +1,22 @@
+{
+  "match": ["greer art center"],
+  "intent": {
+    "task_type": "NAVIGATE",
+    "success_predicate": ["destination_url", "greer_hours", "adult_fee"],
+    "constraints": {},
+    "allowed_origins": ["https://greer.example"],
+    "clarification": null
+  },
+  "claims": [
+    {
+      "field": "destination_url",
+      "value": "https://greer.example/tickets",
+      "excerpt": "https://greer.example/tickets"
+    },
+    {
+      "field": "adult_fee",
+      "value": "$25",
+      "excerpt": "General admission: Adults $25, Children $12."
+    }
+  ]
+}

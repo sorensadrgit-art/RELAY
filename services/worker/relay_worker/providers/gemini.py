@@ -94,8 +94,11 @@ INTENT_INSTRUCTION = (
     "You plan a read-only public-web task for a parent. Classify the objective as FIND, "
     "NAVIGATE, COMPARE or EXTRACT, list the fields (snake_case) a correct answer must "
     "contain as success_predicate, and put stated constraints as key/value pairs. "
-    "A question about where to find, see, order or start something is NAVIGATE, and its only "
-    "field is destination_url: the page to open, not the facts on it. "
+    "A question about where to find, see, order or start something is NAVIGATE, and its "
+    "first field is destination_url: the page to open. 'Find the hours of ...' asks for "
+    "the facts, not a page: that is FIND. When the objective also names "
+    "facts to check there (hours, prices, a phone number), list those fields after "
+    "destination_url too: a correct answer proves the page and every named fact. "
     "Build each other field name from the objective's own words and end it with what it is: "
     "_admission_fee for the price to get in, also when that may be free, _fee for any other "
     "price, _phone, _address, _hours, _date or _url, as in riverside_zoo_adult_admission_fee. "
@@ -180,6 +183,71 @@ def _unmarked(text: str) -> list[int]:
 _ASKS_WHERE = re.compile(
     r"\s*where (?:do (?:i|we) |does .{1,80} (?:list|publish|post|show|explain)\b)", re.IGNORECASE
 )
+# "Find the ticket prices page" seeks the page itself, not the facts on it: a page word
+# keeps the model's NAVIGATE. Any other wording that names facts ("Find the opening
+# hours of ...") is fact-seeking, whatever the model calls it.
+_PAGE_WORDS = re.compile(r"\b(?:pages?|sites?|websites?|homepages?|urls?|links?)\b", re.IGNORECASE)
+# The fact kinds a "where do I" objective can name. When the model's predicate has no
+# field of a kind the objective asks for, one is added: VERIFIED must structurally
+# require every requested fact, never trust the model to have listed it (REV-MC F1 —
+# the navigate-2 defect class, model-dependent until this guard).
+_ASKS = (
+    ("hours", "hours"),
+    ("admission", "admission_prices"),
+    ("price", "prices"),
+    ("prices", "prices"),
+    ("ticket", "ticket_prices"),
+    ("tickets", "ticket_prices"),
+    ("fee", "fees"),
+    ("fees", "fees"),
+    ("cost", "cost"),
+    ("phone", "phone_number"),
+    ("number", "phone_number"),
+    ("address", "address"),
+    ("directions", "address"),
+    ("schedule", "schedule"),
+    ("deadline", "deadline"),
+)
+
+
+def _required_facts(objective: str) -> list[str]:
+    """The fact kinds the objective's own words ask to check at the destination."""
+    words = set(re.findall(r"[a-z]+", objective.lower()))
+    return [name for word, name in _ASKS if word in words]
+
+
+def _kind_words(field: str) -> set[str]:
+    """The kind vocabulary a predicate field carries (mirrors the verifier's kind_for)."""
+    return set(field.lower().split("_")) | {" ".join(field.lower().split("_"))}
+
+
+_KIND_MARKS = {
+    "hours": ("hours", "open", "schedule"),
+    "admission_prices": (
+        "admission",
+        "price",
+        "prices",
+        "fee",
+        "fees",
+        "cost",
+        "ticket",
+        "tickets",
+    ),
+    "prices": ("price", "prices", "fee", "fees", "cost", "ticket", "tickets"),
+    "ticket_prices": ("ticket", "tickets", "price", "prices"),
+    "fees": ("fee", "fees", "price", "prices", "cost"),
+    "cost": ("cost", "price", "prices", "fee", "fees"),
+    "phone_number": ("phone", "telephone", "contact"),
+    "address": ("address", "location", "directions", "direction"),
+    "schedule": ("schedule", "hours", "calendar"),
+    "deadline": ("deadline", "date", "period"),
+}
+
+
+def _covers(fact: str, field: str) -> bool:
+    return any(mark in _kind_words(field) for mark in _KIND_MARKS.get(fact, ()))
+
+
 _ASKS_IF_FREE = re.compile(r"(?:^|_)free(?:_|$)", re.IGNORECASE)
 _ASKS_A_CHARGE = re.compile(
     r"(?:^|_)(?:fees?|charges?|charged|costs?|prices?)(?:_|$)", re.IGNORECASE
@@ -361,12 +429,49 @@ class GeminiModelProvider:
         if answers:
             constraints.update({f"answer_{k}": v for k, v in answers.items()})
             data["clarification"] = None
-        if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
-            data |= {"task_type": "NAVIGATE", "success_predicate": ["destination_url"]}
+        # Validate before the NAVIGATE forcing dereferences success_predicate: a
+        # malformed reply (a non-list, a bare string) must become MalformedOutput, never
+        # an exception or a character-split predicate (REV-MC F2).
         try:
-            return Intent.model_validate({**data, "constraints": constraints})
+            intent = Intent.model_validate({**data, "constraints": constraints})
         except ValidationError as exc:
             return MalformedOutput(raw=str(exc))
+        if _ASKS_WHERE.match(objective):
+            # A "where do I ..." question asks where a fact lives, so the facts its own
+            # words name must be in the predicate whatever the model replied: VERIFIED
+            # structurally requires every requested fact (REV-MC F1 — the navigate-2
+            # defect class, closed here). A "take me to the ticket page" objective is
+            # pure navigation: its noun names the destination, not facts to check.
+            facts = [f for f in intent.success_predicate if f != "destination_url"]
+            for fact in _required_facts(objective):
+                if not any(_covers(fact, f) for f in facts):
+                    facts.append(fact)
+            return intent.model_copy(
+                update={
+                    "task_type": "NAVIGATE",
+                    "success_predicate": ["destination_url", *facts],
+                }
+            )
+        if data.get("task_type") == "NAVIGATE":
+            # The model said NAVIGATE without the objective asking where a fact lives.
+            # When the objective names facts to check and no page ("Find the opening
+            # hours of ..."), it asks for the facts themselves: that is FIND whatever
+            # the model calls it (live Run #4), with the model's fact fields kept and
+            # any unnamed required fact added, as the where-do-I guard does. A page
+            # word ("find the ... page") keeps NAVIGATE with the destination first.
+            facts = [f for f in intent.success_predicate if f != "destination_url"]
+            if _required_facts(objective) and not _PAGE_WORDS.search(objective):
+                for fact in _required_facts(objective):
+                    if not any(_covers(fact, f) for f in facts):
+                        facts.append(fact)
+                return intent.model_copy(update={"task_type": "FIND", "success_predicate": facts})
+            return intent.model_copy(
+                update={
+                    "task_type": "NAVIGATE",
+                    "success_predicate": ["destination_url", *facts],
+                }
+            )
+        return intent
 
     async def extract_claims(self, objective: str, intent: Intent, text: str) -> list[ClaimDraft]:
         prompt = (

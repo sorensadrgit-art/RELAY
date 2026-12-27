@@ -14,6 +14,7 @@ from relay_worker.verification.verifier import (
     Receipt,
     VerifiedClaim,
     _amounts_in,
+    _dates_in,
     build_receipt,
     classify_source,
     kind_for,
@@ -103,6 +104,11 @@ def test_stale_evidence_is_unsupported() -> None:
         ("2026-03-01", "date", "2026-03-01"),
         ("03/01/2026", "date", "2026-03-01"),
         ("Mar 1 2026", "date", "2026-03-01"),
+        # Day-first spelled dates (a documented lost-answer cause; UK-style pages and
+        # plenty of US institutions write them): 15 March 2027, 3 Sept 2026.
+        ("15 March 2027", "date", "2027-03-15"),
+        ("15 Mar 2027", "date", "2027-03-15"),
+        ("3 Sept 2026", "date", "2026-09-03"),
         ("$40.00", "money", "40.00"),
         ("40 dollars", "money", "40.00"),
         ("USD 1,250", "money", "1250.00"),
@@ -3482,3 +3488,337 @@ def test_a_long_title_is_read_in_bounded_time(piece: str) -> None:
     started = time.perf_counter()
     quoted_free(field, "Admission is free.", page, host)
     assert time.perf_counter() - started < 2
+
+
+# --- P0: multi-part requests must prove every requested fact (the navigate-2 lesson) ---
+# The owner ruled on 2026-12-26 that a partial answer does not count. These tests pin the
+# deterministic coverage rule: a receipt is VERIFIED only when every field in the success
+# predicate is confirmed; a requested fact the pages never proved yields PARTIAL and a
+# "Not published" row, never VERIFIED.
+
+
+def _navigate_predicate(*fields: str) -> Intent:
+    return Intent(
+        task_type="NAVIGATE", success_predicate=["destination_url", *fields], allowed_origins=[]
+    )
+
+
+MUSEUM_DOC = (
+    "Museum of Wonder. Open daily 10 am - 5 pm.\n"
+    "General admission: Adults $25, Children $12.\n"
+    "Page address: https://museum.example/visit\nPage title: Visit | Museum of Wonder"
+)
+MUSEUM_SHA = "b" * 64
+
+
+def test_multipoint_navigate_needs_every_requested_fact_for_verified() -> None:
+    """heldout navigate-2: the question asked for hours AND ticket prices; the page given
+    had prices but only that day's hours. Both facts must be confirmed, or PARTIAL."""
+    intent = _navigate_predicate("museum_hours", "ticket_prices")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", dest),
+            claim("ticket_prices", "Adults $25, Children $12", ev),
+        ],
+        {dest.id: dest, ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"  # hours never proven
+    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
+    assert {c.field for c in receipt.confirmed} == {"destination_url", "ticket_prices"}
+
+
+def test_multipoint_navigate_verified_only_when_all_parts_proven() -> None:
+    intent = _navigate_predicate("museum_hours", "ticket_prices")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    hours = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Open daily 10 am - 5 pm.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", dest),
+            claim("museum_hours", "10 am - 5 pm", hours),
+            claim("ticket_prices", "Adults $25, Children $12", ev),
+        ],
+        {dest.id: dest, hours.id: hours, ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "VERIFIED"
+    assert len(receipt.confirmed) == 3
+
+
+def test_partial_when_destination_only_is_proven() -> None:
+    """The shape of the live failure: destination proven, nothing else. Must never be
+    VERIFIED when the objective asked for facts too."""
+    intent = _navigate_predicate("museum_hours")
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("destination_url", "https://museum.example/visit", dest)],
+        {dest.id: dest},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
+
+
+def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
+    """A quote that is on the page but whose value is misleading (special-event hours
+    proposed as the museum's daily hours) must not confirm the requested hours field."""
+    intent = _navigate_predicate("museum_hours")
+    doc = MUSEUM_DOC + "\nSpecial event Friday: open until 9 pm."
+    dest = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="https://museum.example/visit",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Special event Friday: open until 9 pm.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("destination_url", "https://museum.example/visit", dest)]
+        + [claim("museum_hours", "open until 9 pm", ev)],
+        {dest.id: dest, ev.id: ev},
+        {MUSEUM_SHA: doc},
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    # The occasion's hours are not the museum's hours: PARTIAL, the hours unconfirmed.
+    # The receipt keeps the honest row — uncertain "hours of an occasion", not published
+    # — because the page did speak about hours, only about the event's.
+    assert receipt.status == "PARTIAL"
+    assert "museum_hours" not in {c.field for c in receipt.confirmed}
+    [(hours)] = [c for c in receipt.uncertain if c.field == "museum_hours"]
+    assert hours.reason == "hours of an occasion, not the regular schedule"
+
+
+def test_wrong_entity_facts_do_not_confirm_the_requested_field() -> None:
+    """A claim that belongs to another institution never confirms this field, and a
+    multi-part request stays PARTIAL."""
+    intent = Intent(
+        task_type="FIND",
+        success_predicate=["walters_admission", "hours"],
+        allowed_origins=["https://thewalters.org"],
+    )
+    foreign_doc = (
+        "Elsewhere Museum. Admission is free. Open Tuesday to Sunday.\n"
+        "Page address: https://elsewhere.example/visit\nPage title: Visit | Elsewhere Museum"
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://elsewhere.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Admission is free.",
+        doc_sha256="c" * 64,
+        source_quality="THIRD_PARTY",
+    )
+    verified = verify_claims(
+        [claim("walters_admission", "free", ev)], {ev.id: ev}, {"c" * 64: foreign_doc}, now=NOW
+    )
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+    assert receipt.missing[0]["field"] == "hours"
+
+
+def test_contradictory_evidence_prevents_false_confirmation() -> None:
+    """Two pages that disagree about a requested fact leave it unconfirmed: PARTIAL, and
+    both claims listed as uncertain, never a picked winner marked VERIFIED."""
+    intent = _navigate_predicate("ticket_prices")
+    good = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    guide = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://guide.example/museums",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Admission: $987",
+        doc_sha256="d" * 64,
+        source_quality="THIRD_PARTY",
+    )
+    verified = verify_claims(
+        [
+            claim("destination_url", "https://museum.example/visit", good),
+            claim("ticket_prices", "Adults $25", good),
+            claim("ticket_prices", "$987", guide),
+        ],
+        {good.id: good, guide.id: guide},
+        {
+            MUSEUM_SHA: MUSEUM_DOC,
+            "d"
+            * 64: "Guide to museums. Admission: $987\nPage address: https://guide.example/museums",
+        },
+        now=NOW,
+    )
+    receipt = build_receipt(intent, verified, None)
+    # A contested predicate field confirms nothing: both prices go uncertain, the receipt
+    # is PARTIAL, and no winner is picked silently — the strictest honest outcome.
+    assert {c.field for c in receipt.confirmed} == set()
+    uncertain_fields = {c.field for c in receipt.uncertain}
+    assert {"ticket_prices", "destination_url"} <= uncertain_fields
+    assert receipt.status == "PARTIAL"
+
+
+def test_model_confidence_is_never_the_decider() -> None:
+    """A claim whose value is not in its excerpt is unsupported no matter how plausible the
+    value looks (deterministic proof, not model confidence)."""
+    intent = _navigate_predicate("museum_hours")
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="General admission: Adults $25, Children $12.",
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("museum_hours", "10 am - 5 pm", ev)],  # plausible but not in this excerpt
+        {ev.id: ev},
+        {MUSEUM_SHA: MUSEUM_DOC},
+        now=NOW,
+    )
+    [v] = verified
+    assert not v.supported and v.reason == "value not in excerpt"
+    receipt = build_receipt(intent, verified, None)
+    assert receipt.status == "PARTIAL"
+
+
+# --- REV-MC F3: a day-first date on the PAGE must be collected, not just normalized ---
+
+
+def test_day_first_page_date_supports_a_claim() -> None:
+    """The document writes "15 March 2027" (day-first). The claim's value, in either
+    order, must be provable from that page: _dates_in collects the page's date too, not
+    only normalize() the model's."""
+    doc = (
+        "Registration closes 15 March 2027.\n"
+        "Page address: https://camp.example/register\nPage title: Register | Camp"
+    )
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://camp.example/register",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt="Registration closes 15 March 2027.",
+        doc_sha256="e" * 64,
+        source_quality="ORGANIZATION",
+    )
+    for value in ("15 March 2027", "March 15, 2027", "2027-03-15"):
+        verified = verify_claims(
+            [claim("deadline", value, ev)], {ev.id: ev}, {"e" * 64: doc}, now=NOW
+        )
+        [v] = verified
+        assert v.supported, f"value {value!r} must be provable from the day-first page"
+
+
+def test_day_first_dates_in_collects_both_orders() -> None:
+    assert _dates_in("15 March 2027 and March 15, 2027") == {"2027-03-15"}
+
+
+def test_a_price_is_not_read_as_a_day_first_date() -> None:
+    """REV-MC N5: '$25 March 2027' is money before a month, not March the 25th."""
+    assert _dates_in("$25 March 2027") == set()
+    assert _dates_in("Adults $12 Sept 2026") == set()
+    assert _dates_in("15 March 2027") == {"2027-03-15"}  # the guard must not overreach
+
+
+# --- F6 closed: occasion hours vs the regular schedule (REV-MC round 3) ---
+
+
+@pytest.mark.parametrize(
+    ("excerpt", "occasion"),
+    [
+        ("Special event Friday: open until 9 pm.", True),
+        ("Tonight only: open until 9 pm.", True),
+        ("Holiday hours: 10 am - 7 pm.", True),
+        ("Late nights every first Friday: open until 9 pm.", True),
+        ("Summer hours: 9 am - 6 pm.", True),
+        ("Extended-hours weekend: open until 10 pm.", True),
+        # REV-MU2: an occasion phrased without a trailing hours-word (the festival
+        # clause) still limits the times it states.
+        ("During the festival, open until 10 pm.", True),
+        ("Open until 10 pm for the fair.", True),
+        # The schedule's own vocabulary: no occasion marker, must stay confirmed.
+        ("Open daily 10 am - 5 pm.", False),
+        ("Friday: 10 am - 9 pm.", False),
+        ("Open weekends 9 am - 6 pm.", False),
+        ("Today's hours: 10 am - 5 pm.", False),
+    ],
+)
+def test_occasion_hours_never_stand_in_for_the_schedule(excerpt: str, occasion: bool) -> None:
+    doc = f"Museum of Wonder.\n{excerpt}\nPage address: https://museum.example/visit"
+    ev = EvidenceRecord(
+        id=uuid.uuid4(),
+        url="https://museum.example/visit",
+        retrieved_at=NOW - timedelta(hours=1),
+        excerpt=excerpt,
+        doc_sha256=MUSEUM_SHA,
+        source_quality="ORGANIZATION",
+    )
+    verified = verify_claims(
+        [claim("museum_hours", excerpt, ev)], {ev.id: ev}, {MUSEUM_SHA: doc}, now=NOW
+    )
+    [v] = verified
+    if occasion:
+        assert not v.supported and v.reason == "hours of an occasion, not the regular schedule"
+    else:
+        assert v.supported, f"a regular schedule must stay confirmed: {excerpt!r}"
