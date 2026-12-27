@@ -182,7 +182,7 @@ the stale generation.)
 await fail(
     conn,
     job.id,
-    job.leased_by,      # the lease token, not the bare worker id
+    job.leased_by,  # the lease token, not the bare worker id
     f"{type(exc).__name__}: {exc}"[:200],
     retry_in_s=RETRY_S,
 )
