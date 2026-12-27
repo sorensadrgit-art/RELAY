@@ -45,12 +45,18 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
         : latest && stateFromEvent(latest.type)) ||
     ((task?.state as TaskState | undefined) ?? "RECEIVED");
 
-  useEffect(() => {
-    let stop = false;
+  const retry = () => {
+    // Reset here, on the user action, not inside the effect: synchronous setState in
+    // an effect body cascades renders (react-hooks/set-state-in-effect).
     after.current = 0;
     setEvents([]);
     setError(null);
     setLost(null);
+    setAttempt((a) => a + 1);
+  };
+
+  useEffect(() => {
+    let stop = false;
     getTask(id).then(
       (t) => {
         if (!stop) setTask(t);
@@ -113,7 +119,7 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
       {(error ?? lost) && <Alert>{error ?? lost}</Alert>}
       {/* Poll failures recover on their own; a failed initial load needs a manual retry. */}
       {error && (
-        <button type="button" className={`${BUTTON_SECONDARY} self-start`} onClick={() => setAttempt((a) => a + 1)}>
+        <button type="button" className={`${BUTTON_SECONDARY} self-start`} onClick={retry}>
           Try again
         </button>
       )}
