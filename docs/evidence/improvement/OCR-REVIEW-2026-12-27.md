@@ -55,12 +55,15 @@ pinned F6 residual), integration 182, benchmark 15/15 with 0 false VERIFIED, web
 ruff/format/mypy/eslint/tsc — all green. Evidence: review-mcode-confirmation.md.
 
 OPEN RESIDUALS carried forward (recorded, not hidden):
-1. Model-dependence of the P0 fix (F1): a live model replying destination_url-only
-   keeps a destination-only predicate. Needs a deterministic objective-word-to-field
-   guard or a live-run measurement that the prompt is followed.
-2. Occasion-vs-schedule hours (F6): special-event hours confirm as daily hours;
-   strict xfail pins the desired behavior until the rule design lands.
-3. F8-F12 low notes and the maintenance items (fixture-search ordering, churn style).
+1. Model-dependence of the P0 fix (F1): CLOSED at e12bd72 — the objective's own fact
+   words now structurally join the predicate (guard in propose_intent, restricted to
+   "where do I" questions so pure navigation is unaffected); the reviewer's exact
+   navigate-2 scenario is a regression test.
+2. Occasion-vs-schedule hours (F6): CLOSED at e12bd72 — occasion-qualified hours
+   quotes confirm nothing (uncertain row with the reason); the schedule's own
+   vocabulary stays confirmed; the strict xfail is now a passing test.
+3. F8-F12 low notes and the maintenance items (fixture-search ordering, churn style)
+   remain open as low-priority maintenance.
 
 ## Round 2 (final integrated candidate, commit 1c80c86)
 

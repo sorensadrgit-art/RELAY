@@ -128,6 +128,17 @@ the 30/25/25/20 mix including several multi-part NAVIGATE cases, facts re-verifi
 fetch at a fresh as_of, scored by the existing harness with a blind second reader on
 false-VERIFIED lines.
 
+### What this run would specifically measure (post e12bd72)
+
+- The F1 guard against live models: navigate cases must now prove the objective's named
+  facts even when the model replies destination-only (the third live run's one false
+  VERIFIED case, navigate-2, should read PARTIAL or VERIFIED-with-facts, never
+  destination-only VERIFIED).
+- The F6 occasion rule against real pages (holiday/late-night hours lines).
+- Day-first dates against real phrasings.
+- Whether the prompt change (facts listed after destination_url) is followed by the
+  live model — now unimportant for correctness (the guard covers it) but useful signal.
+
 ## Next actions
 
 1. Owner: authorize QA Lab origin (optional) and/or the live benchmark above.
