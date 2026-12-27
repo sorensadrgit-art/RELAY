@@ -3793,6 +3793,10 @@ def test_a_price_is_not_read_as_a_day_first_date() -> None:
         ("Late nights every first Friday: open until 9 pm.", True),
         ("Summer hours: 9 am - 6 pm.", True),
         ("Extended-hours weekend: open until 10 pm.", True),
+        # REV-MU2: an occasion phrased without a trailing hours-word (the festival
+        # clause) still limits the times it states.
+        ("During the festival, open until 10 pm.", True),
+        ("Open until 10 pm for the fair.", True),
         # The schedule's own vocabulary: no occasion marker, must stay confirmed.
         ("Open daily 10 am - 5 pm.", False),
         ("Friday: 10 am - 9 pm.", False),

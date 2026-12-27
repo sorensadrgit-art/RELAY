@@ -423,7 +423,10 @@ _OCCASION = re.compile(
     r"(?:late|after[- ]hours|extended[- ]hours|holiday|festival|member|donor|"
     r"seasonal|summer|winter|spring|fall) (?:hours?|nights?|weekend|event)|"
     r"tonight|this (?:friday|saturday|sunday|weekend|month)|"
-    r"event hours?|for (?:this|the) (?:event|occasion)"
+    r"event hours?|for (?:this|the) (?:event|occasion)|"
+    # A dated occasion phrased with no trailing hours-word still limits the times
+    # it states: "during the festival, open until 10 pm" (REV-MU2).
+    r"(?:during|for) (?:this|the) (?:festival|fair|celebration|event)"
     r")\b",
     re.IGNORECASE,
 )
