@@ -641,3 +641,25 @@ async def test_where_do_i_asks_for_a_page_and_the_facts_it_names(
     intent = await _provider(transport).propose_intent(objective, {}, {})
     assert isinstance(intent, Intent)
     assert (intent.task_type, intent.success_predicate) == (task, fields)
+
+
+# --- REV-MC F2: a malformed success_predicate must be MalformedOutput, never an exception ---
+
+
+@pytest.mark.parametrize(
+    "predicate",
+    [123, "hours", None, {"hours": True}, 3.5],
+)
+async def test_a_malformed_predicate_is_never_an_exception(predicate: object) -> None:
+    plan = {"task_type": "NAVIGATE", "success_predicate": predicate, "clarification": None}
+    _, transport = _gemini(json.dumps(plan))
+    out = await _provider(transport).propose_intent("Where do I find the zoo's hours?", {}, {})
+    # The module promises "never an exception": unusable plans become MalformedOutput.
+    assert isinstance(out, MalformedOutput), f"predicate {predicate!r} must not crash or pass"
+
+
+async def test_a_string_predicate_is_not_split_into_characters() -> None:
+    plan = {"task_type": "FIND", "success_predicate": "hours", "clarification": None}
+    _, transport = _gemini(json.dumps(plan))
+    out = await _provider(transport).propose_intent("What are the zoo's hours?", {}, {})
+    assert isinstance(out, MalformedOutput)

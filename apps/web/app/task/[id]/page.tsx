@@ -25,7 +25,8 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
   const { id } = use(params);
   const [task, setTask] = useState<TaskRead | null>(null);
   const [events, setEvents] = useState<TaskEventRead[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // the initial load failed
+  const [cancelError, setCancelError] = useState<string | null>(null); // Stop failed
   const [lost, setLost] = useState<string | null>(null); // the last poll failed; the next may not
   const [attempt, setAttempt] = useState(0); // bump to retry the initial load after an error
   const after = useRef(0);
@@ -110,12 +111,32 @@ export default function TaskPage({ params }: { params: Promise<{ id: string }> }
           <button
             type="button"
             className={BUTTON_SECONDARY}
-            onClick={() => cancelTask(id).catch((e: Error) => setError(e.message))}
+            onClick={() =>
+              cancelTask(id)
+                .then(() => setCancelError(null))
+                .catch((e: Error) => setCancelError(e.message))
+            }
           >
             Stop
           </button>
         )}
       </div>
+      {cancelError && (
+        <Alert>
+          {cancelError}
+          <button
+            type="button"
+            className={`${BUTTON_SECONDARY} self-start`}
+            onClick={() =>
+              cancelTask(id)
+                .then(() => setCancelError(null))
+                .catch((e: Error) => setCancelError(e.message))
+            }
+          >
+            Try stopping again
+          </button>
+        </Alert>
+      )}
       {(error ?? lost) && <Alert>{error ?? lost}</Alert>}
       {/* Poll failures recover on their own; a failed initial load needs a manual retry. */}
       {error && (

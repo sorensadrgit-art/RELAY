@@ -198,7 +198,12 @@ def same_fact_key(value: str, kind: Kind) -> str:
     return f"{host}{slash}{path}" + (f"?{kept}" if kept else "")
 
 
-_DATE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}|\d{1,2}/\d{1,2}/\d{4}|[A-Za-z]+\.? \d{1,2},? \d{4}")
+_DATE = re.compile(
+    r"\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2}/\d{1,2}/\d{4}"
+    r"|[A-Za-z]+\.? \d{1,2},? \d{4}"
+    r"|\d{1,2} [A-Za-z]+\.?,? \d{4}"
+)
 
 
 def _dates_in(text: str) -> set[str]:

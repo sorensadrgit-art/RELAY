@@ -128,7 +128,10 @@
     "as_of": "2026-12-27",
     "expect": {
       "status": "PARTIAL",
-      "confirmed": {}
+      "confirmed": {
+        "destination_url": "https://greer.example/tickets",
+        "adult_fee": "$25"
+      }
     }
   },
   {

@@ -154,10 +154,13 @@ test.describe("cross-engine responsive matrix", () => {
     await mockApi(page);
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
+    const orb = page.locator("[data-state]");
+    // The orb must exist for the check to mean anything (REV-MC F13: no vacuous pass).
+    await expect(orb.first()).toBeAttached();
     const animated = await page.evaluate(() => {
-      const orb = document.querySelector("[data-state]");
-      if (!orb) return false;
-      return parseFloat(getComputedStyle(orb).animationDuration) > 0;
+      const el = document.querySelector("[data-state]");
+      if (!el) return false;
+      return parseFloat(getComputedStyle(el).animationDuration) > 0;
     });
     expect(animated, "orb animates under reduced motion").toBe(false);
   });

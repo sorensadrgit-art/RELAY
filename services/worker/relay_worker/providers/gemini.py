@@ -363,22 +363,29 @@ class GeminiModelProvider:
         if answers:
             constraints.update({f"answer_{k}": v for k, v in answers.items()})
             data["clarification"] = None
-        if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
-            # The page to open is always the first field of a "where do I" question. The
-            # facts it names (hours, prices, a phone number) stay in the predicate after
-            # it: a partial answer does not count (the owner, 2026-12-26, on heldout
-            # navigate-2 — the third live run's only false VERIFIED). The model's own
-            # field names are kept, not guessed here; a page that proves only the
-            # destination can then never be marked VERIFIED.
-            facts = [f for f in data.get("success_predicate") or [] if f != "destination_url"]
-            data |= {
-                "task_type": "NAVIGATE",
-                "success_predicate": ["destination_url", *facts],
-            }
+        # Validate before the NAVIGATE forcing dereferences success_predicate: a
+        # malformed reply (a non-list, a bare string) must become MalformedOutput, never
+        # an exception or a character-split predicate (REV-MC F2).
         try:
-            return Intent.model_validate({**data, "constraints": constraints})
+            intent = Intent.model_validate({**data, "constraints": constraints})
         except ValidationError as exc:
             return MalformedOutput(raw=str(exc))
+        if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
+            # The page to open is always the first field of a "where do I" question, and
+            # the facts it names (hours, prices, a phone number) follow when the model
+            # lists them — the prompt tells it to, but it is the model's choice: a reply
+            # of destination_url alone keeps a destination-only predicate, and VERIFIED
+            # then rests on the destination while the missing facts read "Not published"
+            # (PARTIAL). The forcing guarantees the destination is always required; it
+            # cannot know facts the model never named (REV-MC F1).
+            facts = [f for f in intent.success_predicate if f != "destination_url"]
+            return intent.model_copy(
+                update={
+                    "task_type": "NAVIGATE",
+                    "success_predicate": ["destination_url", *facts],
+                }
+            )
+        return intent
 
     async def extract_claims(self, objective: str, intent: Intent, text: str) -> list[ClaimDraft]:
         prompt = (
