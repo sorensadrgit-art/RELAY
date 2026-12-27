@@ -79,7 +79,7 @@ async def run_once(
                 await fail(
                     conn,
                     job.id,
-                    worker_id,
+                    job.leased_by,
                     f"{type(exc).__name__}: {exc}"[:200],
                     retry_in_s=RETRY_S,
                 )
@@ -93,7 +93,7 @@ async def run_once(
                     {"t": job.task_id},
                 )
             ).first()
-            await complete(conn, job.id, worker_id)
+            await complete(conn, job.id, job.leased_by)
             state = task.state if task else None
             if task and state == TaskState.CANCEL_REQUESTED:
                 await mark_cancelled(conn, job.task_id, task.revision)
