@@ -1,5 +1,32 @@
 # OCR review record — improvement run 2026-12-27
 
+## Round 2 (final integrated candidate, commit 1c80c86)
+
+After integrating MCode's P2/P3 follow-ups (free-rule wording + audit, main.py lease
+token) and fixing F6/F7, the preview over dcfe48a..HEAD shows 9 reviewable files.
+Both newly reviewable files were reviewed in this round:
+
+- `services/worker/relay_worker/main.py` (+2/-2): complete/fail now present
+  `job.leased_by` (the lease-generation token) instead of the bare worker id — closes
+  F1. Verified: 2 stale-generation RED tests (tests/integration/test_main_lease.py)
+  pass; `worker_id` remains legitimately used by `lease_job()`.
+- `services/worker/relay_worker/verification/free.py` (+8): "an entrance pass is not
+  required" read as free entrance under the same limits. Verified with decisive
+  probes: intended wording confirms; a gate/ticket price on the page still blocks it
+  (admission_priced); "on Sundays"/"for members" variants stay unconfirmed. The
+  27-case adversarial audit (trials, memberships, Spanish, free-with-purchase,
+  groups) stays unconfirmed on every row.
+
+The other 7 files carry the same hunks reviewed in round 1 plus the F7 fix in
+page.tsx (state resets moved from the effect body into the retry callback; lint
+clean, 86/86 tests). No new findings. Coverage: 9/9 reviewable, 0 skipped.
+Excluded (19): tests, fixtures, evidence docs, board — exercised by suites.
+
+**Open findings after round 2: none blocking.** F2, F3, F5 remain recorded as
+non-blocking notes. Status: CLEAN.
+
+## Round 1 (integration commit f49a8f0) — original record below
+
 ## Mode and provenance
 
 - OCR CLI: `open-code-review v1.15.2 (e5fa828b)` at /usr/local/bin/ocr, binary
