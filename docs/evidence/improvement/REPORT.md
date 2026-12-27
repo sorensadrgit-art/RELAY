@@ -146,3 +146,31 @@ false-VERIFIED lines.
    remains to be arranged (that reviewer has not been chosen).
 3. Then: PR from this branch (no merge without the owner's go), live run, and the
    unseen-question set for the release gate.
+
+## Live benchmark — approved but BLOCKED on execution credentials (2026-12-27)
+
+The owner approved the live benchmark. Every authorized execution path was checked
+and is blocked by missing credentials, none of which this run may create, guess or
+handle:
+
+1. GitHub Actions dispatch (the documented path): `gh` CLI is not installed; no
+   GITHUB_TOKEN (only a commented example in the agent env), no SSH keys, no GitHub
+   App credentials (all empty); the unauthenticated API answers "Requires
+   authentication" on workflow dispatch. The repo is public read-only to us.
+2. Local run of `scripts/benchmark.py --live`: needs RELAY_GEMINI_API_KEY and
+   RELAY_TAVILY_API_KEY; docs/OWNER_SETTINGS.md confirms they are repository secrets
+   (GitHub-side only) — neither exists on this machine.
+3. No GitHub connector is configured in the agent's managed connections.
+
+TO UNBLOCK (owner, one of):
+- Start the run yourself: GitHub → Actions → Live benchmark → Run workflow
+  (rpm=10, tpm=125000, max_page_chars=60000) on branch
+  `improvement/p0-p5-2026-12-27`; I will then read the public run result via the API
+  and verify the report against the gates, or
+- Install/authenticate `gh` (`gh auth login`) or set GITHUB_TOKEN in the agent env
+  with workflow-dispatch permission for this repo, or
+- Provide the two provider keys in the agent environment for a local run (the keys
+  would then exist outside repository secrets — note OWNER_SETTINGS' advice to keep
+  them in an environment instead).
+
+Zero provider quota was spent; nothing was dispatched, pushed or merged.
