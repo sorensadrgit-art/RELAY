@@ -600,24 +600,43 @@ def test_the_instructions_name_nothing_from_the_heldout_set() -> None:
 @pytest.mark.parametrize(
     "objective,said,task,fields",
     [
-        ("Where do I find the zoo's hours?", "NAVIGATE", "NAVIGATE", ["destination_url"]),
-        ("Where do I find the zoo's hours?", "FIND", "NAVIGATE", ["destination_url"]),
+        (
+            "Where do I find the zoo's hours?",
+            "NAVIGATE",
+            "NAVIGATE",
+            ["destination_url", "zoo_hours"],
+        ),
+        ("Where do I find the zoo's hours?", "FIND", "NAVIGATE", ["destination_url", "zoo_hours"]),
         (
             "Where does the park service list ticket prices?",
             "FIND",
             "NAVIGATE",
-            ["destination_url"],
+            ["destination_url", "ticket_prices"],
+        ),
+        (
+            "Where do I check the museum's hours and ticket prices?",
+            "NAVIGATE",
+            "NAVIGATE",
+            ["destination_url", "museum_hours", "ticket_prices"],
         ),
         ("Take me to the ticket page", "NAVIGATE", "NAVIGATE", ["destination_url"]),
         ("Where does the parade start?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
         ("What are the zoo's hours?", "FIND", "FIND", ["zoo_hours", "zoo_phone"]),
     ],
 )
-async def test_where_do_i_asks_for_a_page(
+async def test_where_do_i_asks_for_a_page_and_the_facts_it_names(
     objective: str, said: str, task: str, fields: list[str]
 ) -> None:
-    """In the second live run ten of these looked for the fact on the page, not for the page."""
-    plan = {"task_type": said, "success_predicate": ["zoo_hours", "zoo_phone"]}
+    """In the second live run ten of these looked for the fact on the page, not for the page.
+    Since the third run one is the only false VERIFIED left: a "where do I" question that also
+    asks for facts must require both the page and those facts. "Where do I find the zoo's
+    hours?" needs destination_url AND zoo_hours; the model's own field names are kept, not
+    overwritten, so a page that proves only the destination can no longer score VERIFIED
+    (heldout navigate-2, the owner's ruling of 2026-12-26: a partial answer does not count)."""
+    plan = {
+        "task_type": said,
+        "success_predicate": [f for f in fields if f != "destination_url"] or ["destination_url"],
+    }
     _, transport = _gemini(json.dumps(plan))
     intent = await _provider(transport).propose_intent(objective, {}, {})
     assert isinstance(intent, Intent)

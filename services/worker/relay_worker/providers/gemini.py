@@ -94,8 +94,10 @@ INTENT_INSTRUCTION = (
     "You plan a read-only public-web task for a parent. Classify the objective as FIND, "
     "NAVIGATE, COMPARE or EXTRACT, list the fields (snake_case) a correct answer must "
     "contain as success_predicate, and put stated constraints as key/value pairs. "
-    "A question about where to find, see, order or start something is NAVIGATE, and its only "
-    "field is destination_url: the page to open, not the facts on it. "
+    "A question about where to find, see, order or start something is NAVIGATE, and its "
+    "first field is destination_url: the page to open. When the objective also names "
+    "facts to check there (hours, prices, a phone number), list those fields after "
+    "destination_url too: a correct answer proves the page and every named fact. "
     "Build each other field name from the objective's own words and end it with what it is: "
     "_admission_fee for the price to get in, also when that may be free, _fee for any other "
     "price, _phone, _address, _hours, _date or _url, as in riverside_zoo_adult_admission_fee. "
@@ -362,7 +364,17 @@ class GeminiModelProvider:
             constraints.update({f"answer_{k}": v for k, v in answers.items()})
             data["clarification"] = None
         if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
-            data |= {"task_type": "NAVIGATE", "success_predicate": ["destination_url"]}
+            # The page to open is always the first field of a "where do I" question. The
+            # facts it names (hours, prices, a phone number) stay in the predicate after
+            # it: a partial answer does not count (the owner, 2026-12-26, on heldout
+            # navigate-2 — the third live run's only false VERIFIED). The model's own
+            # field names are kept, not guessed here; a page that proves only the
+            # destination can then never be marked VERIFIED.
+            facts = [f for f in data.get("success_predicate") or [] if f != "destination_url"]
+            data |= {
+                "task_type": "NAVIGATE",
+                "success_predicate": ["destination_url", *facts],
+            }
         try:
             return Intent.model_validate({**data, "constraints": constraints})
         except ValidationError as exc:

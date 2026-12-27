@@ -149,6 +149,12 @@ def normalize(value: str, kind: Kind) -> str:
         if m := re.fullmatch(r"([a-z]+)\.? (\d{1,2}),? (\d{4})", text):
             if month := _MONTHS.get(m[1]):
                 return f"{m[3]}-{month:02d}-{int(m[2]):02d}"
+        # Day-first spelled dates, with or without the period: 15 March 2027, 3 Sept 2026.
+        # A spelled month cannot be a day-of-month written as a word, so there is no
+        # month/day ambiguity to guard against here (the numeric forms stay US-order).
+        if m := re.fullmatch(r"(\d{1,2}) ([a-z]+)\.?,? (\d{4})", text):
+            if month := _MONTHS.get(m[2]):
+                return f"{m[3]}-{month:02d}-{int(m[1]):02d}"
         return text
     if kind == "money":
         # "Adults 18-64: $29" is $29: the first number that is not an age.

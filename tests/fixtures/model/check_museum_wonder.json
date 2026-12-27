@@ -1,0 +1,41 @@
+{
+ "match": [
+  "museum of wonder"
+ ],
+ "intent": {
+  "task_type": "NAVIGATE",
+  "success_predicate": [
+   "destination_url",
+   "museum_hours",
+   "adult_fee",
+   "child_fee"
+  ],
+  "constraints": {},
+  "allowed_origins": [
+   "https://museum.example"
+  ],
+  "clarification": null
+ },
+ "claims": [
+  {
+   "field": "destination_url",
+   "value": "https://museum.example/tickets",
+   "excerpt": "https://museum.example/tickets"
+  },
+  {
+   "field": "museum_hours",
+   "value": "10 am - 5 pm",
+   "excerpt": "We are open daily, 10 am - 5 pm."
+  },
+  {
+   "field": "adult_fee",
+   "value": "$25",
+   "excerpt": "General admission: Adults $25, Children $12."
+  },
+  {
+   "field": "child_fee",
+   "value": "$12",
+   "excerpt": "General admission: Adults $25, Children $12."
+  }
+ ]
+}
