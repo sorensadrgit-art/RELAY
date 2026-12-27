@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from relay_worker.main import run_once
 from relay_worker.queue import (
     MAX_ATTEMPTS,
     LeaseLost,
@@ -16,6 +17,8 @@ from relay_worker.queue import (
     lease_job,
     retire_crashed,
 )
+
+from .test_orchestrator import _one, _seed, deps
 
 
 async def _seed_jobs(admin_engine: AsyncEngine, n: int) -> list[uuid.UUID]:
@@ -47,7 +50,7 @@ async def _drain(engine: AsyncEngine, worker_id: str) -> set[uuid.UUID]:
             job = await lease_job(conn, worker_id)
         if job is None:
             return seen
-        assert job.leased_by == worker_id
+        assert job.leased_by.split("#")[0] == worker_id
         seen.add(job.id)
 
 
@@ -71,7 +74,7 @@ async def test_expired_lease_is_reclaimed_with_attempt_increment(
     async with worker_engine.begin() as conn:
         second = await lease_job(conn, "w-b")
     assert second is not None and second.id == jid
-    assert second.attempt == 2 and second.leased_by == "w-b"
+    assert second.attempt == 2 and second.leased_by.split("#")[0] == "w-b"
     async with worker_engine.begin() as conn:
         assert await lease_job(conn, "w-c") is None  # live lease is not stolen
 
@@ -211,3 +214,166 @@ async def test_a_job_that_kills_its_worker_is_not_retried_for_ever(
             )
         ).one()
     assert (row.job, row.task) == ("dead", "FAILED")
+
+
+async def test_an_expired_lease_cannot_be_renewed_completed_or_failed(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """A lease that ran out is not the worker's any more. It may not renew the lease,
+    finish the job, or push it back into the queue: the job belongs to nobody until
+    the next worker takes it, and then only that worker may write to it."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    async with worker_engine.begin() as conn:
+        job = await lease_job(conn, "w-a", lease_s=0)  # the lease is over at once
+    assert job is not None
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await heartbeat(conn, jid, "w-a", 30)
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await complete(conn, jid, "w-a")
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await fail(conn, jid, "w-a", "boom", retry_in_s=0)
+    async with admin_engine.connect() as conn:
+        row = (
+            await conn.execute(text("SELECT state, last_error FROM jobs WHERE id = :j"), {"j": jid})
+        ).one()
+    assert (row.state, row.last_error) == ("leased", None)  # no stale write got in
+
+
+async def test_a_stale_lease_generation_cannot_write_to_a_re_leased_job(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The same worker takes a job again after a crash (same hostname:pid). The older
+    generation must not be able to renew or finish the newer one: the fence needs the
+    lease generation, not the worker id alone."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    async with worker_engine.begin() as conn:
+        first = await lease_job(conn, "w-a", lease_s=0)  # attempt 1, over at once
+    assert first is not None and first.attempt == 1
+    async with worker_engine.begin() as conn:
+        second = await lease_job(conn, "w-a")  # the same worker takes it again
+    assert second is not None and second.attempt == 2
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await heartbeat(conn, jid, first.leased_by, 30)
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await complete(conn, jid, first.leased_by)
+    async with worker_engine.begin() as conn:
+        await complete(conn, jid, second.leased_by)  # the live generation still owns it
+    async with admin_engine.connect() as conn:
+        state = await conn.scalar(text("SELECT state FROM jobs WHERE id = :j"), {"j": jid})
+    assert state == "done"
+
+
+async def test_a_reclaimed_job_is_only_written_by_its_current_holder(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """The old holder of an expired lease is fenced out of the new holder's job."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    async with worker_engine.begin() as conn:
+        stale = await lease_job(conn, "w-a", lease_s=0)
+    assert stale is not None
+    async with worker_engine.begin() as conn:
+        fresh = await lease_job(conn, "w-b")
+    assert fresh is not None and fresh.attempt == 2
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await complete(conn, jid, stale.leased_by)
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await fail(conn, jid, stale.leased_by, "boom", retry_in_s=0)
+    async with admin_engine.connect() as conn:
+        row = (
+            await conn.execute(text("SELECT state, attempt FROM jobs WHERE id = :j"), {"j": jid})
+        ).one()
+    assert (row.state, row.attempt) == ("leased", 2)  # the new holder's job is untouched
+
+
+async def test_a_job_is_completed_once_only(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """Two completions of one job are impossible: the second one is refused."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    async with worker_engine.begin() as conn:
+        job = await lease_job(conn, "w-a")
+    assert job is not None
+    async with worker_engine.begin() as conn:
+        await complete(conn, jid, job.leased_by)
+    async with worker_engine.begin() as conn:
+        with pytest.raises(LeaseLost):
+            await complete(conn, jid, job.leased_by)
+    async with admin_engine.connect() as conn:
+        state = await conn.scalar(text("SELECT state FROM jobs WHERE id = :j"), {"j": jid})
+    assert state == "done"
+
+
+async def test_a_killed_worker_is_retired_once_and_the_task_fails_once(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine
+) -> None:
+    """A worker that dies never reports a failure: only the expired lease shows it.
+    The job is retired after MAX_ATTEMPTS, and the task fails exactly once."""
+    (jid,) = await _seed_jobs(admin_engine, 1)
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        async with worker_engine.begin() as conn:
+            job = await lease_job(conn, "w-a", lease_s=0)
+        assert job is not None and job.attempt == attempt
+        await asyncio.sleep(0.01)
+    async with worker_engine.begin() as conn:
+        assert await lease_job(conn, "w-b") is None  # no attempt beyond MAX_ATTEMPTS
+        assert await retire_crashed(conn)
+        assert not await retire_crashed(conn)  # retired once only
+    async with admin_engine.connect() as conn:
+        events = (
+            (
+                await conn.execute(
+                    text(
+                        "SELECT type FROM task_events WHERE task_id = "
+                        "(SELECT task_id FROM jobs WHERE id = :j) ORDER BY seq"
+                    ),
+                    {"j": jid},
+                )
+            )
+            .scalars()
+            .all()
+        )
+        task_state = await conn.scalar(
+            text("SELECT state FROM tasks WHERE id = (SELECT task_id FROM jobs WHERE id = :j)"),
+            {"j": jid},
+        )
+    assert task_state == "FAILED"
+    assert events.count("task.failed") == 1
+
+
+async def test_a_failed_task_does_not_contaminate_the_next_one(
+    admin_engine: AsyncEngine, worker_engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A task that dies mid-run leaves nothing behind that changes the next task:
+    no shared counters, no shared receipt, no shared lease."""
+    broken = await _seed(admin_engine, "https://fixture.example/")
+    run_deps = deps()
+
+    async def boom(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("injected failure")
+
+    monkeypatch.setattr(run_deps.model, "propose_intent", boom)
+    assert await run_once(worker_engine, run_deps, "w1")
+    assert (
+        await _one(admin_engine, "SELECT state FROM tasks WHERE id = :t", broken)
+    ).state == "RUNNING"
+
+    monkeypatch.undo()  # the next task runs with a working model
+    good = await _seed(admin_engine, "https://fixture.example/")
+    assert await run_once(worker_engine, run_deps, "w1")
+    receipt = await _one(
+        admin_engine, "SELECT status, confirmed FROM receipts WHERE task_id = :t", good
+    )
+    assert receipt.status == "PARTIAL"
+    assert len(receipt.confirmed) == 4
+    async with admin_engine.connect() as conn:
+        broken_receipts = await conn.scalar(
+            text("SELECT count(*) FROM receipts WHERE task_id = :t"), {"t": broken}
+        )
+    assert broken_receipts == 0  # the failed task has no receipt of its own
