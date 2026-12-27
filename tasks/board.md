@@ -31,6 +31,24 @@ P0 (Hermes) → P1 (Hermes) → P2+P3 (MCode, parallel) → P4 (Muse) → P5 (He
 Integration branch: `improvement/p0-p5-2026-12-27` (this repo's checked-out branch).
 Tier checkpoints recorded in docs/evidence/improvement/REPORT.md.
 
+## Final state (2026-12-27, head 7c00593)
+
+Both review residuals CLOSED and independently re-reviewed:
+- F1 objective-word guard: CLOSED (e12bd72), confirmed closed-clean by the independent
+  reviewer (REV-MU2); boundary verified against all 100 held-out cases (guard fires on
+  25/25 NAVIGATE, 0/30 FIND).
+- F6 occasion hours: CLOSED (e12bd72) + the reviewer's festival-clause hole fixed
+  (7c00593).
+Review rounds: OCR delegation x2 (CLEAN) + independent whole-branch (cross-assigned,
+13 findings, all resolved) + confirmation pass (6 fixed/2 refuted/5 new, all resolved)
++ residual re-review (closed, one minor hole fixed). Reviewer auth note: MCode's
+session expired before REV-MC3 (reported, not retried with credentials); Muse took the
+final review with equal independence (the hunks are Hermes' work).
+Final gates: unit 5151, integration 182, benchmark 15/15 (0 false VERIFIED), browser
+18, web 90, e2e 15/15, ruff/format/mypy/eslint/tsc green.
+Remaining, owner-gated: live benchmark (request in REPORT.md), fresh-question set,
+QA Lab origin, PR from this branch.
+
 ## Database isolation (owner's QA directive)
 
 relay_hermes (Hermes suites), relay_mcode (MCode), relay_muse (Muse), relay_e2e
