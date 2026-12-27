@@ -10,16 +10,16 @@ VERIFIED.
 | T-P0-1 | P0 | Multi-part NAVIGATE false VERIFIED: RED + fix in gemini.py (fact fields stay in the predicate) | Hermes | providers/gemini.py, test_gemini_provider.py, test_workflows.py | VERIFIED | commit 15a3b46; 5085 unit, 180 integration, ceiling 100/100 |
 | T-P0-2 | P0 | Adversarial tests: incomplete, misleading, wrong-entity, contradictory, model-confidence | Hermes | test_verifier.py | VERIFIED | 7 tests in 15a3b46 |
 | T-P0-3 | P0 | Claim-coverage audit (predicate completeness at receipt level) | Hermes | verifier.py (read; rule already sound) | VERIFIED | coverage pinned by navigate-4/5 benchmark gate cases (0 false VERIFIED) |
-| T-P1-1 | P1 | Answer completeness: multi-part coverage enforced at 3 layers; permanent fixture gate cases | Hermes | benchmark/cases.json, fixtures | VERIFIED | 15/15 benchmark, 0 false VERIFIED |
-| T-P2-1 | P2 | Day-first date normalization (Hermes, done); free-rule safety audit (MCode, in flight) | Hermes + MCode | verifier.py (Hermes, 31ed583); free.py + test_free_rule_audit.py (MCode) | PARTIAL | day-first dates VERIFIED; MCode audit running |
-| T-P3-1 | P3 | Queue lease fencing, generation tokens, retire_crashed (MCode) + main.py token follow-up (in flight) | MCode | queue.py, test_queue.py, main.py (2 lines) | VERIFIED (first 3) | 28 tests RED→GREEN; commits 2b31d0f/350d6c9/0fee7e4; integrated f9943ef |
+| T-P1-1 | P1 | Answer completeness: multi-part coverage at 3 layers; permanent gate cases | Hermes | benchmark/cases.json, fixtures | VERIFIED | 15/15, 0 false VERIFIED; deeper retrieval deferred (needs live data) |
+| T-P2-1 | P2 | Day-first dates (Hermes) + free-rule safety audit (MCode) | Hermes + MCode | verifier.py 31ed583; free.py + test_free_rule_audit.py | VERIFIED | 27 adversarial cases unconfirmed; 1 wording added, Hermes-verified |
+| T-P3-1 | P3 | Queue lease fencing, generation tokens, retire_crashed + main.py token | MCode | queue.py, test_queue.py, main.py | VERIFIED | all 4 fixes RED→GREEN incl. main.py lease token (3e9bf96); 42 tests |
 | T-P4-1 | P4 | Receipt/cancel/recovery accessibility (Muse) | Muse | apps/web pages/components | VERIFIED | 86/86 tests, tsc clean; commit 6713e58; integrated f49a8f0 |
 | T-P4-2 | P4 | Sign-in investigation (no code) | Muse | evidence doc | VERIFIED | docs/evidence/improvement/muse-p4.md §MU-P4-2 |
-| T-P4-3 | P4 | Responsive/keyboard/reduced-motion audit (Muse, second dispatch) | Muse | apps/web app/** | ASSIGNED | in flight (muse-p4b.md) |
+| T-P4-3 | P4 | Responsive/keyboard/reduced-motion audit (Muse) | Muse | apps/web app/** | VERIFIED | no gaps found in real-browser audit; 2 regression tests (88/88); integrated ff53587 |
 | T-P5-1 | P5 | Offline per-task cost measurement | Hermes | measurement scripts (scratch) | VERIFIED | 2.13 model calls/task, 0.80 searches/task, 2.27 fetches/task |
-| QA-1 | QA | Full offline QA matrix on integrated branch | Hermes | — | TESTING | unit/integration/benchmark/browser/web/e2e PASS; staging rerun in flight |
+| QA-1 | QA | Full offline QA matrix + cross-engine matrix on final tree 4445b19 | Hermes | — | VERIFIED | all gates PASS; see docs/evidence/improvement/REPORT.md; QA Lab blocked on origin auth, local 3-engine matrix used |
 | OCR-1 | QA | OCR review (delegation mode) of integrated branch | Hermes | docs/evidence/improvement/OCR-REVIEW-2026-12-27.md | VERIFIED | 7/7 reviewable files, findings F1–F6, coverage 100% |
-| OCR-2 | QA | Fix actionable OCR/QA findings | Hermes/MCode | F6 cases.json style (done, gate re-run 15/15); F7 setState-in-effect (done, lint clean); F1 main.py lease token (MCode, in flight) | TESTING | F6, F7 VERIFIED; F1 assigned |
+| OCR-2 | QA | Fix actionable OCR/QA findings | Hermes/MCode | F1 (MCode, done: 3e9bf96), F6 (done), F7 (done) | VERIFIED | OCR round 2 CLEAN at c61c70b |
 
 File-ownership rule: no two agents touch the same file. Where tests overlap
 (tests/unit/test_verifier.py), T-P2-1 owns a NEW test file
