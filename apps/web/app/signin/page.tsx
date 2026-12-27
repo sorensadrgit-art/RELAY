@@ -45,9 +45,11 @@ export default function SignInPage() {
           autoComplete="off"
           spellCheck={false}
           aria-describedby="token-hint"
+          aria-invalid={token.length > 0 && !valid}
         />
       </label>
-      <p id="token-hint" className="text-sm text-muted">
+      {/* role=status announces the hint when invalid input replaces it. */}
+      <p id="token-hint" role="status" className="text-sm text-muted">
         {token && !valid
           ? "A token has three dot-separated parts and no spaces."
           : "The token is kept in this browser only."}

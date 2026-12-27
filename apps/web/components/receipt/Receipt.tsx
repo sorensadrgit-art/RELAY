@@ -19,7 +19,9 @@ function Source({ claim }: { claim: ReceiptClaim }) {
   if (!claim.url) return <span className="text-muted">No source</span>;
   return (
     <span className="flex flex-col">
-      <a href={claim.url} target="_blank" rel="noopener noreferrer" className="text-info underline">
+      {/* Visible text stays the short host; the full address is the accessible
+          name so same-host citations stay distinguishable to screen readers. */}
+      <a href={claim.url} target="_blank" rel="noopener noreferrer" className="text-info underline" aria-label={claim.url}>
         {host(claim.url)}
       </a>
       {claim.retrieved_at && (

@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
@@ -57,6 +58,29 @@ describe("TaskPage", () => {
     const statuses = screen.getAllByRole("status");
     expect(statuses).toHaveLength(1);
     expect(statuses[0]).toHaveTextContent(/Partial/);
+  });
+
+  it("hides Stop once cancellation has been requested", async () => {
+    api.listEvents
+      .mockResolvedValueOnce([ev(1, "task.received"), ev(2, "task.cancel_requested")])
+      .mockResolvedValue([]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("Stopping");
+    expect(screen.queryByRole("button", { name: "Stop" })).not.toBeInTheDocument();
+  });
+
+  it("retries the task load from the error alert", async () => {
+    api.getTask.mockRejectedValueOnce(new Error("Failed to fetch")).mockResolvedValue(TASK);
+    api.listEvents.mockResolvedValue([]);
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Failed to fetch");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(api.getTask).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument());
   });
 
   it("takes the lost-connection message away once an update arrives", async () => {
