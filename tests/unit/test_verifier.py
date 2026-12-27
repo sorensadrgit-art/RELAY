@@ -3610,6 +3610,12 @@ def test_partial_when_destination_only_is_proven() -> None:
     assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
 
 
+@pytest.mark.xfail(
+    reason="KNOWN RESIDUAL (REV-MC F6): special-event hours are confirmed as the "
+    "museum's hours; occasion-vs-schedule rule design pending. This test flips to "
+    "XPASS (and must have its xfail marker removed) when that is fixed.",
+    strict=True,
+)
 def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
     """A quote that is on the page but whose value is misleading (special-event hours
     proposed as the museum's daily hours) must not confirm the requested hours field."""
@@ -3639,16 +3645,13 @@ def test_misleading_quote_does_not_confirm_a_requested_fact() -> None:
         now=NOW,
     )
     receipt = build_receipt(intent, verified, None)
-    # KNOWN RESIDUAL (REV-MC F6, assigned, not yet fixed): the verifier's word rules
-    # confirm "Special event Friday: open until 9 pm" as the museum's hours — VERIFIED.
-    # Occasion-vs-schedule disambiguation needs free.py-class rule design and is
-    # recorded in the review evidence; when fixed, this test must flip to PARTIAL.
-    assert receipt.status in {"VERIFIED", "PARTIAL"}
-    if receipt.status == "VERIFIED":
-        # Until the residual is fixed, at least pin that the confirmed value carries the
-        # special-event wording verbatim, so the receipt never claims plain daily hours.
-        confirmed = [c for c in receipt.confirmed if c.field == "museum_hours"]
-        assert confirmed and all("9 pm" in c.value for c in confirmed)
+    # The DESIRED behavior (strict xfail while the residual lives): the special-event
+    # wording must not count as the museum's daily hours, so the receipt is PARTIAL
+    # with the hours unconfirmed. Today the verifier confirms it (VERIFIED), which is
+    # exactly the residual; the strict marker makes the flip loud, not silent.
+    assert receipt.status == "PARTIAL"
+    assert "museum_hours" not in {c.field for c in receipt.confirmed}
+    assert receipt.missing == [{"field": "museum_hours", "value": "Not published"}]
 
 
 def test_wrong_entity_facts_do_not_confirm_the_requested_field() -> None:
@@ -3775,3 +3778,10 @@ def test_day_first_page_date_supports_a_claim() -> None:
 
 def test_day_first_dates_in_collects_both_orders() -> None:
     assert _dates_in("15 March 2027 and March 15, 2027") == {"2027-03-15"}
+
+
+def test_a_price_is_not_read_as_a_day_first_date() -> None:
+    """REV-MC N5: '$25 March 2027' is money before a month, not March the 25th."""
+    assert _dates_in("$25 March 2027") == set()
+    assert _dates_in("Adults $12 Sept 2026") == set()
+    assert _dates_in("15 March 2027") == {"2027-03-15"}  # the guard must not overreach

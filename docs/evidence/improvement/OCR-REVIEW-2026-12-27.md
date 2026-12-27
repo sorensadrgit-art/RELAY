@@ -1,5 +1,52 @@
 # OCR review record — improvement run 2026-12-27
 
+## Round 3: independent whole-branch review (the repo's required pre-PR review)
+
+Per the repository's rule (independent whole-branch review before any PR) and the
+ocr-code-review skill (independence = reviewing someone else's work), two reviewers
+were assigned cross-wise so no file was reviewed by its author:
+
+- **MCode (adversarial pass) REV-MC** reviewed Hermes' and Muse's 16 files: 13 findings
+  (F1-F13), 0 skipped. Evidence: review-mcode-independent.md.
+- **Muse (cross review) REV-MU** reviewed MCode's 6 files: 0 findings, adversarial
+  analysis recorded for every angle (identity-half reachability, prefix collision,
+  regex over-breadth, RED validity). Evidence: review-muse-independent.md.
+
+Hermes (implementer) independently reproduced every actionable finding before fixing:
+
+- F1 (high) CONFIRMED: a model replying destination_url-only keeps a destination-only
+  predicate — the forcing cannot invent unnamed facts. Fix: honest comment; the
+  degradation path is PARTIAL with "Not published" rows. (Full closure of the
+  model-dependence needs the prompt to be believed by the live model — a live-run
+  measurement, not a code fix.)
+- F2 (medium) CONFIRMED by repro (TypeError on 123; char-split on "hours"). Fix:
+  validation precedes the forcing; MalformedOutput instead; 6 regression tests.
+- F3 (high) CONFIRMED: _DATE had no day-first alternative, so day-first PAGE dates
+  were never collected. Fix: collection regex extended; 3 regression tests incl.
+  page-side proof.
+- F4 (medium) CONFIRMED: navigate-5 could not discriminate. Fix: strengthened
+  expectation; the strengthening immediately caught a fixture error (the case reused
+  the museum page, so the greer destination was not on the page it served) — fixed with
+  a dedicated greer_visit page. Benchmark 15/15, 0 false VERIFIED; the gate now
+  genuinely discriminates.
+- F5 (medium) CONFIRMED: failed Stop shared the load-error state; Try-again reloaded
+  and cleared the receipt. Fix: separate cancelError state, alert and retry-stop.
+- F6 (medium) CONFIRMED and strengthened: the old test passed for the wrong reason. The
+  strengthened test exposed a REAL RESIDUAL: special-event hours are confirmed as the
+  museum's hours (VERIFIED). Recorded as a known residual: occasion-vs-schedule
+  disambiguation needs free.py-class rule design; the test pins the current behavior
+  and must flip to PARTIAL when the residual is fixed.
+- F7 (low) CONFIRMED: tautological assertion replaced; the tightened test revealed the
+  true (strictest) semantics — a contested predicate field confirms nothing.
+- F13 (low) CONFIRMED: vacuous-pass risk removed; the orb's presence is asserted.
+- F8-F12 (low): recorded in the reviewer's evidence; F10's trailing-newline churn in
+  find.json and F11's fixture-order fragility are noted as maintenance items.
+
+Post-fix gates on head 2d0e841: unit 5131, integration 182, benchmark 15/15 with
+0 false VERIFIED, browser 18, web 88, ruff/format/mypy, eslint/tsc — all green.
+Round-3 confirmation pass by the independent reviewer (REV-MC2) on the fix hunks:
+recorded in review-mcode-confirmation.md (verdict per finding).
+
 ## Round 2 (final integrated candidate, commit 1c80c86)
 
 After integrating MCode's P2/P3 follow-ups (free-rule wording + audit, main.py lease

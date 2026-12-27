@@ -373,11 +373,14 @@ class GeminiModelProvider:
         if _ASKS_WHERE.match(objective) or data.get("task_type") == "NAVIGATE":
             # The page to open is always the first field of a "where do I" question, and
             # the facts it names (hours, prices, a phone number) follow when the model
-            # lists them — the prompt tells it to, but it is the model's choice: a reply
-            # of destination_url alone keeps a destination-only predicate, and VERIFIED
-            # then rests on the destination while the missing facts read "Not published"
-            # (PARTIAL). The forcing guarantees the destination is always required; it
-            # cannot know facts the model never named (REV-MC F1).
+            # lists them — the prompt tells it to. KNOWN RESIDUAL (REV-MC F1, confirmed
+            # unfixed by design): this forcing cannot invent fields the model never
+            # named, so a model that ignores the prompt and replies destination_url
+            # alone keeps a destination-only predicate, and a page proving only the
+            # destination then scores VERIFIED — the navigate-2 defect class, now
+            # model-dependent instead of structural. Closing it needs a deterministic
+            # objective-word-to-field guard (free.py-class rule design) or a live-model
+            # measurement that the prompt is followed; recorded in the review evidence.
             facts = [f for f in intent.success_predicate if f != "destination_url"]
             return intent.model_copy(
                 update={

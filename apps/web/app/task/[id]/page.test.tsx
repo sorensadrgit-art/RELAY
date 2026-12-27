@@ -109,3 +109,45 @@ describe("TaskPage", () => {
     expect(screen.queryByRole("button", { name: /^Save/ })).not.toBeInTheDocument();
   });
 });
+
+describe("TaskPage stop failures", () => {
+  beforeEach(() => {
+    api.getTask.mockReset().mockResolvedValue(TASK);
+    api.listEvents.mockReset().mockResolvedValue([ev(1, "task.received"), ev(2, "task.running")]);
+    api.cancelTask.mockReset();
+  });
+
+  it("a failed stop shows its own error and retry, never the load's Try again (REV-MC F5/N3)", async () => {
+    api.cancelTask.mockRejectedValue(new Error("Not acknowledged"));
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Stop" }));
+    // The cancel failure has its own alert and its own retry action.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not acknowledged");
+    expect(screen.getByRole("button", { name: "Try stopping again" })).toBeInTheDocument();
+    // The load-retry button must NOT appear: the initial load succeeded.
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
+
+    // Retrying the stop re-issues cancelTask (not a reload of task/events).
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED" });
+    await user.click(screen.getByRole("button", { name: "Try stopping again" }));
+    await waitFor(() => expect(api.cancelTask).toHaveBeenCalledTimes(2));
+    // A successful stop clears the cancel error.
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("a failed initial load keeps showing Try again, separate from stop errors", async () => {
+    api.getTask.mockRejectedValue(new Error("load failed"));
+    api.cancelTask.mockResolvedValue({ state: "CANCEL_REQUESTED" });
+    await act(async () => {
+      render(<TaskPage params={Promise.resolve({ id: "t1" })} />);
+    });
+    const user = userEvent.setup();
+    // Only the load error and its retry exist; no cancel error, no stop retry.
+    expect(await screen.findByRole("alert")).toHaveTextContent("load failed");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try stopping again" })).not.toBeInTheDocument();
+  });
+});

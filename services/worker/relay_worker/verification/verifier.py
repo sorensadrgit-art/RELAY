@@ -202,7 +202,9 @@ _DATE = re.compile(
     r"\d{4}-\d{1,2}-\d{1,2}"
     r"|\d{1,2}/\d{1,2}/\d{4}"
     r"|[A-Za-z]+\.? \d{1,2},? \d{4}"
-    r"|\d{1,2} [A-Za-z]+\.?,? \d{4}"
+    # Day-first, but the day number must not be a price or part of a longer number:
+    # "$25 March 2027" is money followed by a month, not March the 25th (REV-MC N5).
+    r"|(?<![$€£\d])\d{1,2} [A-Za-z]+\.?,? \d{4}"
 )
 
 
