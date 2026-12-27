@@ -103,6 +103,11 @@ def test_stale_evidence_is_unsupported() -> None:
         ("2026-03-01", "date", "2026-03-01"),
         ("03/01/2026", "date", "2026-03-01"),
         ("Mar 1 2026", "date", "2026-03-01"),
+        # Day-first spelled dates (a documented lost-answer cause; UK-style pages and
+        # plenty of US institutions write them): 15 March 2027, 3 Sept 2026.
+        ("15 March 2027", "date", "2027-03-15"),
+        ("15 Mar 2027", "date", "2027-03-15"),
+        ("3 Sept 2026", "date", "2026-09-03"),
         ("$40.00", "money", "40.00"),
         ("40 dollars", "money", "40.00"),
         ("USD 1,250", "money", "1250.00"),
