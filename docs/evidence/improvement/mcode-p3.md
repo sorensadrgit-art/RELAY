@@ -2,6 +2,8 @@
 
 **MC-P3-1: DONE 3 defects confirmed, 2 fixed, 1 deferred**
 
+**Follow-up (lint, this commit):** MC-P3-1 shipped 2 ruff S608 errors (f-string SQL in `heartbeat` and `fail`) and a missing EOF newline in `queue.py`; `# noqa: S608` on both sites per the existing `_fenced_update` convention plus the trailing newline fixes them, so the §4 `ruff check` / `ruff format --check` PASS lines hold only as of this commit.
+
 Branch `mcode/p3-execution-reliability`, base `dcfe48a`. Files touched (exclusive ownership only):
 `services/worker/relay_worker/queue.py`, `tests/integration/test_queue.py`,
 `docs/evidence/improvement/mcode-p3.md`. No shared file, no CI file, no provider call.

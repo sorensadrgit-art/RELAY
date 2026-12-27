@@ -97,7 +97,7 @@ async def heartbeat(conn: AsyncConnection, job_id: UUID, worker_id: str, lease_s
     row = (
         await conn.execute(
             text(
-                "UPDATE jobs SET lease_until = now() + make_interval(secs => :lease) "
+                "UPDATE jobs SET lease_until = now() + make_interval(secs => :lease) "  # noqa: S608
                 f"WHERE id = :j AND state = 'leased' AND lease_until > now() AND {_FENCE} "
                 "RETURNING lease_until"
             ),
@@ -122,7 +122,7 @@ async def fail(
     row = (
         await conn.execute(
             text(
-                f"SELECT attempt, task_id FROM jobs WHERE id = :j AND state = 'leased' "
+                f"SELECT attempt, task_id FROM jobs WHERE id = :j AND state = 'leased' "  # noqa: S608
                 f"AND lease_until > now() AND {_FENCE} FOR UPDATE"
             ),
             {"j": job_id, "w": worker_id},
