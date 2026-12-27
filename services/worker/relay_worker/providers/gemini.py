@@ -95,7 +95,8 @@ INTENT_INSTRUCTION = (
     "NAVIGATE, COMPARE or EXTRACT, list the fields (snake_case) a correct answer must "
     "contain as success_predicate, and put stated constraints as key/value pairs. "
     "A question about where to find, see, order or start something is NAVIGATE, and its "
-    "first field is destination_url: the page to open. When the objective also names "
+    "first field is destination_url: the page to open. 'Find the hours of ...' asks for "
+    "the facts, not a page: that is FIND. When the objective also names "
     "facts to check there (hours, prices, a phone number), list those fields after "
     "destination_url too: a correct answer proves the page and every named fact. "
     "Build each other field name from the objective's own words and end it with what it is: "
@@ -182,6 +183,10 @@ def _unmarked(text: str) -> list[int]:
 _ASKS_WHERE = re.compile(
     r"\s*where (?:do (?:i|we) |does .{1,80} (?:list|publish|post|show|explain)\b)", re.IGNORECASE
 )
+# "Find the ticket prices page" seeks the page itself, not the facts on it: a page word
+# keeps the model's NAVIGATE. Any other wording that names facts ("Find the opening
+# hours of ...") is fact-seeking, whatever the model calls it.
+_PAGE_WORDS = re.compile(r"\b(?:pages?|sites?|websites?|homepages?|urls?|links?)\b", re.IGNORECASE)
 # The fact kinds a "where do I" objective can name. When the model's predicate has no
 # field of a kind the objective asks for, one is added: VERIFIED must structurally
 # require every requested fact, never trust the model to have listed it (REV-MC F1 —
@@ -448,9 +453,18 @@ class GeminiModelProvider:
                 }
             )
         if data.get("task_type") == "NAVIGATE":
-            # The model said NAVIGATE without the objective asking where a fact lives:
-            # the destination is still required first, its other fields kept as proposed.
+            # The model said NAVIGATE without the objective asking where a fact lives.
+            # When the objective names facts to check and no page ("Find the opening
+            # hours of ..."), it asks for the facts themselves: that is FIND whatever
+            # the model calls it (live Run #4), with the model's fact fields kept and
+            # any unnamed required fact added, as the where-do-I guard does. A page
+            # word ("find the ... page") keeps NAVIGATE with the destination first.
             facts = [f for f in intent.success_predicate if f != "destination_url"]
+            if _required_facts(objective) and not _PAGE_WORDS.search(objective):
+                for fact in _required_facts(objective):
+                    if not any(_covers(fact, f) for f in facts):
+                        facts.append(fact)
+                return intent.model_copy(update={"task_type": "FIND", "success_predicate": facts})
             return intent.model_copy(
                 update={
                     "task_type": "NAVIGATE",

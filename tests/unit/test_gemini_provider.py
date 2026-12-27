@@ -736,3 +736,41 @@ async def test_a_pure_navigation_objective_adds_no_facts() -> None:
     intent = await _provider(transport).propose_intent("Take me to the ticket page", {}, {})
     assert isinstance(intent, Intent)
     assert intent.success_predicate == ["destination_url"]
+
+
+SMOKE_OBJECTIVE = (
+    "Find the opening hours of the Free Library of Philadelphia Parkway Central branch"
+)
+
+
+@pytest.mark.asyncio
+async def test_a_find_the_facts_objective_is_find_whatever_the_model_says() -> None:
+    """Live Run #4: the smoke objective asks for the hours themselves, not a page. The
+    model read the leading "Find" as "where to find" and replied NAVIGATE with
+    destination_url first; the smoke requires FIND, so a fact-seeking "Find ..." that
+    names no page must come back FIND (the NAVIGATE mirror of the where-do-I guard)."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url", "parkway_central_branch_hours"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent(SMOKE_OBJECTIVE, {}, {})
+    assert isinstance(intent, Intent)
+    assert intent.task_type == "FIND"
+    assert intent.success_predicate == ["parkway_central_branch_hours"]
+
+
+@pytest.mark.asyncio
+async def test_a_find_the_page_objective_stays_navigate() -> None:
+    """ "Find the ticket prices page" seeks the page itself, not the facts on it: the
+    model's NAVIGATE is kept, bounding the fact-seeking coercion above."""
+    plan = {
+        "task_type": "NAVIGATE",
+        "success_predicate": ["destination_url"],
+        "clarification": None,
+    }
+    _, transport = _gemini(json.dumps(plan))
+    intent = await _provider(transport).propose_intent("Find the ticket prices page", {}, {})
+    assert isinstance(intent, Intent)
+    assert (intent.task_type, intent.success_predicate) == ("NAVIGATE", ["destination_url"])
